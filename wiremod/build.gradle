@@ -1,0 +1,74 @@
+plugins {
+    id 'java-library'
+    id 'net.neoforged.moddev' version '2.0.80'
+}
+
+version = mod_version
+group = mod_group_id
+base { archivesName = mod_id }
+
+java.toolchain.languageVersion = JavaLanguageVersion.of(21)
+
+neoForge {
+    version = project.neo_version
+
+    runs {
+        client {
+            client()
+        }
+        server {
+            server()
+            programArgument '--nogui'
+        }
+        configureEach {
+            systemProperty 'forge.logging.markers', 'REGISTRIES'
+            logLevel = org.slf4j.event.Level.DEBUG
+        }
+    }
+
+    mods {
+        "${mod_id}" {
+            sourceSet(sourceSets.main)
+        }
+    }
+}
+
+repositories {
+    exclusiveContent {
+        forRepository { maven { url = 'https://maven.createmod.net' } }
+        filter { includeGroup 'com.simibubi.create' }
+    }
+    exclusiveContent {
+        forRepository { maven { url = 'https://maven.ryanhcode.dev/releases' } }
+        filter {
+            includeGroup 'dev.ryanhcode.sable'
+            includeGroup 'dev.ryanhcode.sable-companion'
+            includeGroup 'dev.simulated_team.simulated'
+        }
+    }
+}
+
+dependencies {
+    compileOnly("com.simibubi.create:create-${minecraft_version}:${create_version}:slim") { transitive = false }
+    // Sable — только для миксина переноса разъёмов при сборке корабля
+    compileOnly("dev.ryanhcode.sable:sable-common-${minecraft_version}:${sable_version}") { transitive = false }
+    // Create: Simulated (в Create Aeronautics) — для сигнального кабеля на верёвке
+    compileOnly("dev.simulated_team.simulated:simulated-common-${minecraft_version}:${simulated_version}") { transitive = false }
+    jarJar(api("dev.ryanhcode.sable-companion:sable-companion-common-${minecraft_version}")) {
+        version {
+            strictly "[${sable_companion_version},)"
+            prefer sable_companion_version
+        }
+    }
+}
+
+tasks.withType(JavaCompile).configureEach {
+    options.encoding = 'UTF-8'
+}
+
+// Лицензия внутри jar (для публикации на CurseForge)
+tasks.named('jar') {
+    from('LICENSE') {
+        rename { "LICENSE_${project.mod_id}" }
+    }
+}

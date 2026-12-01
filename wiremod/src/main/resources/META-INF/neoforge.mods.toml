@@ -1,0 +1,53 @@
+modLoader = "javafml"
+loaderVersion = "[4,)"
+license = "MIT"
+
+[[mods]]
+modId = "wiremod"
+version = "1.2"
+displayName = "Wire Mod"
+authors = "Wire Mod contributors"
+description = '''
+Visible redstone wires: connect any block face to any other block face, no connector blocks.
+Hanging or laid-along-blocks wires, Create schematics support, Sable / Create Aeronautics ships,
+a signal cable on Simulated ropes, a Signal Typewriter (keyboard and mouse) and a Gamepad Receiver.
+'''
+
+[[mixins]]
+config = "wiremod.mixins.json"
+
+[[dependencies.wiremod]]
+modId = "neoforge"
+type = "required"
+versionRange = "[21.1.0,)"
+ordering = "NONE"
+side = "BOTH"
+
+[[dependencies.wiremod]]
+modId = "minecraft"
+type = "required"
+versionRange = "[1.21.1,1.21.2)"
+ordering = "NONE"
+side = "BOTH"
+
+[[dependencies.wiremod]]
+modId = "create"
+type = "required"
+versionRange = "[6.0.0,)"
+ordering = "AFTER"
+side = "BOTH"
+
+[[dependencies.wiremod]]
+modId = "sable"
+type = "optional"
+versionRange = "[1.0.0,)"
+ordering = "AFTER"
+side = "BOTH"
+
+# Create: Simulated (входит в Create: Aeronautics) — для сигнального кабеля на верёвке
+[[dependencies.wiremod]]
+modId = "simulated"
+type = "optional"
+versionRange = "[1.3.0,)"
+ordering = "AFTER"
+side = "BOTH"

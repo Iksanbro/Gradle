@@ -1,0 +1,6 @@
+{
+ "parent": "wiremod:block/gamepad_receiver",
+ "textures": {
+  "antenna": "create:block/redstone_antenna_powered"
+ }
+}

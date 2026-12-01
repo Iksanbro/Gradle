@@ -1,0 +1,7 @@
+{
+ "parent": "wiremod:block/typewriter",
+ "textures": {
+  "antenna": "create:block/redstone_antenna_powered",
+  "keys": "wiremod:block/typewriter_keys_powered"
+ }
+}

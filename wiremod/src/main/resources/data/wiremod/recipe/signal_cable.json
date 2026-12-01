@@ -1,0 +1,16 @@
+{
+  "neoforge:conditions": [
+    { "type": "neoforge:mod_loaded", "modid": "simulated" }
+  ],
+  "type": "minecraft:crafting_shapeless",
+  "category": "redstone",
+  "ingredients": [
+    { "item": "wiremod:signal_wire" },
+    { "item": "wiremod:signal_wire" },
+    { "item": "minecraft:string" }
+  ],
+  "result": {
+    "id": "wiremod:signal_cable",
+    "count": 1
+  }
+}

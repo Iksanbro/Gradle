@@ -1,0 +1,27 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "redstone",
+  "pattern": [
+    "  R",
+    "BWB",
+    "III"
+  ],
+  "key": {
+    "R": {
+      "item": "minecraft:lightning_rod"
+    },
+    "B": {
+      "tag": "minecraft:buttons"
+    },
+    "I": {
+      "item": "minecraft:iron_ingot"
+    },
+    "W": {
+      "item": "wiremod:signal_wire"
+    }
+  },
+  "result": {
+    "id": "wiremod:gamepad_receiver",
+    "count": 1
+  }
+}

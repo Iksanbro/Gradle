@@ -1,3 +1,8 @@
+# 1.2 — smaller plugs
+
+- Wire plugs are much smaller: 2/16 of a block instead of 5/16, sticking out 0.75/16 instead of 1.5/16. The click area shrank to match, so plugs block less of the face they sit on.
+- Source code restored and published with the mod (see README).
+
 # 1.1 — Create-style visuals
 
 - Signal Typewriter: new model in the style of Create Aeronautics / Drive-By-Sable typewriters — brass casing, stepped key rows, belt platen, paper, redstone antenna (lit while a key is active).

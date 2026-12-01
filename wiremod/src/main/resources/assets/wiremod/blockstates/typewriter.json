@@ -1,0 +1,34 @@
+{
+  "variants": {
+    "facing=north,powered=false": {
+      "model": "wiremod:block/typewriter"
+    },
+    "facing=north,powered=true": {
+      "model": "wiremod:block/typewriter_powered"
+    },
+    "facing=east,powered=false": {
+      "model": "wiremod:block/typewriter",
+      "y": 90
+    },
+    "facing=east,powered=true": {
+      "model": "wiremod:block/typewriter_powered",
+      "y": 90
+    },
+    "facing=south,powered=false": {
+      "model": "wiremod:block/typewriter",
+      "y": 180
+    },
+    "facing=south,powered=true": {
+      "model": "wiremod:block/typewriter_powered",
+      "y": 180
+    },
+    "facing=west,powered=false": {
+      "model": "wiremod:block/typewriter",
+      "y": 270
+    },
+    "facing=west,powered=true": {
+      "model": "wiremod:block/typewriter_powered",
+      "y": 270
+    }
+  }
+}

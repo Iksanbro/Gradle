@@ -1,0 +1,13 @@
+{
+  "type": "minecraft:crafting_shapeless",
+  "category": "redstone",
+  "ingredients": [
+    { "item": "minecraft:copper_ingot" },
+    { "item": "minecraft:redstone" },
+    { "item": "minecraft:dried_kelp" }
+  ],
+  "result": {
+    "id": "wiremod:signal_wire",
+    "count": 8
+  }
+}
