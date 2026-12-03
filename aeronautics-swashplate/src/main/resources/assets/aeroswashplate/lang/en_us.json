@@ -21,6 +21,7 @@
   "aeroswashplate.rotor.rpm": "Speed: %s RPM",
   "aeroswashplate.rotor.thrust": "Thrust: %s",
   "aeroswashplate.rotor.blades": "Working sails: %s",
+  "aeroswashplate.rotor.thrust_tilt": "Thrust tilted by %s° towards the %s",
   "aeroswashplate.rotor.tilt": "Tilting moment: %s, lifts the %s side",
   "aeroswashplate.rotor.swashplate_linked": "Swashplate connected",
   "aeroswashplate.rotor.no_swashplate": "No swashplate behind the bearing",

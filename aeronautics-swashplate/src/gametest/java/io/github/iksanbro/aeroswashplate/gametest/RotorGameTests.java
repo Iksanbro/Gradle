@@ -190,6 +190,11 @@ public final class RotorGameTests {
                     helper.assertTrue(be.isAssembled() && be.isDrivenBySwashplate(), "the blade should keep following the swashplate, " + info);
                     // the cyclic pitch goes around between 2.5 - 5 and 2.5 + 5 degrees
                     helper.assertTrue(target > -2.6 && target < 7.6, "pitch out of the cyclic range, " + info);
+                    // the blade on its pitch bearing and the virtual pitch of the other sail both show up as cyclic pitch
+                    final String cyclic = describe(rotorBearing);
+                    AeroSwashplate.LOGGER.info("[gametest] swashplateDrivesBladePitchBearing (cyclic): {}", cyclic);
+                    helper.assertTrue(rotorBearing.getCyclicSide() == Direction.NORTH
+                            && Math.abs(rotorBearing.getCyclicPitchDegrees() - 5.0) < 1.5, "cyclic pitch of the blades, " + cyclic);
                     helper.assertTrue(rotorBearing.getWorkingSails() == 2 && rotorBearing.getRotorThrust() > 0, "both sails should work, " + info);
                 })
                 .thenSucceed();
@@ -268,11 +273,12 @@ public final class RotorGameTests {
     }
 
     /**
-     * Cyclic pitch: with only the north servo up, the blades on the north side of the disk get more pitch and more
-     * thrust, so the rotor lifts its north side.
+     * Cyclic pitch steers the thrust: with only the north servo up the blades on the north side of the disk get more
+     * pitch, flap up there, and the rotor disk with its thrust tilts towards the south. The aircraft does not have to
+     * tilt for that.
      */
     @GameTest(template = EMPTY, timeoutTicks = 400)
-    public static void cyclicPitchTiltsTheRotor(final GameTestHelper helper) {
+    public static void cyclicPitchTiltsTheThrust(final GameTestHelper helper) {
         final BlockPos swashplatePos = new BlockPos(4, 2, 4);
         final BlockPos bearing = swashplatePos.above();
         helper.setBlock(swashplatePos, AeroRegistry.SWASHPLATE.get().defaultBlockState()
@@ -285,19 +291,28 @@ public final class RotorGameTests {
                 .thenExecuteAfter(60, () -> {
                     final SwivelPropellerBearingBlockEntity be = helper.getBlockEntity(bearing);
                     helper.assertTrue(be.getRotorRpm() > 56, "the rotor should turn right-handed about up, " + be.getRotorRpm());
-                    helper.assertTrue(be.getTiltSide() == null, "a symmetric rotor without cyclic should not tilt, "
-                            + be.getTiltMoment() + " " + be.getTiltSide());
+                    helper.assertTrue(be.getThrustTiltDegrees() < 0.5 && be.getCyclicSide() == null,
+                            "without cyclic the thrust should go along the axis, " + describe(be));
                     helper.setBlock(swashplatePos.north(), Blocks.REDSTONE_BLOCK);
                 })
                 .thenExecuteAfter(20, () -> {
                     final SwivelPropellerBearingBlockEntity be = helper.getBlockEntity(bearing);
-                    final String info = String.format(Locale.ROOT, "moment=%.1f side=%s thrust=%.1f",
-                            be.getTiltMoment(), be.getTiltSide(), be.getRotorThrust());
-                    AeroSwashplate.LOGGER.info("[gametest] cyclicPitchTiltsTheRotor: {}", info);
-                    helper.assertTrue(be.getTiltSide() == Direction.NORTH, "the north side should be lifted, " + info);
-                    helper.assertTrue(be.getTiltMoment() > 0.1 * be.getRotorThrust(), "the tilting moment is too weak, " + info);
+                    final String info = describe(be);
+                    AeroSwashplate.LOGGER.info("[gametest] cyclicPitchTiltsTheThrust: {}", info);
+                    // signal 15 on one face with a pitch range of 10: 5 degrees of cyclic pitch
+                    helper.assertTrue(be.getCyclicSide() == Direction.NORTH, "most pitch should be on the north side, " + info);
+                    helper.assertTrue(Math.abs(be.getCyclicPitchDegrees() - 5.0) < 0.5, "cyclic pitch should be 5 degrees, " + info);
+                    helper.assertTrue(be.getThrustTiltSide() == Direction.SOUTH, "the thrust should tilt to the south, " + info);
+                    helper.assertTrue(Math.abs(be.getThrustTiltDegrees() - 5.0) < 1.0, "the thrust should tilt by 5 degrees, " + info);
+                    helper.assertTrue(be.getRotorThrust() > 300, "the rotor should keep its thrust, " + info);
                 })
                 .thenSucceed();
+    }
+
+    private static String describe(final SwivelPropellerBearingBlockEntity be) {
+        return String.format(Locale.ROOT, "thrust=%.1f cyclic=%.2f deg (%s) thrustTilt=%.2f deg (%s) moment=%.1f (%s)",
+                be.getRotorThrust(), be.getCyclicPitchDegrees(), be.getCyclicSide(), be.getThrustTiltDegrees(),
+                be.getThrustTiltSide(), be.getTiltMoment(), be.getTiltSide());
     }
 
     // --------------------------------------------------------------------------------------------------------------

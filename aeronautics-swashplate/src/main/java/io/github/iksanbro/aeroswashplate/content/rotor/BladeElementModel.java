@@ -78,6 +78,10 @@ public final class BladeElementModel {
          */
         public double geometricPitch;
         /**
+         * Pitch of the element: geometric pitch plus base and extra pitch, before the flapping correction [rad]
+         */
+        public double pitch;
+        /**
          * Angle of attack after inflow [rad]
          */
         public double angleOfAttack;
@@ -91,6 +95,7 @@ public final class BladeElementModel {
             this.thrust = 0.0;
             this.radius = 0.0;
             this.geometricPitch = 0.0;
+            this.pitch = 0.0;
             this.angleOfAttack = 0.0;
             this.valid = false;
         }
@@ -99,6 +104,18 @@ public final class BladeElementModel {
     private static final ThreadLocal<Vector3d[]> SCRATCH = ThreadLocal.withInitial(() -> new Vector3d[]{
             new Vector3d(), new Vector3d(), new Vector3d(), new Vector3d(), new Vector3d()
     });
+
+    /**
+     * Computes the aerodynamic force on a single blade element, without flapping correction.
+     *
+     * @see #compute(Vector3dc, Vector3dc, Vector3dc, Vector3dc, Vector3dc, Vector3dc, double, double, double, Params, Result)
+     */
+    public static boolean compute(final Vector3dc position, final Vector3dc normal, final Vector3dc hub,
+                                  final Vector3dc axis, final Vector3dc thrustRef, final Vector3dc velocity,
+                                  final double extraPitchRad, final double airPressure, final Params params,
+                                  final Result out) {
+        return compute(position, normal, hub, axis, thrustRef, velocity, extraPitchRad, 0.0, airPressure, params, out);
+    }
 
     /**
      * Computes the aerodynamic force on a single blade element.
@@ -110,6 +127,9 @@ public final class BladeElementModel {
      * @param thrustRef         unit vector, {@code +axis} or {@code -axis}: the direction the base pitch pushes in
      * @param velocity          velocity of the element relative to the air [m/s]
      * @param extraPitchRad     additional virtual pitch (e.g. swashplate input for fixed blades) [rad]
+     * @param flapPitchRad      pitch taken away by flapping [rad]: a flapping blade rises where it has more pitch
+     *                          until its angle of attack is back to normal, so the cyclic pitch tilts the rotor disk
+     *                          (and its thrust) instead of changing the lift of the blade
      * @param airPressure       air pressure multiplier (1 at sea level)
      * @param params            model coefficients
      * @param out               result
@@ -117,8 +137,8 @@ public final class BladeElementModel {
      */
     public static boolean compute(final Vector3dc position, final Vector3dc normal, final Vector3dc hub,
                                   final Vector3dc axis, final Vector3dc thrustRef, final Vector3dc velocity,
-                                  final double extraPitchRad, final double airPressure, final Params params,
-                                  final Result out) {
+                                  final double extraPitchRad, final double flapPitchRad, final double airPressure,
+                                  final Params params, final Result out) {
         out.reset();
 
         final Vector3d[] s = SCRATCH.get();
@@ -174,9 +194,10 @@ public final class BladeElementModel {
         // cos^2 fades it out smoothly for blades turned edge-on, and keeps the 180 degree symmetry of a flat plate.
         final double cos = Math.cos(geometricPitch);
         final double pitch = geometricPitch + (params.basePitchRad() + extraPitchRad) * cos * cos;
+        out.pitch = pitch;
 
         final double inflowAngle = Math.atan2(vy, vx);
-        final double alpha = pitch - inflowAngle;
+        final double alpha = pitch - flapPitchRad - inflowAngle;
         out.angleOfAttack = alpha;
 
         final double speed = Math.sqrt(vx * vx + vy * vy);

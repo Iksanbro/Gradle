@@ -192,6 +192,19 @@ class BladeElementModelTest {
     }
 
     @Test
+    void flappingTakesAwayThePitch() {
+        final Vector3d velocity = spinVelocity(10, 2);
+        final BladeElementModel.Result flat = eval(pitchedNormal(0), velocity, UP, 0);
+        final BladeElementModel.Result pitched = new BladeElementModel.Result();
+        BladeElementModel.compute(new Vector3d(2, 0, 0), pitchedNormal(6), HUB, UP, UP, velocity,
+                0, Math.toRadians(6), 1.0, PARAMS, pitched);
+
+        // the pitch is still reported, but a blade that flapped up by its extra pitch lifts like a flat one
+        assertEquals(Math.toRadians(6) + PARAMS.basePitchRad() * Math.pow(Math.cos(Math.toRadians(6)), 2), pitched.pitch, 1e-9);
+        assertEquals(flat.thrust, pitched.thrust, flat.thrust * 0.03);
+    }
+
+    @Test
     void rotateAboutIsRightHanded() {
         final Vector3d v = new Vector3d(1, 0, 0);
         BladeElementModel.rotateAbout(v, UP, Math.toRadians(90));

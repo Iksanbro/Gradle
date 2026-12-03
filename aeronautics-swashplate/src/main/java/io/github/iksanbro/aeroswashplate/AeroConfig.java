@@ -14,6 +14,7 @@ public final class AeroConfig {
     public static final ModConfigSpec.DoubleValue PROFILE_DRAG;
     public static final ModConfigSpec.DoubleValue INDUCED_DRAG;
     public static final ModConfigSpec.DoubleValue IN_PLANE_FACTOR;
+    public static final ModConfigSpec.DoubleValue FLAPPING;
     public static final ModConfigSpec.IntValue MAX_BLADE_ELEMENTS;
 
     public static final ModConfigSpec.DoubleValue PROPELLER_BEARING_STRESS;
@@ -45,6 +46,13 @@ public final class AeroConfig {
                         "a single rotor makes the aircraft spin (use a tail rotor or counter rotating rotors),",
                         "and unlocked rotors can autorotate. 0 removes the torque reaction completely.")
                 .defineInRange("in_plane_factor", 1.0, 0.0, 2.0);
+        FLAPPING = builder
+                .comment("How much of the cyclic blade pitch tilts the thrust, like the flapping blades of a real helicopter:",
+                        "the blades rise where they have more pitch, the rotor disk tilts away from that side and the thrust",
+                        "tilts with it. Works for any blades: swashplate pitch, blade pitch bearings or blades turned by hand.",
+                        "1: the blade tilt steers the thrust directly. 0: a rigid rotor, the cyclic pitch only makes a",
+                        "tilting moment and the whole aircraft has to tilt to change the thrust direction.")
+                .defineInRange("flapping", 1.0, 0.0, 1.0);
         MAX_BLADE_ELEMENTS = builder
                 .comment("Maximum number of sails evaluated per rotor (performance limit).")
                 .defineInRange("max_blade_elements", 1024, 1, 65536);
@@ -79,6 +87,10 @@ public final class AeroConfig {
                 INDUCED_DRAG.get(),
                 IN_PLANE_FACTOR.get()
         );
+    }
+
+    public static double flapping() {
+        return SPEC.isLoaded() ? FLAPPING.get() : 1.0;
     }
 
     public static int maxBladeElements() {

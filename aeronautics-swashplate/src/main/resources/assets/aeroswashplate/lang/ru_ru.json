@@ -21,6 +21,7 @@
   "aeroswashplate.rotor.rpm": "Скорость: %s об/мин",
   "aeroswashplate.rotor.thrust": "Тяга: %s",
   "aeroswashplate.rotor.blades": "Работающих парусов: %s",
+  "aeroswashplate.rotor.thrust_tilt": "Тяга наклонена на %s° в сторону: %s",
   "aeroswashplate.rotor.tilt": "Момент перекоса: %s, поднимает сторону: %s",
   "aeroswashplate.rotor.swashplate_linked": "Автомат перекоса подключён",
   "aeroswashplate.rotor.no_swashplate": "Нет автомата перекоса за подшипником",
