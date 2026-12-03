@@ -22,6 +22,7 @@ import io.github.iksanbro.aeroswashplate.content.pitch.BladePitchBearingBlockEnt
 import io.github.iksanbro.aeroswashplate.content.swashplate.SwashplateBlockEntity;
 import io.github.iksanbro.aeroswashplate.content.swashplate.SwashplateState;
 import io.github.iksanbro.aeroswashplate.foundation.KeyedScrollOptionBehaviour;
+import io.github.iksanbro.aeroswashplate.foundation.PlateLinks;
 import net.createmod.catnip.math.VecHelper;
 import net.minecraft.ChatFormatting;
 import net.minecraft.core.BlockPos;
@@ -646,6 +647,22 @@ public class SwivelPropellerBearingBlockEntity extends SwivelBearingBlockEntity 
             body.logicalPose().transformNormalInverse(dir);
         }
         return swash.pitchAt(dir);
+    }
+
+    @Override
+    public float propagateRotationTo(final com.simibubi.create.content.kinetics.base.KineticBlockEntity target,
+                                     final BlockState stateFrom, final BlockState stateTo, final BlockPos diff,
+                                     final boolean connectedViaAxes, final boolean connectedViaCogs) {
+        if (PlateLinks.isForeignPlate(target, this.getPlatePos())) {
+            return 0.0f;
+        }
+        return super.propagateRotationTo(target, stateFrom, stateTo, diff, connectedViaAxes, connectedViaCogs);
+    }
+
+    @Override
+    public boolean isCustomConnection(final com.simibubi.create.content.kinetics.base.KineticBlockEntity other,
+                                      final BlockState state, final BlockState otherState) {
+        return !PlateLinks.isForeignPlate(other, this.getPlatePos()) && super.isCustomConnection(other, state, otherState);
     }
 
     // ------------------------------------------------------------------------------------------------------------

@@ -2,6 +2,8 @@ package io.github.iksanbro.aeroswashplate;
 
 import com.mojang.serialization.MapCodec;
 import com.simibubi.create.foundation.data.SharedProperties;
+import io.github.iksanbro.aeroswashplate.content.compact.CompactRotorBearingBlock;
+import io.github.iksanbro.aeroswashplate.content.compact.CompactRotorBearingBlockEntity;
 import io.github.iksanbro.aeroswashplate.content.pitch.BladePitchBearingBlock;
 import io.github.iksanbro.aeroswashplate.content.pitch.BladePitchBearingBlockEntity;
 import io.github.iksanbro.aeroswashplate.content.rotor.SwivelPropellerBearingBlock;
@@ -41,6 +43,9 @@ public final class AeroRegistry {
     public static final DeferredBlock<SwivelPropellerBearingBlock> SWIVEL_PROPELLER_BEARING =
             BLOCKS.register("swivel_propeller_bearing", () -> new SwivelPropellerBearingBlock(bearingProperties()));
 
+    public static final DeferredBlock<CompactRotorBearingBlock> COMPACT_ROTOR_BEARING =
+            BLOCKS.register("compact_rotor_bearing", () -> new CompactRotorBearingBlock(bearingProperties()));
+
     public static final DeferredBlock<BladePitchBearingBlock> BLADE_PITCH_BEARING =
             BLOCKS.register("blade_pitch_bearing", () -> new BladePitchBearingBlock(bearingProperties()));
 
@@ -55,6 +60,7 @@ public final class AeroRegistry {
     // items
 
     public static final DeferredItem<BlockItem> SWIVEL_PROPELLER_BEARING_ITEM = ITEMS.registerSimpleBlockItem(SWIVEL_PROPELLER_BEARING);
+    public static final DeferredItem<BlockItem> COMPACT_ROTOR_BEARING_ITEM = ITEMS.registerSimpleBlockItem(COMPACT_ROTOR_BEARING);
     public static final DeferredItem<BlockItem> BLADE_PITCH_BEARING_ITEM = ITEMS.registerSimpleBlockItem(BLADE_PITCH_BEARING);
     public static final DeferredItem<BlockItem> SWASHPLATE_ITEM = ITEMS.registerSimpleBlockItem(SWASHPLATE);
 
@@ -64,6 +70,11 @@ public final class AeroRegistry {
             BLOCK_ENTITIES.register("swivel_propeller_bearing", () -> BlockEntityType.Builder.of(
                     (pos, state) -> new SwivelPropellerBearingBlockEntity(AeroRegistry.SWIVEL_PROPELLER_BEARING_BE.get(), pos, state),
                     SWIVEL_PROPELLER_BEARING.get()).build(null));
+
+    public static final DeferredHolder<BlockEntityType<?>, BlockEntityType<CompactRotorBearingBlockEntity>> COMPACT_ROTOR_BEARING_BE =
+            BLOCK_ENTITIES.register("compact_rotor_bearing", () -> BlockEntityType.Builder.of(
+                    (pos, state) -> new CompactRotorBearingBlockEntity(AeroRegistry.COMPACT_ROTOR_BEARING_BE.get(), pos, state),
+                    COMPACT_ROTOR_BEARING.get()).build(null));
 
     public static final DeferredHolder<BlockEntityType<?>, BlockEntityType<BladePitchBearingBlockEntity>> BLADE_PITCH_BEARING_BE =
             BLOCK_ENTITIES.register("blade_pitch_bearing", () -> BlockEntityType.Builder.of(
@@ -83,6 +94,7 @@ public final class AeroRegistry {
                     .icon(() -> new ItemStack(SWIVEL_PROPELLER_BEARING_ITEM.get()))
                     .displayItems((parameters, output) -> {
                         output.accept(SWIVEL_PROPELLER_BEARING_ITEM.get());
+                        output.accept(COMPACT_ROTOR_BEARING_ITEM.get());
                         output.accept(SWASHPLATE_ITEM.get());
                         output.accept(BLADE_PITCH_BEARING_ITEM.get());
                     })

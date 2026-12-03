@@ -40,6 +40,8 @@ public final class AeroSwashplate {
         event.enqueueWork(() -> {
             BlockStressValues.IMPACTS.register(AeroRegistry.SWIVEL_PROPELLER_BEARING.get(),
                     () -> AeroConfig.stress(AeroConfig.PROPELLER_BEARING_STRESS, 8.0));
+            BlockStressValues.IMPACTS.register(AeroRegistry.COMPACT_ROTOR_BEARING.get(),
+                    () -> AeroConfig.stress(AeroConfig.COMPACT_BEARING_STRESS, 8.0));
             BlockStressValues.IMPACTS.register(AeroRegistry.BLADE_PITCH_BEARING.get(),
                     () -> AeroConfig.stress(AeroConfig.PITCH_BEARING_STRESS, 2.0));
         });

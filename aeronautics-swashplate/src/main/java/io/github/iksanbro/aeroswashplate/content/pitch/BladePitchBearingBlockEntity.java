@@ -9,6 +9,7 @@ import dev.simulated_team.simulated.content.blocks.swivel_bearing.SwivelBearingB
 import io.github.iksanbro.aeroswashplate.AeroSwashplate;
 import io.github.iksanbro.aeroswashplate.content.rotor.RotorRegistry;
 import io.github.iksanbro.aeroswashplate.content.rotor.SwivelPropellerBearingBlockEntity;
+import io.github.iksanbro.aeroswashplate.foundation.PlateLinks;
 import io.github.iksanbro.aeroswashplate.mixin.SwivelBearingBlockEntityAccessor;
 import net.minecraft.ChatFormatting;
 import net.minecraft.core.BlockPos;
@@ -164,5 +165,21 @@ public class BladePitchBearingBlockEntity extends SwivelBearingBlockEntity {
         if (clientPacket) {
             this.link = compound.getByte("PitchLink");
         }
+    }
+
+    @Override
+    public float propagateRotationTo(final com.simibubi.create.content.kinetics.base.KineticBlockEntity target,
+                                     final BlockState stateFrom, final BlockState stateTo, final BlockPos diff,
+                                     final boolean connectedViaAxes, final boolean connectedViaCogs) {
+        if (PlateLinks.isForeignPlate(target, this.getPlatePos())) {
+            return 0.0f;
+        }
+        return super.propagateRotationTo(target, stateFrom, stateTo, diff, connectedViaAxes, connectedViaCogs);
+    }
+
+    @Override
+    public boolean isCustomConnection(final com.simibubi.create.content.kinetics.base.KineticBlockEntity other,
+                                      final BlockState state, final BlockState otherState) {
+        return !PlateLinks.isForeignPlate(other, this.getPlatePos()) && super.isCustomConnection(other, state, otherState);
     }
 }

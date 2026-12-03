@@ -19,6 +19,7 @@ public final class AeroConfig {
 
     public static final ModConfigSpec.DoubleValue PROPELLER_BEARING_STRESS;
     public static final ModConfigSpec.DoubleValue PITCH_BEARING_STRESS;
+    public static final ModConfigSpec.DoubleValue COMPACT_BEARING_STRESS;
 
     static {
         final ModConfigSpec.Builder builder = new ModConfigSpec.Builder();
@@ -62,6 +63,9 @@ public final class AeroConfig {
         PROPELLER_BEARING_STRESS = builder
                 .comment("Stress impact of the Swivel Propeller Bearing cogwheel")
                 .defineInRange("swivel_propeller_bearing", 8.0, 0.0, 1024.0);
+        COMPACT_BEARING_STRESS = builder
+                .comment("Stress impact of the Compact Rotor Bearing (on its shaft)")
+                .defineInRange("compact_rotor_bearing", 8.0, 0.0, 1024.0);
         PITCH_BEARING_STRESS = builder
                 .comment("Stress impact of the Blade Pitch Bearing cogwheel")
                 .defineInRange("blade_pitch_bearing", 2.0, 0.0, 1024.0);

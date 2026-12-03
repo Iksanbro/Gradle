@@ -4,6 +4,7 @@ import com.simibubi.create.AllBlocks;
 import com.simibubi.create.content.contraptions.bearing.SailBlock;
 import com.simibubi.create.content.contraptions.glue.SuperGlueEntity;
 import com.simibubi.create.content.kinetics.base.DirectionalKineticBlock;
+import com.simibubi.create.content.kinetics.base.KineticBlockEntity;
 import com.simibubi.create.content.kinetics.base.RotatedPillarKineticBlock;
 import com.simibubi.create.foundation.blockEntity.SmartBlockEntity;
 import com.simibubi.create.foundation.blockEntity.behaviour.scrollValue.ScrollOptionBehaviour;
@@ -15,6 +16,7 @@ import dev.ryanhcode.sable.sublevel.plot.PlotChunkHolder;
 import dev.simulated_team.simulated.content.blocks.swivel_bearing.SwivelBearingBlock;
 import io.github.iksanbro.aeroswashplate.AeroRegistry;
 import io.github.iksanbro.aeroswashplate.AeroSwashplate;
+import io.github.iksanbro.aeroswashplate.content.compact.CompactRotorBearingBlockEntity;
 import io.github.iksanbro.aeroswashplate.content.pitch.BladePitchBearingBlockEntity;
 import io.github.iksanbro.aeroswashplate.content.rotor.SwivelPropellerBearingBlockEntity;
 import io.github.iksanbro.aeroswashplate.content.swashplate.SwashplateBlockEntity;
@@ -307,6 +309,135 @@ public final class RotorGameTests {
                     helper.assertTrue(be.getRotorThrust() > 300, "the rotor should keep its thrust, " + info);
                 })
                 .thenSucceed();
+    }
+
+    /**
+     * Compact rotor bearing: a shaft from a motor below runs straight through it and turns the rotor with it; the shaft
+     * on one side of the bearing gets the rotation inside the rotor; the sails make thrust.
+     */
+    @GameTest(template = EMPTY, timeoutTicks = 400)
+    public static void compactBearingTurnsWithItsShaft(final GameTestHelper helper) {
+        final BlockPos bearing = new BlockPos(4, 3, 4);
+        final BlockPos shaftAbove = bearing.above();
+        helper.setBlock(bearing, AeroRegistry.COMPACT_ROTOR_BEARING.get().defaultBlockState()
+                .setValue(SwivelBearingBlock.FACING, Direction.UP));
+        helper.setBlock(shaftAbove, AllBlocks.SHAFT.getDefaultState().setValue(RotatedPillarKineticBlock.AXIS, Direction.Axis.Y));
+
+        // sails on two sides; a shaft (axis along the blade) and a sail on the east; a blade pitch bearing facing out
+        // and its sail on the west
+        for (final Direction side : Direction.Plane.HORIZONTAL) {
+            if (side == Direction.EAST) {
+                helper.setBlock(bearing.east(), AllBlocks.SHAFT.getDefaultState().setValue(RotatedPillarKineticBlock.AXIS, Direction.Axis.X));
+            } else if (side == Direction.WEST) {
+                helper.setBlock(bearing.west(), AeroRegistry.BLADE_PITCH_BEARING.get().defaultBlockState()
+                        .setValue(SwivelBearingBlock.FACING, Direction.WEST));
+            } else {
+                helper.setBlock(bearing.relative(side), sail());
+            }
+            helper.setBlock(bearing.relative(side, 2), sail());
+        }
+        helper.getLevel().addFreshEntity(new SuperGlueEntity(helper.getLevel(), new AABB(
+                Vec3.atLowerCornerOf(helper.absolutePos(bearing.east())), Vec3.atLowerCornerOf(helper.absolutePos(bearing.east(2))).add(1, 1, 1))));
+        helper.getLevel().addFreshEntity(new SuperGlueEntity(helper.getLevel(), new AABB(
+                Vec3.atLowerCornerOf(helper.absolutePos(bearing.west(2))), Vec3.atLowerCornerOf(helper.absolutePos(bearing.west())).add(1, 1, 1))));
+
+        helper.startSequence()
+                // a motor below: the shaft starting to turn assembles the rotor
+                .thenExecuteAfter(2, () -> {
+                    helper.setBlock(bearing.below(), AllBlocks.SHAFT.getDefaultState().setValue(RotatedPillarKineticBlock.AXIS, Direction.Axis.Y));
+                    helper.setBlock(bearing.below(2), AllBlocks.CREATIVE_MOTOR.getDefaultState().setValue(DirectionalKineticBlock.FACING, Direction.UP));
+                    final SmartBlockEntity motor = helper.getBlockEntity(bearing.below(2));
+                    motor.getBehaviour(ScrollValueBehaviour.TYPE).setValue(64);
+                })
+                .thenExecuteAfter(100, () -> {
+                    final CompactRotorBearingBlockEntity be = helper.getBlockEntity(bearing);
+                    final KineticBlockEntity above = helper.getBlockEntity(shaftAbove);
+                    final KineticBlockEntity sideShaft = findInRotor(helper, be, KineticBlockEntity.class,
+                            blockEntity -> blockEntity.getBlockState().is(AllBlocks.SHAFT.get()));
+                    final BladePitchBearingBlockEntity pitch = findPitchBearing(helper, be);
+                    final String info = String.format(Locale.ROOT, "assembled=%s speed=%.1f rpm=%.1f above=%.1f side=%s pitch=%s thrust=%.1f sails=%d",
+                            be.isAssembled(), be.getSpeed(), be.getRotorRpm(), above.getSpeed(),
+                            sideShaft == null ? "none" : String.format(Locale.ROOT, "%.1f", sideShaft.getSpeed()),
+                            pitch == null ? "none" : String.format(Locale.ROOT, "%s/%.1f", pitch.isAssembled(), pitch.getSpeed()),
+                            be.getRotorThrust(), be.getWorkingSails());
+                    AeroSwashplate.LOGGER.info("[gametest] compactBearingTurnsWithItsShaft: {}", info);
+
+                    helper.assertTrue(be.isAssembled(), "the rotor should be assembled, " + info);
+                    helper.assertTrue(Math.abs(be.getSpeed()) == 64, "the bearing should get the shaft speed, " + info);
+                    helper.assertTrue(above.getSpeed() == be.getSpeed(), "the shaft should run through the bearing, " + info);
+                    helper.assertTrue(Math.abs(be.getRotorRpm() - be.getSpeed()) < 4, "the rotor should turn with the shaft, " + info);
+                    helper.assertTrue(sideShaft != null && Math.abs(sideShaft.getSpeed()) == 64,
+                            "the side of the bearing should turn the shaft in the rotor, " + info);
+                    helper.assertTrue(pitch != null && pitch.isAssembled() && Math.abs(pitch.getSpeed()) == 64,
+                            "the blade pitch bearing should be assembled and get the rotation through its back, " + info);
+                    helper.assertTrue(Math.abs(pitch.getTrimDegrees()) < 0.01, "the blade pitch should not be wound by the shaft, " + info);
+                    helper.assertTrue(be.getWorkingSails() == 6 && be.getRotorThrust() > 200, "the sails should make thrust, " + info);
+                })
+                .thenSucceed();
+    }
+
+    /**
+     * A swashplate on the shaft of a compact rotor bearing (the shaft runs through the swashplate too).
+     */
+    @GameTest(template = EMPTY, timeoutTicks = 400)
+    public static void compactBearingWithSwashplate(final GameTestHelper helper) {
+        final BlockPos swashplatePos = new BlockPos(4, 2, 4);
+        final BlockPos bearing = swashplatePos.above();
+        helper.setBlock(swashplatePos, AeroRegistry.SWASHPLATE.get().defaultBlockState()
+                .setValue(RotatedPillarKineticBlock.AXIS, Direction.Axis.Y));
+        helper.setBlock(bearing, AeroRegistry.COMPACT_ROTOR_BEARING.get().defaultBlockState()
+                .setValue(SwivelBearingBlock.FACING, Direction.UP));
+        for (final Direction side : Direction.Plane.HORIZONTAL) {
+            for (int r = 1; r <= 2; r++) {
+                helper.setBlock(bearing.relative(side, r), sail());
+            }
+        }
+
+        helper.startSequence()
+                .thenExecuteAfter(2, () -> {
+                    helper.setBlock(swashplatePos.below(), AllBlocks.CREATIVE_MOTOR.getDefaultState().setValue(DirectionalKineticBlock.FACING, Direction.UP));
+                    final SmartBlockEntity motor = helper.getBlockEntity(swashplatePos.below());
+                    motor.getBehaviour(ScrollValueBehaviour.TYPE).setValue(64);
+                })
+                .thenExecuteAfter(60, () -> helper.setBlock(swashplatePos.north(), Blocks.REDSTONE_BLOCK))
+                .thenExecuteAfter(30, () -> {
+                    final CompactRotorBearingBlockEntity be = helper.getBlockEntity(bearing);
+                    final String info = describe(be) + String.format(Locale.ROOT, " rpm=%.1f", be.getRotorRpm());
+                    AeroSwashplate.LOGGER.info("[gametest] compactBearingWithSwashplate: {}", info);
+                    helper.assertTrue(be.isAssembled() && Math.abs(Math.abs(be.getRotorRpm()) - 64) < 4, "the rotor should turn, " + info);
+                    helper.assertTrue(be.getSwashplate() != null, "the swashplate should be found on the shaft, " + info);
+                    helper.assertTrue(be.getCyclicSide() == Direction.NORTH && be.getThrustTiltSide() == Direction.SOUTH
+                            && Math.abs(be.getThrustTiltDegrees() - 5.0) < 1.0, "the cyclic pitch should tilt the thrust, " + info);
+
+                    // an empty hand disassembles it again
+                    be.assembleNextTick = true;
+                })
+                .thenExecuteAfter(5, () -> {
+                    final CompactRotorBearingBlockEntity be = helper.getBlockEntity(bearing);
+                    helper.assertTrue(!be.isAssembled(), "the rotor should be disassembled");
+                    for (final Direction side : Direction.Plane.HORIZONTAL) {
+                        for (int r = 1; r <= 2; r++) {
+                            helper.assertBlockPresent(AllBlocks.SAIL.get(), bearing.relative(side, r));
+                        }
+                    }
+                })
+                .thenSucceed();
+    }
+
+    private static <T extends BlockEntity> T findInRotor(final GameTestHelper helper, final SwivelPropellerBearingBlockEntity bearing,
+                                                       final Class<T> type, final java.util.function.Predicate<T> filter) {
+        if (bearing.getSubLevelID() == null
+                || !(SubLevelContainer.getContainer(helper.getLevel()).getSubLevel(bearing.getSubLevelID()) instanceof final ServerSubLevel rotor)) {
+            return null;
+        }
+        for (final PlotChunkHolder holder : rotor.getPlot().getLoadedChunks()) {
+            for (final BlockEntity blockEntity : holder.getChunk().getBlockEntities().values()) {
+                if (type.isInstance(blockEntity) && filter.test(type.cast(blockEntity))) {
+                    return type.cast(blockEntity);
+                }
+            }
+        }
+        return null;
     }
 
     private static String describe(final SwivelPropellerBearingBlockEntity be) {

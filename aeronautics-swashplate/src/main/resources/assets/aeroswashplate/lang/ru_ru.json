@@ -1,6 +1,7 @@
 {
   "itemGroup.aeroswashplate": "Аэронавтика: Автомат перекоса",
   "block.aeroswashplate.swivel_propeller_bearing": "Физический пропеллерный подшипник",
+  "block.aeroswashplate.compact_rotor_bearing": "Компактный подшипник винта",
   "block.aeroswashplate.blade_pitch_bearing": "Подшипник шага лопасти",
   "block.aeroswashplate.swashplate": "Автомат перекоса",
   "aeroswashplate.scroll_option.thrust_direction": "Направление тяги",
@@ -34,5 +35,6 @@
   "aeroswashplate.direction.east": "восток",
   "aeroswashplate.direction.west": "запад",
   "aeroswashplate.direction.up": "верх",
-  "aeroswashplate.direction.down": "низ"
+  "aeroswashplate.direction.down": "низ",
+  "aeroswashplate.compact_rotor_bearing.nothing_attached": "К боковым граням подшипника ничего не прикреплено"
 }

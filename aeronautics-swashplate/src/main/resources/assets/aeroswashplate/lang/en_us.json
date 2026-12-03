@@ -1,6 +1,7 @@
 {
   "itemGroup.aeroswashplate": "Aeronautics: Swashplate",
   "block.aeroswashplate.swivel_propeller_bearing": "Swivel Propeller Bearing",
+  "block.aeroswashplate.compact_rotor_bearing": "Compact Rotor Bearing",
   "block.aeroswashplate.blade_pitch_bearing": "Blade Pitch Bearing",
   "block.aeroswashplate.swashplate": "Swashplate",
   "aeroswashplate.scroll_option.thrust_direction": "Thrust Direction",
@@ -34,5 +35,6 @@
   "aeroswashplate.direction.east": "east",
   "aeroswashplate.direction.west": "west",
   "aeroswashplate.direction.up": "up",
-  "aeroswashplate.direction.down": "down"
+  "aeroswashplate.direction.down": "down",
+  "aeroswashplate.compact_rotor_bearing.nothing_attached": "Nothing is attached to the sides of the bearing"
 }

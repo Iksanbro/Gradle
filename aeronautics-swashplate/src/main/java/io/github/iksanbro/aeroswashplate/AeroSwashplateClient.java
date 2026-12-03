@@ -26,6 +26,8 @@ public final class AeroSwashplateClient {
         event.registerBlockEntityRenderer(AeroRegistry.SWIVEL_PROPELLER_BEARING_BE.get(), SwivelBearingRenderer::new);
         event.registerBlockEntityRenderer(AeroRegistry.BLADE_PITCH_BEARING_BE.get(), SwivelBearingRenderer::new);
         event.registerBlockEntityRenderer(AeroRegistry.SWASHPLATE_BE.get(), ShaftRenderer::new);
+        // the compact bearing shows its through shaft, the rotating hub is the link plate in the rotor
+        event.registerBlockEntityRenderer(AeroRegistry.COMPACT_ROTOR_BEARING_BE.get(), ShaftRenderer::new);
     }
 
     @SuppressWarnings("deprecation")
@@ -44,7 +46,13 @@ public final class AeroSwashplateClient {
                     .skipVanillaRender(be -> false)
                     .apply();
 
+            SimpleBlockEntityVisualizer.builder(AeroRegistry.COMPACT_ROTOR_BEARING_BE.get())
+                    .factory(SingleAxisRotatingVisual::shaft)
+                    .skipVanillaRender(be -> false)
+                    .apply();
+
             ItemBlockRenderTypes.setRenderLayer(AeroRegistry.SWIVEL_PROPELLER_BEARING.get(), RenderType.cutoutMipped());
+            ItemBlockRenderTypes.setRenderLayer(AeroRegistry.COMPACT_ROTOR_BEARING.get(), RenderType.cutoutMipped());
             ItemBlockRenderTypes.setRenderLayer(AeroRegistry.BLADE_PITCH_BEARING.get(), RenderType.cutoutMipped());
             ItemBlockRenderTypes.setRenderLayer(AeroRegistry.SWASHPLATE.get(), RenderType.cutoutMipped());
         });

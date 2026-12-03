@@ -6,7 +6,8 @@
   "mixins": [
     "ServerSubLevelMixin",
     "SwivelBearingBlockEntityAccessor",
-    "SwivelBearingPlateBlockEntityMixin"
+    "SwivelBearingPlateBlockEntityMixin",
+    "SimAssemblyHelperInvoker"
   ],
   "injectors": {
     "defaultRequire": 1
