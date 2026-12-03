@@ -1,0 +1,98 @@
+package io.github.iksanbro.aeroswashplate.content.swashplate;
+
+import org.joml.Vector3d;
+import org.joml.Vector3dc;
+
+/**
+ * The tilt and height of a swashplate, expressed as blade pitch.
+ * <p>
+ * The pitch a blade receives depends on where it is around the rotor disk:
+ * {@code pitch(d) = collective + cyclic . d}, where {@code d} is the unit direction from the rotor axis to the blade,
+ * in the (non-rotating) frame of the swashplate. This is exactly what the rotating ring of a real swashplate does:
+ * the height of the tilted plate under a pitch link is the pitch of its blade.
+ *
+ * @param collectiveDeg pitch added to every blade [deg]
+ * @param cyclicDeg     cyclic tilt vector [deg per unit of direction], perpendicular to the rotor axis
+ */
+public record SwashplateState(double collectiveDeg, Vector3dc cyclicDeg) {
+
+    public static final SwashplateState NEUTRAL = new SwashplateState(0.0, new Vector3d());
+
+    /**
+     * How redstone signals on the swashplate faces are interpreted.
+     */
+    public enum Mixing {
+        /**
+         * Every face is a servo pushing its side of the plate up. Equal signals give collective pitch, differences
+         * give cyclic pitch (like the 4 servos of a real swashplate).
+         */
+        SERVOS,
+        /**
+         * Only tilt: the plate tilts up towards powered faces, opposite faces cancel. No collective.
+         */
+        CYCLIC_ONLY,
+        /**
+         * Only height: the strongest signal sets collective pitch for every blade. No cyclic.
+         */
+        COLLECTIVE_ONLY
+    }
+
+    /**
+     * Builds the swashplate state from the signal strength on each side face.
+     *
+     * @param signals    signal per face, 0..15
+     * @param directions unit direction of each face (perpendicular to the rotor axis)
+     * @param rangeDeg   pitch produced by a full-strength (15) signal
+     * @param mixing     how to combine the faces
+     */
+    public static SwashplateState fromSignals(final int[] signals, final Vector3dc[] directions, final double rangeDeg,
+                                              final Mixing mixing) {
+        if (signals.length != directions.length) {
+            throw new IllegalArgumentException("signals and directions must have the same length");
+        }
+
+        final int count = signals.length;
+        if (count == 0) {
+            return NEUTRAL;
+        }
+
+        double sum = 0.0;
+        double max = 0.0;
+        final Vector3d tilt = new Vector3d();
+
+        for (int i = 0; i < count; i++) {
+            final double height = Math.max(0, Math.min(15, signals[i])) / 15.0 * rangeDeg;
+            sum += height;
+            max = Math.max(max, height);
+            tilt.fma(height, directions[i]);
+        }
+
+        return switch (mixing) {
+            // least-squares plane through the servo heights: h(d) = mean + (sum h_i d_i) / 2 . d (for 4 servos at 90 degrees)
+            case SERVOS -> new SwashplateState(sum / count, tilt.mul(2.0 / count));
+            // full signal on one face gives the full range of tilt
+            case CYCLIC_ONLY -> new SwashplateState(0.0, clampLength(tilt, rangeDeg));
+            case COLLECTIVE_ONLY -> new SwashplateState(max, new Vector3d());
+        };
+    }
+
+    private static Vector3d clampLength(final Vector3d vector, final double maxLength) {
+        final double length = vector.length();
+        if (length > maxLength && length > 0.0) {
+            vector.mul(maxLength / length);
+        }
+        return vector;
+    }
+
+    /**
+     * @param directionInPlateFrame unit direction from the rotor axis towards the blade, in the swashplate frame
+     * @return the pitch offset for a blade in that direction [deg]
+     */
+    public double pitchAt(final Vector3dc directionInPlateFrame) {
+        return this.collectiveDeg + this.cyclicDeg.dot(directionInPlateFrame);
+    }
+
+    public boolean isNeutral() {
+        return this.collectiveDeg == 0.0 && this.cyclicDeg.lengthSquared() == 0.0;
+    }
+}

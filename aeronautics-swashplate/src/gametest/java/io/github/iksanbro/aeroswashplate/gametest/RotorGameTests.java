@@ -1,0 +1,357 @@
+package io.github.iksanbro.aeroswashplate.gametest;
+
+import com.simibubi.create.AllBlocks;
+import com.simibubi.create.content.contraptions.bearing.SailBlock;
+import com.simibubi.create.content.contraptions.glue.SuperGlueEntity;
+import com.simibubi.create.content.kinetics.base.DirectionalKineticBlock;
+import com.simibubi.create.content.kinetics.base.RotatedPillarKineticBlock;
+import com.simibubi.create.foundation.blockEntity.SmartBlockEntity;
+import com.simibubi.create.foundation.blockEntity.behaviour.scrollValue.ScrollOptionBehaviour;
+import com.simibubi.create.foundation.blockEntity.behaviour.scrollValue.ScrollValueBehaviour;
+import dev.ryanhcode.sable.api.sublevel.SubLevelContainer;
+import dev.ryanhcode.sable.sublevel.ServerSubLevel;
+import dev.ryanhcode.sable.sublevel.SubLevel;
+import dev.ryanhcode.sable.sublevel.plot.PlotChunkHolder;
+import dev.simulated_team.simulated.content.blocks.swivel_bearing.SwivelBearingBlock;
+import io.github.iksanbro.aeroswashplate.AeroRegistry;
+import io.github.iksanbro.aeroswashplate.AeroSwashplate;
+import io.github.iksanbro.aeroswashplate.content.pitch.BladePitchBearingBlockEntity;
+import io.github.iksanbro.aeroswashplate.content.rotor.SwivelPropellerBearingBlockEntity;
+import io.github.iksanbro.aeroswashplate.content.swashplate.SwashplateBlockEntity;
+import io.github.iksanbro.aeroswashplate.content.swashplate.SwashplateState;
+import io.github.iksanbro.aeroswashplate.mixin.SwivelBearingBlockEntityAccessor;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.gametest.framework.GameTest;
+import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.item.ItemEntity;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.entity.BlockEntity;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.Vec3;
+import net.neoforged.neoforge.gametest.GameTestHolder;
+import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
+import org.joml.Vector3d;
+
+import java.util.List;
+import java.util.Locale;
+import java.util.concurrent.atomic.AtomicReference;
+
+/**
+ * In-world tests with the real Create, Sable, Simulated and Aeronautics mods.
+ * Run with {@code ./gradlew runGameTestServer} (see README).
+ */
+@GameTestHolder(AeroSwashplate.MOD_ID)
+@PrefixGameTestTemplate(false)
+public final class RotorGameTests {
+    private static final String EMPTY = "empty";
+
+    private RotorGameTests() {
+    }
+
+    // --------------------------------------------------------------------------------------------------------------
+
+    @GameTest(template = EMPTY)
+    public static void swashplateMixesRedstone(final GameTestHelper helper) {
+        final BlockPos pos = new BlockPos(4, 2, 4);
+        helper.setBlock(pos, AeroRegistry.SWASHPLATE.get().defaultBlockState()
+                .setValue(RotatedPillarKineticBlock.AXIS, Direction.Axis.Y));
+        helper.setBlock(pos.north(), Blocks.REDSTONE_BLOCK);
+
+        helper.succeedWhen(() -> {
+            final SwashplateBlockEntity swashplate = helper.getBlockEntity(pos);
+            final SwashplateState state = swashplate.getState();
+            // 4 servos, range 10 degrees, only the north servo fully up
+            assertNear(helper, state.collectiveDeg(), 2.5, "collective");
+            assertNear(helper, state.pitchAt(new Vector3d(0, 0, -1)), 7.5, "pitch at north");
+            assertNear(helper, state.pitchAt(new Vector3d(0, 0, 1)), -2.5, "pitch at south");
+            assertNear(helper, state.pitchAt(new Vector3d(1, 0, 0)), 2.5, "pitch at east");
+        });
+    }
+
+    // --------------------------------------------------------------------------------------------------------------
+
+    @GameTest(template = EMPTY, timeoutTicks = 400)
+    public static void rotorSpinsAndMakesThrust(final GameTestHelper helper) {
+        final BlockPos bearing = new BlockPos(4, 2, 4);
+        buildRotor(helper, bearing);
+
+        helper.startSequence()
+                .thenExecuteAfter(5, () -> {
+                    final SwivelPropellerBearingBlockEntity be = helper.getBlockEntity(bearing);
+                    helper.assertTrue(be.isAssembled() && be.getSubLevelID() != null, "rotor should be assembled");
+                    // drive the bearing cogwheel only now: Simulated would otherwise assemble the drive into the rotor
+                    addDrive(helper, bearing, 64);
+                })
+                .thenExecuteAfter(120, () -> {
+                    final SwivelPropellerBearingBlockEntity be = helper.getBlockEntity(bearing);
+                    final String info = String.format(Locale.ROOT, "rpm=%.1f thrust=%.1f sails=%d",
+                            be.getRotorRpm(), be.getRotorThrust(), be.getWorkingSails());
+                    AeroSwashplate.LOGGER.info("[gametest] rotorSpinsAndMakesThrust: {}", info);
+
+                    helper.assertTrue(Math.abs(Math.abs(be.getRotorRpm()) - 64) < 4, "rotor should spin with the cogwheel, " + info);
+                    helper.assertTrue(be.getWorkingSails() == 8, "all 8 sails should work, " + info);
+                    helper.assertTrue(be.getRotorThrust() > 50, "rotor should make thrust, " + info);
+                })
+                .thenSucceed();
+    }
+
+    // --------------------------------------------------------------------------------------------------------------
+
+    @GameTest(template = EMPTY, timeoutTicks = 400)
+    public static void swashplateDrivesBladePitchBearing(final GameTestHelper helper) {
+        final BlockPos swashplate = new BlockPos(4, 2, 4);
+        final BlockPos bearing = swashplate.above();
+        // a two block mast, so that the blades pass above the drive cogwheel next to the bearing
+        final BlockPos mast = bearing.above();
+        final BlockPos hub = mast.above();
+
+        helper.setBlock(swashplate, AeroRegistry.SWASHPLATE.get().defaultBlockState()
+                .setValue(RotatedPillarKineticBlock.AXIS, Direction.Axis.Y));
+        helper.setBlock(swashplate.north(), Blocks.REDSTONE_BLOCK);
+
+        helper.setBlock(bearing, AeroRegistry.SWIVEL_PROPELLER_BEARING.get().defaultBlockState()
+                .setValue(SwivelBearingBlock.FACING, Direction.UP));
+        helper.setBlock(mast, Blocks.OAK_PLANKS);
+        helper.setBlock(hub, Blocks.OAK_PLANKS);
+        // blade on the east: pitch bearing facing along the blade, then the sail
+        helper.setBlock(hub.east(), AeroRegistry.BLADE_PITCH_BEARING.get().defaultBlockState()
+                .setValue(SwivelBearingBlock.FACING, Direction.EAST));
+        helper.setBlock(hub.east(2), sail());
+        helper.setBlock(hub.west(), sail());
+        // like a player would: super glue the hub, the pitch bearing and the blade together
+        final BlockPos glueMin = helper.absolutePos(mast.west());
+        final BlockPos glueMax = helper.absolutePos(hub.east(2));
+        helper.getLevel().addFreshEntity(new SuperGlueEntity(helper.getLevel(),
+                new AABB(Vec3.atLowerCornerOf(glueMin), Vec3.atLowerCornerOf(glueMax).add(1, 1, 1))));
+
+        final SwivelPropellerBearingBlockEntity rotorBearing = helper.getBlockEntity(bearing);
+        rotorBearing.assembleNextTick = true;
+
+        final AtomicReference<BladePitchBearingBlockEntity> pitch = new AtomicReference<>();
+
+        helper.startSequence()
+                .thenExecuteAfter(5, () -> {
+                    helper.assertTrue(rotorBearing.isAssembled(), "rotor should be assembled");
+                    final BladePitchBearingBlockEntity found = findPitchBearing(helper, rotorBearing);
+                    helper.assertTrue(found != null, "the blade pitch bearing should be on the rotor");
+                    // assembled together with the rotor, no cogwheel needed
+                    helper.assertTrue(found.isAssembled(), "the blade should be assembled with the rotor");
+                    pitch.set(found);
+                })
+                .thenExecuteAfter(10, () -> {
+                    final BladePitchBearingBlockEntity be = pitch.get();
+                    helper.assertTrue(be.isAssembled(), "the blade should stay assembled");
+                    helper.assertTrue(be.isDrivenBySwashplate(), "the pitch bearing should follow the swashplate");
+                    // one glue region over the whole rotor: the blade takes only its sail, the hub stays on the rotor
+                    final SubLevelContainer container = SubLevelContainer.getContainer(helper.getLevel());
+                    final ServerSubLevel rotorPlot = (ServerSubLevel) container.getSubLevel(rotorBearing.getSubLevelID());
+                    final ServerSubLevel bladePlot = (ServerSubLevel) container.getSubLevel(be.getSubLevelID());
+                    helper.assertTrue(rotorPlot.getPlot().getLiftProviders().size() == 1 && bladePlot.getPlot().getLiftProviders().size() == 1,
+                            "one sail on the rotor and one on the blade, got " + rotorPlot.getPlot().getLiftProviders().size()
+                                    + " and " + bladePlot.getPlot().getLiftProviders().size());
+
+                    // Only the north servo is up: pitch(d) = 2.5 + 5 * (d . north) for a blade in direction d.
+                    // The blade sits east of the hub; its measured direction is used as the rotor may have settled a bit.
+                    final SubLevel rotorLevel = SubLevelContainer.getContainer(helper.getLevel()).getSubLevel(rotorBearing.getSubLevelID());
+                    final Vector3d root = rotorLevel.logicalPose().transformPosition(new Vector3d(
+                            be.getBlockPos().getX() + 0.5, be.getBlockPos().getY() + 0.5, be.getBlockPos().getZ() + 0.5));
+                    final Vec3 hubCenter = helper.absolutePos(bearing).getCenter();
+                    final Vector3d radial = new Vector3d(root.x - hubCenter.x, 0, root.z - hubCenter.z).normalize();
+                    helper.assertTrue(radial.x > 0.8, "the blade should be east of the hub, " + radial);
+                    final double expected = 2.5 + 5.0 * -radial.z;
+
+                    final double target = ((SwivelBearingBlockEntityAccessor) be).aeroswashplate$getTargetAngle();
+                    AeroSwashplate.LOGGER.info("[gametest] swashplateDrivesBladePitchBearing: target={} expected={}", target, expected);
+                    assertNear(helper, rotorBearing.commandedPitchDegrees(root, 0.0), expected, "commanded pitch of the blade");
+                    // the servo target is evaluated a tick ahead, the rotor is locked so it barely moves
+                    assertNear(helper, target, expected, "pitch bearing target angle");
+
+                    // the virtual pitch for a sail north of the hub
+                    final Vector3d north = new Vector3d(helper.absolutePos(hub.north(2)).getCenter().x,
+                            helper.absolutePos(hub.north(2)).getCenter().y, helper.absolutePos(hub.north(2)).getCenter().z);
+                    assertNear(helper, rotorBearing.commandedPitchDegrees(north, 0.0), 7.5, "pitch at north");
+
+                    // now spin it up
+                    addDrive(helper, bearing, 64);
+                })
+                .thenExecuteAfter(80, () -> {
+                    final BladePitchBearingBlockEntity be = pitch.get();
+                    final double target = ((SwivelBearingBlockEntityAccessor) be).aeroswashplate$getTargetAngle();
+                    final String info = String.format(Locale.ROOT, "rpm=%.1f thrust=%.1f sails=%d pitch=%.2f",
+                            rotorBearing.getRotorRpm(), rotorBearing.getRotorThrust(), rotorBearing.getWorkingSails(), target);
+                    AeroSwashplate.LOGGER.info("[gametest] swashplateDrivesBladePitchBearing (spinning): {}", info);
+
+                    helper.assertTrue(Math.abs(Math.abs(rotorBearing.getRotorRpm()) - 64) < 4, "rotor should spin, " + info);
+                    helper.assertTrue(be.isAssembled() && be.isDrivenBySwashplate(), "the blade should keep following the swashplate, " + info);
+                    // the cyclic pitch goes around between 2.5 - 5 and 2.5 + 5 degrees
+                    helper.assertTrue(target > -2.6 && target < 7.6, "pitch out of the cyclic range, " + info);
+                    helper.assertTrue(rotorBearing.getWorkingSails() == 2 && rotorBearing.getRotorThrust() > 0, "both sails should work, " + info);
+                })
+                .thenSucceed();
+    }
+
+    // --------------------------------------------------------------------------------------------------------------
+
+    @GameTest(template = EMPTY, timeoutTicks = 200)
+    public static void breakingThePlateDropsTheBearing(final GameTestHelper helper) {
+        final BlockPos bearing = new BlockPos(4, 2, 4);
+        helper.setBlock(bearing, AeroRegistry.SWIVEL_PROPELLER_BEARING.get().defaultBlockState()
+                .setValue(SwivelBearingBlock.FACING, Direction.UP));
+        helper.setBlock(bearing.above(), Blocks.OAK_PLANKS);
+        final SwivelPropellerBearingBlockEntity be = helper.getBlockEntity(bearing);
+        be.assembleNextTick = true;
+
+        helper.startSequence()
+                .thenExecuteAfter(5, () -> {
+                    helper.assertTrue(be.isAssembled() && be.getPlatePos() != null, "bearing should be assembled");
+                    helper.getLevel().destroyBlock(be.getPlatePos(), true);
+                })
+                .thenExecuteAfter(5, () -> {
+                    helper.assertBlockNotPresent(AeroRegistry.SWIVEL_PROPELLER_BEARING.get(), bearing);
+
+                    final List<? extends ItemEntity> items = helper.getLevel().getEntities(EntityType.ITEM, e -> true);
+                    final ResourceLocation swivel = ResourceLocation.fromNamespaceAndPath("simulated", "swivel_bearing");
+                    final long ours = items.stream().filter(e -> e.getItem().is(AeroRegistry.SWIVEL_PROPELLER_BEARING_ITEM.get())).count();
+                    final long plain = items.stream().filter(e -> BuiltInRegistries.ITEM.getKey(e.getItem().getItem()).equals(swivel)).count();
+                    helper.assertTrue(ours == 1, "the propeller bearing should drop itself once, got " + ours);
+                    helper.assertTrue(plain == 0, "the link plate must not drop a swivel bearing, got " + plain);
+                })
+                .thenSucceed();
+    }
+
+
+    /**
+     * Raising the collective on the swashplate behind the bearing increases the thrust of the whole rotor.
+     */
+    @GameTest(template = EMPTY, timeoutTicks = 400)
+    public static void collectivePitchRaisesThrust(final GameTestHelper helper) {
+        final BlockPos swashplatePos = new BlockPos(4, 2, 4);
+        final BlockPos bearing = swashplatePos.above();
+        helper.setBlock(swashplatePos, AeroRegistry.SWASHPLATE.get().defaultBlockState()
+                .setValue(RotatedPillarKineticBlock.AXIS, Direction.Axis.Y));
+        buildRotor(helper, bearing);
+        final double[] neutral = new double[1];
+
+        helper.startSequence()
+                .thenExecuteAfter(5, () -> addDrive(helper, bearing, 64))
+                .thenExecuteAfter(100, () -> {
+                    final SwivelPropellerBearingBlockEntity be = helper.getBlockEntity(bearing);
+                    neutral[0] = be.getRotorThrust();
+                    helper.assertTrue(neutral[0] > 50, "rotor should make thrust without collective, " + neutral[0]);
+
+                    // full collective (pitch range 10 degrees) from a single redstone block
+                    final SwashplateBlockEntity swashplate = helper.getBlockEntity(swashplatePos);
+                    swashplate.forEachBehaviour(behaviour -> {
+                        if (behaviour instanceof final ScrollOptionBehaviour<?> option
+                                && option.get() instanceof SwashplateBlockEntity.MixingMode) {
+                            option.setValue(SwashplateBlockEntity.MixingMode.COLLECTIVE_ONLY.ordinal());
+                        }
+                    });
+                    helper.setBlock(swashplatePos.west(), Blocks.REDSTONE_BLOCK);
+                })
+                .thenExecuteAfter(40, () -> {
+                    final SwivelPropellerBearingBlockEntity be = helper.getBlockEntity(bearing);
+                    final SwashplateBlockEntity swashplate = helper.getBlockEntity(swashplatePos);
+                    assertNear(helper, swashplate.getState().collectiveDeg(), 10.0, "collective");
+
+                    final double raised = be.getRotorThrust();
+                    AeroSwashplate.LOGGER.info("[gametest] collectivePitchRaisesThrust: neutral={} raised={}", neutral[0], raised);
+                    helper.assertTrue(raised > neutral[0] * 1.3,
+                            String.format(Locale.ROOT, "collective should raise the thrust, %.1f -> %.1f", neutral[0], raised));
+                })
+                .thenSucceed();
+    }
+
+    /**
+     * Cyclic pitch: with only the north servo up, the blades on the north side of the disk get more pitch and more
+     * thrust, so the rotor lifts its north side.
+     */
+    @GameTest(template = EMPTY, timeoutTicks = 400)
+    public static void cyclicPitchTiltsTheRotor(final GameTestHelper helper) {
+        final BlockPos swashplatePos = new BlockPos(4, 2, 4);
+        final BlockPos bearing = swashplatePos.above();
+        helper.setBlock(swashplatePos, AeroRegistry.SWASHPLATE.get().defaultBlockState()
+                .setValue(RotatedPillarKineticBlock.AXIS, Direction.Axis.Y));
+        buildRotor(helper, bearing);
+
+        helper.startSequence()
+                // the rotor turns clockwise seen from below, so with the default thrust direction it pulls upwards
+                .thenExecuteAfter(5, () -> addDrive(helper, bearing, -64))
+                .thenExecuteAfter(60, () -> {
+                    final SwivelPropellerBearingBlockEntity be = helper.getBlockEntity(bearing);
+                    helper.assertTrue(be.getRotorRpm() > 56, "the rotor should turn right-handed about up, " + be.getRotorRpm());
+                    helper.assertTrue(be.getTiltSide() == null, "a symmetric rotor without cyclic should not tilt, "
+                            + be.getTiltMoment() + " " + be.getTiltSide());
+                    helper.setBlock(swashplatePos.north(), Blocks.REDSTONE_BLOCK);
+                })
+                .thenExecuteAfter(20, () -> {
+                    final SwivelPropellerBearingBlockEntity be = helper.getBlockEntity(bearing);
+                    final String info = String.format(Locale.ROOT, "moment=%.1f side=%s thrust=%.1f",
+                            be.getTiltMoment(), be.getTiltSide(), be.getRotorThrust());
+                    AeroSwashplate.LOGGER.info("[gametest] cyclicPitchTiltsTheRotor: {}", info);
+                    helper.assertTrue(be.getTiltSide() == Direction.NORTH, "the north side should be lifted, " + info);
+                    helper.assertTrue(be.getTiltMoment() > 0.1 * be.getRotorThrust(), "the tilting moment is too weak, " + info);
+                })
+                .thenSucceed();
+    }
+
+    // --------------------------------------------------------------------------------------------------------------
+
+    private static BlockState sail() {
+        return AllBlocks.SAIL.getDefaultState().setValue(SailBlock.FACING, Direction.UP);
+    }
+
+    /**
+     * Bearing facing up with a plank hub and 8 flat sails (radius 1 and 2 in every horizontal direction).
+     */
+    private static void buildRotor(final GameTestHelper helper, final BlockPos bearing) {
+        helper.setBlock(bearing, AeroRegistry.SWIVEL_PROPELLER_BEARING.get().defaultBlockState()
+                .setValue(SwivelBearingBlock.FACING, Direction.UP));
+        final BlockPos hub = bearing.above();
+        helper.setBlock(hub, Blocks.OAK_PLANKS);
+        for (final Direction direction : Direction.Plane.HORIZONTAL) {
+            for (int r = 1; r <= 2; r++) {
+                helper.setBlock(hub.relative(direction, r), sail());
+            }
+        }
+        final SwivelPropellerBearingBlockEntity be = helper.getBlockEntity(bearing);
+        be.assembleNextTick = true;
+    }
+
+    /**
+     * Creative motor below a cogwheel next to the bearing, meshing with the bearing cogwheel.
+     */
+    private static void addDrive(final GameTestHelper helper, final BlockPos bearing, final int rpm) {
+        final BlockPos cog = bearing.east();
+        helper.setBlock(cog, AllBlocks.COGWHEEL.getDefaultState().setValue(RotatedPillarKineticBlock.AXIS, Direction.Axis.Y));
+        helper.setBlock(cog.below(), AllBlocks.CREATIVE_MOTOR.getDefaultState().setValue(DirectionalKineticBlock.FACING, Direction.UP));
+        final SmartBlockEntity motor = helper.getBlockEntity(cog.below());
+        motor.getBehaviour(ScrollValueBehaviour.TYPE).setValue(rpm);
+    }
+
+    private static BladePitchBearingBlockEntity findPitchBearing(final GameTestHelper helper,
+                                                                 final SwivelPropellerBearingBlockEntity rotorBearing) {
+        final SubLevel rotor = SubLevelContainer.getContainer(helper.getLevel()).getSubLevel(rotorBearing.getSubLevelID());
+        if (!(rotor instanceof final ServerSubLevel serverRotor)) {
+            return null;
+        }
+        for (final PlotChunkHolder holder : serverRotor.getPlot().getLoadedChunks()) {
+            for (final BlockEntity blockEntity : holder.getChunk().getBlockEntities().values()) {
+                if (blockEntity instanceof final BladePitchBearingBlockEntity pitch) {
+                    return pitch;
+                }
+            }
+        }
+        return null;
+    }
+
+    private static void assertNear(final GameTestHelper helper, final double actual, final double expected, final String what) {
+        helper.assertTrue(Math.abs(actual - expected) < 0.05,
+                String.format(Locale.ROOT, "%s: expected %.3f, got %.3f", what, expected, actual));
+    }
+}

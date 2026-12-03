@@ -1,0 +1,9 @@
+build/
+.gradle/
+runs/
+run/
+out/
+.idea/
+*.iml
+*.ipr
+*.iws

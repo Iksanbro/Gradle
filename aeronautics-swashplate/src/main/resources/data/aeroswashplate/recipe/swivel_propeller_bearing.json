@@ -1,0 +1,16 @@
+{
+  "type": "minecraft:crafting_shapeless",
+  "category": "misc",
+  "ingredients": [
+    {
+      "item": "simulated:swivel_bearing"
+    },
+    {
+      "item": "aeronautics:propeller_bearing"
+    }
+  ],
+  "result": {
+    "count": 1,
+    "id": "aeroswashplate:swivel_propeller_bearing"
+  }
+}

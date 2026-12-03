@@ -1,0 +1,184 @@
+{
+  "multipart": [
+    {
+      "when": {
+        "facing": "up",
+        "assembled": "false"
+      },
+      "apply": {
+        "model": "simulated:block/swivel_bearing/block"
+      }
+    },
+    {
+      "when": {
+        "facing": "up",
+        "assembled": "true"
+      },
+      "apply": {
+        "model": "simulated:block/swivel_bearing/block_assembled"
+      }
+    },
+    {
+      "when": {
+        "facing": "up"
+      },
+      "apply": {
+        "model": "aeroswashplate:block/swivel_propeller_bearing/band"
+      }
+    },
+    {
+      "when": {
+        "facing": "down",
+        "assembled": "false"
+      },
+      "apply": {
+        "model": "simulated:block/swivel_bearing/block",
+        "x": 180
+      }
+    },
+    {
+      "when": {
+        "facing": "down",
+        "assembled": "true"
+      },
+      "apply": {
+        "model": "simulated:block/swivel_bearing/block_assembled",
+        "x": 180
+      }
+    },
+    {
+      "when": {
+        "facing": "down"
+      },
+      "apply": {
+        "model": "aeroswashplate:block/swivel_propeller_bearing/band",
+        "x": 180
+      }
+    },
+    {
+      "when": {
+        "facing": "north",
+        "assembled": "false"
+      },
+      "apply": {
+        "model": "simulated:block/swivel_bearing/block",
+        "x": 90
+      }
+    },
+    {
+      "when": {
+        "facing": "north",
+        "assembled": "true"
+      },
+      "apply": {
+        "model": "simulated:block/swivel_bearing/block_assembled",
+        "x": 90
+      }
+    },
+    {
+      "when": {
+        "facing": "north"
+      },
+      "apply": {
+        "model": "aeroswashplate:block/swivel_propeller_bearing/band",
+        "x": 90
+      }
+    },
+    {
+      "when": {
+        "facing": "south",
+        "assembled": "false"
+      },
+      "apply": {
+        "model": "simulated:block/swivel_bearing/block",
+        "x": 90,
+        "y": 180
+      }
+    },
+    {
+      "when": {
+        "facing": "south",
+        "assembled": "true"
+      },
+      "apply": {
+        "model": "simulated:block/swivel_bearing/block_assembled",
+        "x": 90,
+        "y": 180
+      }
+    },
+    {
+      "when": {
+        "facing": "south"
+      },
+      "apply": {
+        "model": "aeroswashplate:block/swivel_propeller_bearing/band",
+        "x": 90,
+        "y": 180
+      }
+    },
+    {
+      "when": {
+        "facing": "west",
+        "assembled": "false"
+      },
+      "apply": {
+        "model": "simulated:block/swivel_bearing/block",
+        "x": 90,
+        "y": 270
+      }
+    },
+    {
+      "when": {
+        "facing": "west",
+        "assembled": "true"
+      },
+      "apply": {
+        "model": "simulated:block/swivel_bearing/block_assembled",
+        "x": 90,
+        "y": 270
+      }
+    },
+    {
+      "when": {
+        "facing": "west"
+      },
+      "apply": {
+        "model": "aeroswashplate:block/swivel_propeller_bearing/band",
+        "x": 90,
+        "y": 270
+      }
+    },
+    {
+      "when": {
+        "facing": "east",
+        "assembled": "false"
+      },
+      "apply": {
+        "model": "simulated:block/swivel_bearing/block",
+        "x": 90,
+        "y": 90
+      }
+    },
+    {
+      "when": {
+        "facing": "east",
+        "assembled": "true"
+      },
+      "apply": {
+        "model": "simulated:block/swivel_bearing/block_assembled",
+        "x": 90,
+        "y": 90
+      }
+    },
+    {
+      "when": {
+        "facing": "east"
+      },
+      "apply": {
+        "model": "aeroswashplate:block/swivel_propeller_bearing/band",
+        "x": 90,
+        "y": 90
+      }
+    }
+  ]
+}

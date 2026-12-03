@@ -1,0 +1,53 @@
+package io.github.iksanbro.aeroswashplate;
+
+import com.mojang.logging.LogUtils;
+import com.simibubi.create.api.stress.BlockStressValues;
+import dev.ryanhcode.sable.platform.SableEventPlatform;
+import io.github.iksanbro.aeroswashplate.content.rotor.RotorAerodynamics;
+import io.github.iksanbro.aeroswashplate.content.rotor.RotorRegistry;
+import net.minecraft.world.level.Level;
+import net.neoforged.bus.api.IEventBus;
+import net.neoforged.fml.ModContainer;
+import net.neoforged.fml.common.Mod;
+import net.neoforged.fml.config.ModConfig;
+import net.neoforged.fml.event.lifecycle.FMLCommonSetupEvent;
+import net.neoforged.neoforge.common.NeoForge;
+import net.neoforged.neoforge.event.level.LevelEvent;
+import org.slf4j.Logger;
+
+/**
+ * Create Aeronautics: Swashplate.
+ * <p>
+ * Adds a propeller bearing built on Simulated's swivel bearing (a physically simulated rotor), a swashplate and blade
+ * pitch bearings, so helicopters and drones can be steered with collective and cyclic blade pitch.
+ */
+@Mod(AeroSwashplate.MOD_ID)
+public final class AeroSwashplate {
+    public static final String MOD_ID = "aeroswashplate";
+    public static final Logger LOGGER = LogUtils.getLogger();
+
+    public AeroSwashplate(final IEventBus modBus, final ModContainer container) {
+        AeroRegistry.register(modBus);
+        container.registerConfig(ModConfig.Type.SERVER, AeroConfig.SPEC);
+
+        modBus.addListener(AeroSwashplate::commonSetup);
+        NeoForge.EVENT_BUS.addListener(AeroSwashplate::onLevelUnload);
+
+        SableEventPlatform.INSTANCE.onPhysicsTick(RotorAerodynamics::prePhysicsTick);
+    }
+
+    private static void commonSetup(final FMLCommonSetupEvent event) {
+        event.enqueueWork(() -> {
+            BlockStressValues.IMPACTS.register(AeroRegistry.SWIVEL_PROPELLER_BEARING.get(),
+                    () -> AeroConfig.stress(AeroConfig.PROPELLER_BEARING_STRESS, 8.0));
+            BlockStressValues.IMPACTS.register(AeroRegistry.BLADE_PITCH_BEARING.get(),
+                    () -> AeroConfig.stress(AeroConfig.PITCH_BEARING_STRESS, 2.0));
+        });
+    }
+
+    private static void onLevelUnload(final LevelEvent.Unload event) {
+        if (event.getLevel() instanceof final Level level) {
+            RotorRegistry.clear(level);
+        }
+    }
+}

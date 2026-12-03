@@ -1,0 +1,16 @@
+{
+  "parent": "block/block",
+  "loader": "neoforge:composite",
+  "children": {
+    "body": {
+      "parent": "simulated:block/swivel_bearing/item"
+    },
+    "band": {
+      "parent": "aeroswashplate:block/swivel_propeller_bearing/band"
+    }
+  },
+  "item_render_order": [
+    "body",
+    "band"
+  ]
+}

@@ -1,0 +1,21 @@
+{
+  "type": "minecraft:block",
+  "pools": [
+    {
+      "rolls": 1.0,
+      "bonus_rolls": 0.0,
+      "conditions": [
+        {
+          "condition": "minecraft:survives_explosion"
+        }
+      ],
+      "entries": [
+        {
+          "type": "minecraft:item",
+          "name": "aeroswashplate:blade_pitch_bearing"
+        }
+      ]
+    }
+  ],
+  "random_sequence": "aeroswashplate:blocks/blade_pitch_bearing"
+}

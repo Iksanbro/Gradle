@@ -1,0 +1,60 @@
+{
+  "parent": "block/block",
+  "render_type": "minecraft:cutout_mipped",
+  "textures": {
+    "band": "create:block/brass_casing",
+    "particle": "create:block/brass_casing"
+  },
+  "elements": [
+    {
+      "from": [
+        -0.02,
+        1,
+        -0.02
+      ],
+      "to": [
+        16.02,
+        6,
+        16.02
+      ],
+      "faces": {
+        "north": {
+          "uv": [
+            0,
+            1,
+            16,
+            6
+          ],
+          "texture": "#band"
+        },
+        "east": {
+          "uv": [
+            0,
+            1,
+            16,
+            6
+          ],
+          "texture": "#band"
+        },
+        "south": {
+          "uv": [
+            0,
+            1,
+            16,
+            6
+          ],
+          "texture": "#band"
+        },
+        "west": {
+          "uv": [
+            0,
+            1,
+            16,
+            6
+          ],
+          "texture": "#band"
+        }
+      }
+    }
+  ]
+}

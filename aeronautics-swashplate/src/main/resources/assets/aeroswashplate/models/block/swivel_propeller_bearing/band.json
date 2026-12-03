@@ -1,0 +1,60 @@
+{
+  "parent": "block/block",
+  "render_type": "minecraft:cutout_mipped",
+  "textures": {
+    "band": "aeronautics:block/propeller_bearing_side",
+    "particle": "aeronautics:block/propeller_bearing_side"
+  },
+  "elements": [
+    {
+      "from": [
+        -0.02,
+        1,
+        -0.02
+      ],
+      "to": [
+        16.02,
+        6,
+        16.02
+      ],
+      "faces": {
+        "north": {
+          "uv": [
+            0,
+            3,
+            16,
+            8
+          ],
+          "texture": "#band"
+        },
+        "east": {
+          "uv": [
+            0,
+            3,
+            16,
+            8
+          ],
+          "texture": "#band"
+        },
+        "south": {
+          "uv": [
+            0,
+            3,
+            16,
+            8
+          ],
+          "texture": "#band"
+        },
+        "west": {
+          "uv": [
+            0,
+            3,
+            16,
+            8
+          ],
+          "texture": "#band"
+        }
+      }
+    }
+  ]
+}

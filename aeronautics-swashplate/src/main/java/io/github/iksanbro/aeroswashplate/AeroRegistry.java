@@ -1,0 +1,113 @@
+package io.github.iksanbro.aeroswashplate;
+
+import com.mojang.serialization.MapCodec;
+import com.simibubi.create.foundation.data.SharedProperties;
+import io.github.iksanbro.aeroswashplate.content.pitch.BladePitchBearingBlock;
+import io.github.iksanbro.aeroswashplate.content.pitch.BladePitchBearingBlockEntity;
+import io.github.iksanbro.aeroswashplate.content.rotor.SwivelPropellerBearingBlock;
+import io.github.iksanbro.aeroswashplate.content.rotor.SwivelPropellerBearingBlockEntity;
+import io.github.iksanbro.aeroswashplate.content.swashplate.SwashplateBlock;
+import io.github.iksanbro.aeroswashplate.content.swashplate.SwashplateBlockEntity;
+import io.github.iksanbro.aeroswashplate.loot.AeroPlateLootModifier;
+import net.minecraft.core.registries.Registries;
+import net.minecraft.network.chat.Component;
+import net.minecraft.world.item.BlockItem;
+import net.minecraft.world.item.CreativeModeTab;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.level.block.SoundType;
+import net.minecraft.world.level.block.entity.BlockEntityType;
+import net.minecraft.world.level.block.state.BlockBehaviour;
+import net.minecraft.world.level.material.MapColor;
+import net.neoforged.bus.api.IEventBus;
+import net.neoforged.neoforge.common.loot.IGlobalLootModifier;
+import net.neoforged.neoforge.registries.DeferredBlock;
+import net.neoforged.neoforge.registries.DeferredHolder;
+import net.neoforged.neoforge.registries.DeferredItem;
+import net.neoforged.neoforge.registries.DeferredRegister;
+import net.neoforged.neoforge.registries.NeoForgeRegistries;
+
+public final class AeroRegistry {
+    private static final DeferredRegister.Blocks BLOCKS = DeferredRegister.createBlocks(AeroSwashplate.MOD_ID);
+    private static final DeferredRegister.Items ITEMS = DeferredRegister.createItems(AeroSwashplate.MOD_ID);
+    private static final DeferredRegister<BlockEntityType<?>> BLOCK_ENTITIES =
+            DeferredRegister.create(Registries.BLOCK_ENTITY_TYPE, AeroSwashplate.MOD_ID);
+    private static final DeferredRegister<CreativeModeTab> CREATIVE_TABS =
+            DeferredRegister.create(Registries.CREATIVE_MODE_TAB, AeroSwashplate.MOD_ID);
+    private static final DeferredRegister<MapCodec<? extends IGlobalLootModifier>> LOOT_MODIFIERS =
+            DeferredRegister.create(NeoForgeRegistries.Keys.GLOBAL_LOOT_MODIFIER_SERIALIZERS, AeroSwashplate.MOD_ID);
+
+    // blocks
+
+    public static final DeferredBlock<SwivelPropellerBearingBlock> SWIVEL_PROPELLER_BEARING =
+            BLOCKS.register("swivel_propeller_bearing", () -> new SwivelPropellerBearingBlock(bearingProperties()));
+
+    public static final DeferredBlock<BladePitchBearingBlock> BLADE_PITCH_BEARING =
+            BLOCKS.register("blade_pitch_bearing", () -> new BladePitchBearingBlock(bearingProperties()));
+
+    public static final DeferredBlock<SwashplateBlock> SWASHPLATE =
+            BLOCKS.register("swashplate", () -> new SwashplateBlock(BlockBehaviour.Properties.ofFullCopy(SharedProperties.softMetal())
+                    .mapColor(MapColor.TERRACOTTA_YELLOW)
+                    .sound(SoundType.NETHERITE_BLOCK)
+                    .strength(3.0f, 6.0f)
+                    .requiresCorrectToolForDrops()
+                    .noOcclusion()));
+
+    // items
+
+    public static final DeferredItem<BlockItem> SWIVEL_PROPELLER_BEARING_ITEM = ITEMS.registerSimpleBlockItem(SWIVEL_PROPELLER_BEARING);
+    public static final DeferredItem<BlockItem> BLADE_PITCH_BEARING_ITEM = ITEMS.registerSimpleBlockItem(BLADE_PITCH_BEARING);
+    public static final DeferredItem<BlockItem> SWASHPLATE_ITEM = ITEMS.registerSimpleBlockItem(SWASHPLATE);
+
+    // block entities
+
+    public static final DeferredHolder<BlockEntityType<?>, BlockEntityType<SwivelPropellerBearingBlockEntity>> SWIVEL_PROPELLER_BEARING_BE =
+            BLOCK_ENTITIES.register("swivel_propeller_bearing", () -> BlockEntityType.Builder.of(
+                    (pos, state) -> new SwivelPropellerBearingBlockEntity(AeroRegistry.SWIVEL_PROPELLER_BEARING_BE.get(), pos, state),
+                    SWIVEL_PROPELLER_BEARING.get()).build(null));
+
+    public static final DeferredHolder<BlockEntityType<?>, BlockEntityType<BladePitchBearingBlockEntity>> BLADE_PITCH_BEARING_BE =
+            BLOCK_ENTITIES.register("blade_pitch_bearing", () -> BlockEntityType.Builder.of(
+                    (pos, state) -> new BladePitchBearingBlockEntity(AeroRegistry.BLADE_PITCH_BEARING_BE.get(), pos, state),
+                    BLADE_PITCH_BEARING.get()).build(null));
+
+    public static final DeferredHolder<BlockEntityType<?>, BlockEntityType<SwashplateBlockEntity>> SWASHPLATE_BE =
+            BLOCK_ENTITIES.register("swashplate", () -> BlockEntityType.Builder.of(
+                    (pos, state) -> new SwashplateBlockEntity(AeroRegistry.SWASHPLATE_BE.get(), pos, state),
+                    SWASHPLATE.get()).build(null));
+
+    // creative tab
+
+    public static final DeferredHolder<CreativeModeTab, CreativeModeTab> CREATIVE_TAB =
+            CREATIVE_TABS.register("main", () -> CreativeModeTab.builder()
+                    .title(Component.translatable("itemGroup." + AeroSwashplate.MOD_ID))
+                    .icon(() -> new ItemStack(SWIVEL_PROPELLER_BEARING_ITEM.get()))
+                    .displayItems((parameters, output) -> {
+                        output.accept(SWIVEL_PROPELLER_BEARING_ITEM.get());
+                        output.accept(SWASHPLATE_ITEM.get());
+                        output.accept(BLADE_PITCH_BEARING_ITEM.get());
+                    })
+                    .build());
+
+    // loot
+
+    public static final DeferredHolder<MapCodec<? extends IGlobalLootModifier>, MapCodec<AeroPlateLootModifier>> PLATE_LOOT_MODIFIER =
+            LOOT_MODIFIERS.register("aero_bearing_plate", () -> AeroPlateLootModifier.CODEC);
+
+    private AeroRegistry() {
+    }
+
+    private static BlockBehaviour.Properties bearingProperties() {
+        // same as Simulated's swivel bearing
+        return BlockBehaviour.Properties.ofFullCopy(SharedProperties.netheriteMetal())
+                .destroyTime(5f)
+                .noOcclusion();
+    }
+
+    static void register(final IEventBus modBus) {
+        BLOCKS.register(modBus);
+        ITEMS.register(modBus);
+        BLOCK_ENTITIES.register(modBus);
+        CREATIVE_TABS.register(modBus);
+        LOOT_MODIFIERS.register(modBus);
+    }
+}

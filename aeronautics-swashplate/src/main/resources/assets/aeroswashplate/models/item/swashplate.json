@@ -1,0 +1,16 @@
+{
+  "parent": "block/block",
+  "loader": "neoforge:composite",
+  "children": {
+    "body": {
+      "parent": "create:block/encased_shaft/item_brass"
+    },
+    "plate": {
+      "parent": "aeroswashplate:block/swashplate/plate_item"
+    }
+  },
+  "item_render_order": [
+    "body",
+    "plate"
+  ]
+}
