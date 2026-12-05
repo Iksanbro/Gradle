@@ -1,7 +1,7 @@
 import sys, math, numpy as np
 sys.path.insert(0,'.')
 from PIL import Image, ImageFilter, ImageDraw
-from scene import *
+from scene_v import *
 # ---------- фон как в образце (тот же код, что у прошлой иконки) ----------
 _argv=list(sys.argv); sys.argv=['x']
 _cwd='../icon'
@@ -18,7 +18,7 @@ faces={'north':(0,0,-1),'south':(0,0,1),'east':(1,0,0),'west':(-1,0,0)}
 vis={k:V@np.array(n,float) for k,n in faces.items()}
 visible=[k for k in vis if vis[k][2]>0]
 right=max(visible,key=lambda k:vis[k][0]); left=min(visible,key=lambda k:vis[k][0])
-print('right face',right,'left face',left,vis)
+
 def face_center(ox,oz,face,y=6.0,out=0.0):
     c={'north':(ox+8,y,oz-out),'south':(ox+8,y,oz+16+out),'east':(ox+16+out,y,oz+8),'west':(ox-out,y,oz+8)}[face]
     return np.array(c,float)
@@ -30,7 +30,8 @@ def plug(ox,oz,face,tex,y=6.0):
     else:
         f=[c[0]-h,y-h,c[2]-(0 if face=='south' else d)]; t=[c[0]+h,y+h,c[2]+(d if face=='south' else 0)]
     return cube(f,t,tex,{k:[0,0,4,4] for k in ALL})
-M=model(AX,AZ,BX,BZ)
+LA=float(_argv[2]) if len(_argv)>2 else 45
+M=model(AX,AZ,BX,BZ,LA)
 M['elements'].append(plug(AX,AZ,right,'icon:block/plug_src'))
 M['elements'].append(plug(BX,BZ,left,'icon:block/plug_dst'))
 SS=1024; ZOOM=0.66*SS/1024*1.0
