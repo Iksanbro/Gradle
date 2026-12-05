@@ -38,7 +38,7 @@
 - The HUD shows the wired keys and what is pressed.
 
 ### 🎮 Gamepad Receiver
-- An **andesite casing** with a gamepad on a brass plate and a Create-style antenna with a dish.
+- An **andesite casing** with a gamepad on a brass plate and an antenna with a dish.
 - A controller drives the wires: **buttons** work like keys, **sticks and triggers** give an analog **0–15 signal by deflection** (with a dead zone).
 - Keyboard and mouse stay with the game while you use it.
 
@@ -95,4 +95,4 @@ MIT. Bundles the **Sable Companion** library (MIT, by RyanHCode) via jar-in-jar;
 
 ---
 
-*This mod was made 100% by AI.*
+*This mod was made using AI.*
