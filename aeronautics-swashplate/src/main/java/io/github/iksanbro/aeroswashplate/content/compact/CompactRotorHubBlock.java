@@ -4,7 +4,6 @@ import dev.ryanhcode.sable.api.block.BlockSubLevelCollisionShape;
 import dev.simulated_team.simulated.content.blocks.swivel_bearing.link_block.SwivelBearingPlateBlock;
 import dev.simulated_team.simulated.content.blocks.swivel_bearing.link_block.SwivelBearingPlateBlockEntity;
 import io.github.iksanbro.aeroswashplate.AeroRegistry;
-import net.createmod.catnip.math.VoxelShaper;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.world.item.ItemStack;
@@ -22,7 +21,6 @@ import net.minecraft.world.phys.shapes.VoxelShape;
  * turned by the shaft of the bearing.
  */
 public class CompactRotorHubBlock extends SwivelBearingPlateBlock implements BlockSubLevelCollisionShape {
-    private static final VoxelShaper SHAPE = VoxelShaper.forDirectional(box(0, 3, 0, 16, 13, 16), Direction.UP);
 
     public CompactRotorHubBlock(final Properties properties) {
         super(properties);
@@ -36,7 +34,7 @@ public class CompactRotorHubBlock extends SwivelBearingPlateBlock implements Blo
 
     @Override
     protected VoxelShape getShape(final BlockState state, final BlockGetter level, final BlockPos pos, final CollisionContext context) {
-        return SHAPE.get(state.getValue(FACING));
+        return Shapes.block();
     }
 
     @Override

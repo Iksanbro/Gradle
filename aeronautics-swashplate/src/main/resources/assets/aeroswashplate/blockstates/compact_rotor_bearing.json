@@ -1,122 +1,48 @@
 {
-  "multipart": [
-    {
-      "when": {
-        "facing": "up"
-      },
-      "apply": {
-        "model": "aeroswashplate:block/compact_rotor_bearing/caps"
-      }
+  "variants": {
+    "assembled=false,facing=up": {
+      "model": "aeroswashplate:block/compact_rotor_bearing/hub"
     },
-    {
-      "when": {
-        "facing": "up",
-        "assembled": "false"
-      },
-      "apply": {
-        "model": "aeroswashplate:block/compact_rotor_bearing/hub"
-      }
+    "assembled=true,facing=up": {
+      "model": "aeroswashplate:block/compact_rotor_bearing/static"
     },
-    {
-      "when": {
-        "facing": "down"
-      },
-      "apply": {
-        "model": "aeroswashplate:block/compact_rotor_bearing/caps",
-        "x": 180
-      }
+    "assembled=false,facing=down": {
+      "model": "aeroswashplate:block/compact_rotor_bearing/hub",
+      "x": 180
     },
-    {
-      "when": {
-        "facing": "down",
-        "assembled": "false"
-      },
-      "apply": {
-        "model": "aeroswashplate:block/compact_rotor_bearing/hub",
-        "x": 180
-      }
+    "assembled=true,facing=down": {
+      "model": "aeroswashplate:block/compact_rotor_bearing/static"
     },
-    {
-      "when": {
-        "facing": "north"
-      },
-      "apply": {
-        "model": "aeroswashplate:block/compact_rotor_bearing/caps",
-        "x": 90
-      }
+    "assembled=false,facing=north": {
+      "model": "aeroswashplate:block/compact_rotor_bearing/hub",
+      "x": 90
     },
-    {
-      "when": {
-        "facing": "north",
-        "assembled": "false"
-      },
-      "apply": {
-        "model": "aeroswashplate:block/compact_rotor_bearing/hub",
-        "x": 90
-      }
+    "assembled=true,facing=north": {
+      "model": "aeroswashplate:block/compact_rotor_bearing/static"
     },
-    {
-      "when": {
-        "facing": "south"
-      },
-      "apply": {
-        "model": "aeroswashplate:block/compact_rotor_bearing/caps",
-        "x": 90,
-        "y": 180
-      }
+    "assembled=false,facing=south": {
+      "model": "aeroswashplate:block/compact_rotor_bearing/hub",
+      "x": 90,
+      "y": 180
     },
-    {
-      "when": {
-        "facing": "south",
-        "assembled": "false"
-      },
-      "apply": {
-        "model": "aeroswashplate:block/compact_rotor_bearing/hub",
-        "x": 90,
-        "y": 180
-      }
+    "assembled=true,facing=south": {
+      "model": "aeroswashplate:block/compact_rotor_bearing/static"
     },
-    {
-      "when": {
-        "facing": "west"
-      },
-      "apply": {
-        "model": "aeroswashplate:block/compact_rotor_bearing/caps",
-        "x": 90,
-        "y": 270
-      }
+    "assembled=false,facing=west": {
+      "model": "aeroswashplate:block/compact_rotor_bearing/hub",
+      "x": 90,
+      "y": 270
     },
-    {
-      "when": {
-        "facing": "west",
-        "assembled": "false"
-      },
-      "apply": {
-        "model": "aeroswashplate:block/compact_rotor_bearing/hub",
-        "x": 90,
-        "y": 270
-      }
+    "assembled=true,facing=west": {
+      "model": "aeroswashplate:block/compact_rotor_bearing/static"
     },
-    {
-      "when": {
-        "facing": "east"
-      },
-      "apply": {
-        "model": "aeroswashplate:block/compact_rotor_bearing/caps",
-        "x": 90,
-        "y": 90
-      }
+    "assembled=false,facing=east": {
+      "model": "aeroswashplate:block/compact_rotor_bearing/hub",
+      "x": 90,
+      "y": 90
     },
-    {
-      "when": {
-        "facing": "east",
-        "assembled": "false"
-      },
-      "apply": {
-        "model": "aeroswashplate:block/compact_rotor_bearing/hub",
-        "x": 90,
-        "y": 90
-      }
+    "assembled=true,facing=east": {
+      "model": "aeroswashplate:block/compact_rotor_bearing/static"
     }
-  ]
+  }
 }

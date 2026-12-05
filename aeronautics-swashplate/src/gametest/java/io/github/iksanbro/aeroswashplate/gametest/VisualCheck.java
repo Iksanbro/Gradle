@@ -140,6 +140,11 @@ public final class VisualCheck {
         level.setBlock(bearing.below(), AllBlocks.CREATIVE_MOTOR.getDefaultState().setValue(DirectionalKineticBlock.FACING, Direction.UP), 3);
         motor(level, 0);
 
+        // a plain shaft column, to tell rendering problems of the scene from problems of the bearing
+        for (int dy = 0; dy < 4; dy++) {
+            level.setBlock(base.offset(3, dy, -3), AllBlocks.SHAFT.getDefaultState().setValue(RotatedPillarKineticBlock.AXIS, Direction.Axis.Y), 3);
+        }
+
         // a bare bearing next to it, to see its sides
         lonely = base.offset(-4, 1, -3);
         level.setBlock(lonely, compact(), 3);

@@ -2,78 +2,322 @@
   "parent": "block/block",
   "render_type": "minecraft:cutout_mipped",
   "textures": {
-    "socket": "create:block/brass_gearbox",
-    "casing": "create:block/brass_casing",
-    "particle": "create:block/brass_casing"
+    "frame": "simulated:block/iron_gearbox",
+    "outlet": "simulated:block/swivel_bearing",
+    "socket": "aeronautics:block/propeller_bearing",
+    "particle": "simulated:block/iron_gearbox"
   },
   "elements": [
     {
+      "name": "body",
       "from": [
         0,
-        3,
+        0,
         0
       ],
       "to": [
         16,
-        13,
+        16,
         16
       ],
       "faces": {
         "north": {
           "uv": [
             0,
-            3,
+            0,
             16,
-            13
+            16
+          ],
+          "texture": "#frame"
+        },
+        "east": {
+          "uv": [
+            0,
+            0,
+            16,
+            16
+          ],
+          "texture": "#frame"
+        },
+        "south": {
+          "uv": [
+            0,
+            0,
+            16,
+            16
+          ],
+          "texture": "#frame"
+        },
+        "west": {
+          "uv": [
+            0,
+            0,
+            16,
+            16
+          ],
+          "texture": "#frame"
+        },
+        "up": {
+          "uv": [
+            0,
+            8,
+            8,
+            16
+          ],
+          "texture": "#outlet",
+          "cullface": "up"
+        },
+        "down": {
+          "uv": [
+            0,
+            8,
+            8,
+            16
+          ],
+          "texture": "#outlet",
+          "cullface": "down"
+        }
+      }
+    },
+    {
+      "from": [
+        2,
+        2,
+        -0.5
+      ],
+      "to": [
+        14,
+        14,
+        0
+      ],
+      "faces": {
+        "north": {
+          "uv": [
+            0,
+            4,
+            6,
+            10
           ],
           "texture": "#socket"
         },
         "east": {
           "uv": [
             0,
-            3,
-            16,
-            13
-          ],
-          "texture": "#socket"
-        },
-        "south": {
-          "uv": [
-            0,
-            3,
-            16,
-            13
+            4,
+            6,
+            4.25
           ],
           "texture": "#socket"
         },
         "west": {
           "uv": [
             0,
-            3,
-            16,
-            13
+            4,
+            6,
+            4.25
           ],
           "texture": "#socket"
         },
         "up": {
           "uv": [
             0,
-            0,
-            16,
-            16
+            4,
+            6,
+            4.25
           ],
-          "texture": "#casing"
+          "texture": "#socket"
         },
         "down": {
           "uv": [
             0,
-            0,
-            16,
-            16
+            4,
+            6,
+            4.25
           ],
-          "texture": "#casing"
+          "texture": "#socket"
         }
-      }
+      },
+      "name": "socket_north"
+    },
+    {
+      "from": [
+        2,
+        2,
+        16
+      ],
+      "to": [
+        14,
+        14,
+        16.5
+      ],
+      "faces": {
+        "south": {
+          "uv": [
+            0,
+            4,
+            6,
+            10
+          ],
+          "texture": "#socket"
+        },
+        "east": {
+          "uv": [
+            0,
+            4,
+            6,
+            4.25
+          ],
+          "texture": "#socket"
+        },
+        "west": {
+          "uv": [
+            0,
+            4,
+            6,
+            4.25
+          ],
+          "texture": "#socket"
+        },
+        "up": {
+          "uv": [
+            0,
+            4,
+            6,
+            4.25
+          ],
+          "texture": "#socket"
+        },
+        "down": {
+          "uv": [
+            0,
+            4,
+            6,
+            4.25
+          ],
+          "texture": "#socket"
+        }
+      },
+      "name": "socket_south"
+    },
+    {
+      "from": [
+        16,
+        2,
+        2
+      ],
+      "to": [
+        16.5,
+        14,
+        14
+      ],
+      "faces": {
+        "east": {
+          "uv": [
+            0,
+            4,
+            6,
+            10
+          ],
+          "texture": "#socket"
+        },
+        "north": {
+          "uv": [
+            0,
+            4,
+            6,
+            4.25
+          ],
+          "texture": "#socket"
+        },
+        "south": {
+          "uv": [
+            0,
+            4,
+            6,
+            4.25
+          ],
+          "texture": "#socket"
+        },
+        "up": {
+          "uv": [
+            0,
+            4,
+            6,
+            4.25
+          ],
+          "texture": "#socket"
+        },
+        "down": {
+          "uv": [
+            0,
+            4,
+            6,
+            4.25
+          ],
+          "texture": "#socket"
+        }
+      },
+      "name": "socket_east"
+    },
+    {
+      "from": [
+        -0.5,
+        2,
+        2
+      ],
+      "to": [
+        0,
+        14,
+        14
+      ],
+      "faces": {
+        "west": {
+          "uv": [
+            0,
+            4,
+            6,
+            10
+          ],
+          "texture": "#socket"
+        },
+        "north": {
+          "uv": [
+            0,
+            4,
+            6,
+            4.25
+          ],
+          "texture": "#socket"
+        },
+        "south": {
+          "uv": [
+            0,
+            4,
+            6,
+            4.25
+          ],
+          "texture": "#socket"
+        },
+        "up": {
+          "uv": [
+            0,
+            4,
+            6,
+            4.25
+          ],
+          "texture": "#socket"
+        },
+        "down": {
+          "uv": [
+            0,
+            4,
+            6,
+            4.25
+          ],
+          "texture": "#socket"
+        }
+      },
+      "name": "socket_west"
     }
   ]
 }

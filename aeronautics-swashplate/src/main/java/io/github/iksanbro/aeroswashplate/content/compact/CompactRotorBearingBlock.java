@@ -23,11 +23,10 @@ import net.minecraft.world.phys.shapes.VoxelShape;
  */
 public class CompactRotorBearingBlock extends SwivelPropellerBearingBlock implements BlockSubLevelCollisionShape {
     /**
-     * Once assembled, the hub turns with the rotor between the two end caps around the shaft. The caps are narrow
-     * enough that the blocks attached to the hub never touch them while turning.
+     * Once assembled, the hub is a block of the rotor and turns around the shaft: what stays here is the shaft,
+     * thin enough that nothing turning around it ever touches it.
      */
-    private static final VoxelShaper ASSEMBLED_SHAPE = VoxelShaper.forDirectional(Shapes.or(
-            box(3, 0, 3, 13, 3, 13), box(5, 3, 5, 11, 13, 11), box(3, 13, 3, 13, 16, 13)), Direction.UP);
+    private static final VoxelShaper ASSEMBLED_SHAPE = VoxelShaper.forDirectional(box(5, 0, 5, 11, 16, 11), Direction.UP);
 
     /**
      * The swivel bearing cogwheel does not exist here: nothing connects to it.
