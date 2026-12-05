@@ -10,7 +10,7 @@
 - **Right click** a block face with a Signal Wire to pick the source, then right click the target faces. One source can feed many targets.
 - **Any block receives the signal**: lamps, pistons, doors, Create machines — no connector block needed.
 - The **signal strength 0–15 is kept**. Several wires into one face take the maximum. Wires can be chained.
-- Plugs are colored by role: copper — source, blue — target, purple — both. A powered wire is brighter.
+- **Small plugs** (2/16 of a block) colored by role: copper — source, blue — target, purple — both. A powered wire is brighter.
 - **Dye** a source plug to recolor its wires.
 
 ### 〰️ Two ways to lay a wire
@@ -30,6 +30,7 @@
 - **Lasers** (laser pointer, laser and optical sensors) pass through wire plugs.
 
 ### ⌨️ Signal Typewriter
+- Looks at home next to Create: a **brass casing** with stepped key rows, a belt platen, paper and a **redstone-link antenna** that lights up while a key is active.
 - **Every key is a channel.** Right click the typewriter with a wire, press a key — the wire carries that key.
 - Mouse support: **mouse buttons**, **wheel** (a short pulse per click) and **mouse movement** (an analog 0–15 signal by speed).
 - Right click with an empty hand to start typing; **Esc** to stop. Only wired keys go to the wires — **the rest works as usual** (move, jump, inventory, hotbar).
@@ -37,6 +38,7 @@
 - The HUD shows the wired keys and what is pressed.
 
 ### 🎮 Gamepad Receiver
+- An **andesite casing** with a gamepad on a brass plate and a Create-style antenna with a dish.
 - A controller drives the wires: **buttons** work like keys, **sticks and triggers** give an analog **0–15 signal by deflection** (with a dead zone).
 - Keyboard and mouse stay with the game while you use it.
 

@@ -4,8 +4,9 @@ license = "MIT"
 
 [[mods]]
 modId = "wiremod"
-version = "1.2"
+version = "1.1"
 displayName = "Wire Mod"
+logoFile = "wiremod_logo.png"
 authors = "Wire Mod contributors"
 description = '''
 Visible redstone wires: connect any block face to any other block face, no connector blocks.
