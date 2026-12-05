@@ -23,6 +23,12 @@ gx=np.exp(-dline(x)**2/(2*sig*sig)); gy=np.exp(-dline(y)**2/(2*sig*sig)); g=np.m
 cols=[np.ones_like(r),r/100,(r/100)**2,(r/100)**3,(r/100)**4,g,g*r/100]
 img=np.zeros((S,S,4))
 for ch in range(3): img[...,ch]=sum(cf*cc for cf,cc in zip(coefs[ch],cols))
+# центр образца закрыт ящиком: там — модель, гладко продолжающаяся к центру (fit2), с плавным переходом
+c2=np.load('fit2.npy'); s2=(r/100)**2; cols2=[np.ones_like(r),s2,g,g*s2]
+tb=np.clip((r-62)/(88-62),0,1); tb=tb*tb*(3-2*tb)
+for ch in range(3):
+    inner_c=sum(cf*cc for cf,cc in zip(c2[ch],cols2))
+    img[...,ch]=img[...,ch]*tb+inner_c*(1-tb)
 img[...,3]=255
 # кольцо по замерам образца: тонкая тень у ободка, белый ободок с r=118.4, край прозрачности r=125.0
 px256=1.0/k
