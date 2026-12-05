@@ -1,0 +1,30 @@
+{
+  "variants": {
+    "facing=up": {
+      "model": "aeroswashplate:block/compact_rotor_bearing/hub"
+    },
+    "facing=down": {
+      "model": "aeroswashplate:block/compact_rotor_bearing/hub",
+      "x": 180
+    },
+    "facing=north": {
+      "model": "aeroswashplate:block/compact_rotor_bearing/hub",
+      "x": 90
+    },
+    "facing=south": {
+      "model": "aeroswashplate:block/compact_rotor_bearing/hub",
+      "x": 90,
+      "y": 180
+    },
+    "facing=west": {
+      "model": "aeroswashplate:block/compact_rotor_bearing/hub",
+      "x": 90,
+      "y": 270
+    },
+    "facing=east": {
+      "model": "aeroswashplate:block/compact_rotor_bearing/hub",
+      "x": 90,
+      "y": 90
+    }
+  }
+}

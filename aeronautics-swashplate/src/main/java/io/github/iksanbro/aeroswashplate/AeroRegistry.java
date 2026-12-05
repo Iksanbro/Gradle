@@ -4,6 +4,8 @@ import com.mojang.serialization.MapCodec;
 import com.simibubi.create.foundation.data.SharedProperties;
 import io.github.iksanbro.aeroswashplate.content.compact.CompactRotorBearingBlock;
 import io.github.iksanbro.aeroswashplate.content.compact.CompactRotorBearingBlockEntity;
+import io.github.iksanbro.aeroswashplate.content.compact.CompactRotorHubBlock;
+import io.github.iksanbro.aeroswashplate.content.compact.CompactRotorHubBlockEntity;
 import io.github.iksanbro.aeroswashplate.content.pitch.BladePitchBearingBlock;
 import io.github.iksanbro.aeroswashplate.content.pitch.BladePitchBearingBlockEntity;
 import io.github.iksanbro.aeroswashplate.content.rotor.SwivelPropellerBearingBlock;
@@ -46,6 +48,12 @@ public final class AeroRegistry {
     public static final DeferredBlock<CompactRotorBearingBlock> COMPACT_ROTOR_BEARING =
             BLOCKS.register("compact_rotor_bearing", () -> new CompactRotorBearingBlock(bearingProperties()));
 
+    /**
+     * The turning hub of an assembled compact rotor bearing, only exists inside rotors (no item)
+     */
+    public static final DeferredBlock<CompactRotorHubBlock> COMPACT_ROTOR_HUB =
+            BLOCKS.register("compact_rotor_hub", () -> new CompactRotorHubBlock(bearingProperties().noLootTable()));
+
     public static final DeferredBlock<BladePitchBearingBlock> BLADE_PITCH_BEARING =
             BLOCKS.register("blade_pitch_bearing", () -> new BladePitchBearingBlock(bearingProperties()));
 
@@ -75,6 +83,11 @@ public final class AeroRegistry {
             BLOCK_ENTITIES.register("compact_rotor_bearing", () -> BlockEntityType.Builder.of(
                     (pos, state) -> new CompactRotorBearingBlockEntity(AeroRegistry.COMPACT_ROTOR_BEARING_BE.get(), pos, state),
                     COMPACT_ROTOR_BEARING.get()).build(null));
+
+    public static final DeferredHolder<BlockEntityType<?>, BlockEntityType<CompactRotorHubBlockEntity>> COMPACT_ROTOR_HUB_BE =
+            BLOCK_ENTITIES.register("compact_rotor_hub", () -> BlockEntityType.Builder.of(
+                    (pos, state) -> new CompactRotorHubBlockEntity(AeroRegistry.COMPACT_ROTOR_HUB_BE.get(), pos, state),
+                    COMPACT_ROTOR_HUB.get()).build(null));
 
     public static final DeferredHolder<BlockEntityType<?>, BlockEntityType<BladePitchBearingBlockEntity>> BLADE_PITCH_BEARING_BE =
             BLOCK_ENTITIES.register("blade_pitch_bearing", () -> BlockEntityType.Builder.of(

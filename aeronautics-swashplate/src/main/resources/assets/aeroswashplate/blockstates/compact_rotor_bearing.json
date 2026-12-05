@@ -5,7 +5,7 @@
         "facing": "up"
       },
       "apply": {
-        "model": "aeroswashplate:block/compact_rotor_bearing/body"
+        "model": "aeroswashplate:block/compact_rotor_bearing/caps"
       }
     },
     {
@@ -14,7 +14,7 @@
         "assembled": "false"
       },
       "apply": {
-        "model": "simulated:block/swivel_bearing/bearing_plate"
+        "model": "aeroswashplate:block/compact_rotor_bearing/hub"
       }
     },
     {
@@ -22,7 +22,7 @@
         "facing": "down"
       },
       "apply": {
-        "model": "aeroswashplate:block/compact_rotor_bearing/body",
+        "model": "aeroswashplate:block/compact_rotor_bearing/caps",
         "x": 180
       }
     },
@@ -32,7 +32,7 @@
         "assembled": "false"
       },
       "apply": {
-        "model": "simulated:block/swivel_bearing/bearing_plate",
+        "model": "aeroswashplate:block/compact_rotor_bearing/hub",
         "x": 180
       }
     },
@@ -41,7 +41,7 @@
         "facing": "north"
       },
       "apply": {
-        "model": "aeroswashplate:block/compact_rotor_bearing/body",
+        "model": "aeroswashplate:block/compact_rotor_bearing/caps",
         "x": 90
       }
     },
@@ -51,7 +51,7 @@
         "assembled": "false"
       },
       "apply": {
-        "model": "simulated:block/swivel_bearing/bearing_plate",
+        "model": "aeroswashplate:block/compact_rotor_bearing/hub",
         "x": 90
       }
     },
@@ -60,7 +60,7 @@
         "facing": "south"
       },
       "apply": {
-        "model": "aeroswashplate:block/compact_rotor_bearing/body",
+        "model": "aeroswashplate:block/compact_rotor_bearing/caps",
         "x": 90,
         "y": 180
       }
@@ -71,7 +71,7 @@
         "assembled": "false"
       },
       "apply": {
-        "model": "simulated:block/swivel_bearing/bearing_plate",
+        "model": "aeroswashplate:block/compact_rotor_bearing/hub",
         "x": 90,
         "y": 180
       }
@@ -81,7 +81,7 @@
         "facing": "west"
       },
       "apply": {
-        "model": "aeroswashplate:block/compact_rotor_bearing/body",
+        "model": "aeroswashplate:block/compact_rotor_bearing/caps",
         "x": 90,
         "y": 270
       }
@@ -92,7 +92,7 @@
         "assembled": "false"
       },
       "apply": {
-        "model": "simulated:block/swivel_bearing/bearing_plate",
+        "model": "aeroswashplate:block/compact_rotor_bearing/hub",
         "x": 90,
         "y": 270
       }
@@ -102,7 +102,7 @@
         "facing": "east"
       },
       "apply": {
-        "model": "aeroswashplate:block/compact_rotor_bearing/body",
+        "model": "aeroswashplate:block/compact_rotor_bearing/caps",
         "x": 90,
         "y": 90
       }
@@ -113,7 +113,7 @@
         "assembled": "false"
       },
       "apply": {
-        "model": "simulated:block/swivel_bearing/bearing_plate",
+        "model": "aeroswashplate:block/compact_rotor_bearing/hub",
         "x": 90,
         "y": 90
       }

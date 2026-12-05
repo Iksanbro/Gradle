@@ -3,9 +3,6 @@ package io.github.iksanbro.aeroswashplate.content.compact;
 import com.simibubi.create.api.stress.BlockStressValues;
 import com.simibubi.create.content.contraptions.AssemblyException;
 import com.simibubi.create.content.contraptions.glue.SuperGlueEntity;
-import com.simibubi.create.content.kinetics.base.IRotate;
-import com.simibubi.create.content.kinetics.base.KineticBlockEntity;
-import com.simibubi.create.content.kinetics.RotationPropagator;
 import com.simibubi.create.foundation.blockEntity.behaviour.BlockEntityBehaviour;
 import com.simibubi.create.foundation.blockEntity.behaviour.scrollValue.ScrollOptionBehaviour;
 import dev.ryanhcode.sable.Sable;
@@ -21,8 +18,8 @@ import dev.simulated_team.simulated.content.blocks.swivel_bearing.SwivelBearingB
 import dev.simulated_team.simulated.content.blocks.swivel_bearing.link_block.SwivelBearingPlateBlock;
 import dev.simulated_team.simulated.content.blocks.swivel_bearing.link_block.SwivelBearingPlateBlockEntity;
 import dev.simulated_team.simulated.content.entities.honey_glue.HoneyGlueEntity;
-import dev.simulated_team.simulated.index.SimBlocks;
 import dev.simulated_team.simulated.index.SimSoundEvents;
+import io.github.iksanbro.aeroswashplate.AeroRegistry;
 import io.github.iksanbro.aeroswashplate.AeroSwashplate;
 import io.github.iksanbro.aeroswashplate.content.rotor.SwivelPropellerBearingBlockEntity;
 import io.github.iksanbro.aeroswashplate.content.swashplate.SwashplateBlockEntity;
@@ -54,19 +51,15 @@ import java.util.List;
  *     <li>A shaft runs straight through the bearing along its axis (both ends) and keeps turning whatever is behind.</li>
  *     <li>The same shaft turns the rotor: the rotor follows the angle of the shaft, like a swivel bearing follows its
  *     cogwheel. The bearing assembles when the shaft starts turning (or with an empty hand).</li>
- *     <li>The rotor is everything attached to the four other sides. Those sides also pass the rotation on into the
- *     rotor, to shafts or bearings (e.g. blade pitch bearings) pointing at the bearing.</li>
+ *     <li>The rotor is everything attached to the four other sides. Its hub has shaft connections on those sides that
+ *     pass the rotation on into the rotor, to shafts or bearings (e.g. blade pitch bearings) pointing at it.</li>
  *     <li>Aerodynamics, swashplate (on either end of the shaft) and blade pitch bearings work like on the
  *     {@link SwivelPropellerBearingBlockEntity swivel propeller bearing}.</li>
  * </ul>
- * Internally it is a swivel bearing whose link plate sits in the rotor at the place of the bearing itself, exactly
- * like Simulated does it.
+ * Internally it is a swivel bearing whose link plate, the {@link CompactRotorHubBlock hub}, sits in the rotor at the
+ * place of the bearing itself, exactly like Simulated does it.
  */
 public class CompactRotorBearingBlockEntity extends SwivelPropellerBearingBlockEntity {
-    /**
-     * How often the shaft outputs into the rotor are checked [ticks]
-     */
-    private static final int OUTPUT_CHECK_INTERVAL = 10;
 
     public CompactRotorBearingBlockEntity(final BlockEntityType<?> type, final BlockPos pos, final BlockState state) {
         super(type, pos, state);
@@ -96,16 +89,14 @@ public class CompactRotorBearingBlockEntity extends SwivelPropellerBearingBlockE
         if (level == null || level.isClientSide || !this.isAssembled()) {
             return;
         }
-        if (level.getGameTime() % OUTPUT_CHECK_INTERVAL == 0) {
-            this.refreshOutputs(level);
-        }
         final SubLevelPhysicsSystem system = SubLevelPhysicsSystem.get(level);
         if (system != null && system.getPaused()) {
             return;
         }
 
+        // Not limited like the cogwheel of a swivel bearing: the rotor keeps up with any shaft speed of Create
         final SwivelBearingBlockEntityAccessor self = (SwivelBearingBlockEntityAccessor) this;
-        final float speed = self.aeroswashplate$limitSpeed(this.getSpeed());
+        final float speed = this.getSpeed();
         if (speed == 0.0f) {
             return;
         }
@@ -214,8 +205,8 @@ public class CompactRotorBearingBlockEntity extends SwivelPropellerBearingBlockE
         }
         this.sendData();
 
-        // from here on like a swivel bearing: the link plate goes into the rotor at the place of the bearing, so the
-        // rotation axis runs through the middle of the bearing
+        // from here on like a swivel bearing: the link plate (here the hub) goes into the rotor at the place of the
+        // bearing, so the rotation axis runs through the middle of the bearing
         level.setBlockAndUpdate(pos, this.getBlockState().setValue(SwivelBearingBlock.ASSEMBLED, true));
         final BlockPos front = pos.relative(facing).offset(offset);
         ((SwivelBearingBlockEntityAccessor) this).aeroswashplate$attachConstraints(subLevel,
@@ -223,14 +214,14 @@ public class CompactRotorBearingBlockEntity extends SwivelPropellerBearingBlockE
         this.setSubLevelID(subLevel.getUniqueId());
 
         final BlockPos platePos = pos.offset(offset);
-        level.setBlockAndUpdate(platePos, SimBlocks.SWIVEL_BEARING_LINK_BLOCK.getDefaultState()
+        level.setBlockAndUpdate(platePos, AeroRegistry.COMPACT_ROTOR_HUB.get().defaultBlockState()
                 .setValue(SwivelBearingPlateBlock.FACING, facing));
         if (level.getBlockEntity(platePos) instanceof final SwivelBearingPlateBlockEntity plate) {
             plate.setParent(this);
             this.setPlatePos(platePos);
         }
 
-        // pass the rotation on to whatever was moved into the rotor on the sides
+        // the hub passes the rotation on to whatever is attached to its sides
         this.attachKinetics();
     }
 
@@ -242,81 +233,6 @@ public class CompactRotorBearingBlockEntity extends SwivelPropellerBearingBlockE
             }
         }
         return sides;
-    }
-
-    // ------------------------------------------------------------------------------------------------------------
-    // shaft outputs into the rotor
-    // ------------------------------------------------------------------------------------------------------------
-
-    /**
-     * Blocks of the rotor only see the bearing through the bearing itself: one that was replaced or changed (a blade
-     * pitch bearing assembling its blade, for example) loses the rotation. Pass it on again.
-     */
-    private void refreshOutputs(final Level level) {
-        final BlockPos plate = this.getPlatePos();
-        if (plate == null || this.getSpeed() == 0.0f) {
-            return;
-        }
-        for (final Direction side : sides(this.getBlockState().getValue(SwivelBearingBlock.FACING))) {
-            if (level.getBlockEntity(plate.relative(side)) instanceof final KineticBlockEntity target
-                    && this.rotorSideOf(target) != null) {
-                if (target.getSpeed() == 0.0f && !target.hasSource()) {
-                    RotationPropagator.handleAdded(level, this.worldPosition, this);
-                    return;
-                }
-            }
-        }
-    }
-
-    @Override
-    public List<BlockPos> addPropagationLocations(final IRotate block, final BlockState state, final List<BlockPos> neighbours) {
-        final List<BlockPos> locations = super.addPropagationLocations(block, state, neighbours);
-        final BlockPos plate = this.getPlatePos();
-        if (plate != null && this.isAssembled()) {
-            for (final Direction side : sides(state.getValue(SwivelBearingBlock.FACING))) {
-                locations.add(plate.relative(side));
-            }
-        }
-        return locations;
-    }
-
-    @Override
-    public float propagateRotationTo(final KineticBlockEntity target, final BlockState stateFrom, final BlockState stateTo,
-                                     final BlockPos diff, final boolean connectedViaAxes, final boolean connectedViaCogs) {
-        if (this.rotorSideOf(target) != null) {
-            return 1.0f;
-        }
-        return super.propagateRotationTo(target, stateFrom, stateTo, diff, connectedViaAxes, connectedViaCogs);
-    }
-
-    @Override
-    public boolean isCustomConnection(final KineticBlockEntity other, final BlockState state, final BlockState otherState) {
-        return this.rotorSideOf(other) != null || super.isCustomConnection(other, state, otherState);
-    }
-
-    /**
-     * @return the side of the bearing a kinetic block of the rotor is attached to with a shaft, or {@code null}
-     */
-    private @Nullable Direction rotorSideOf(final KineticBlockEntity target) {
-        final BlockPos plate = this.getPlatePos();
-        if (plate == null || !this.isAssembled() || target.getLevel() == null) {
-            return null;
-        }
-        // only the block itself, not the extra cogwheel of a swivel bearing living at the same position
-        if (target.getLevel().getBlockEntity(target.getBlockPos()) != target) {
-            return null;
-        }
-        final BlockState targetState = target.getBlockState();
-        if (!(targetState.getBlock() instanceof final IRotate rotate)) {
-            return null;
-        }
-        for (final Direction side : sides(this.getBlockState().getValue(SwivelBearingBlock.FACING))) {
-            if (target.getBlockPos().equals(plate.relative(side))
-                    && rotate.hasShaftTowards(target.getLevel(), target.getBlockPos(), targetState, side.getOpposite())) {
-                return side;
-            }
-        }
-        return null;
     }
 
     // ------------------------------------------------------------------------------------------------------------

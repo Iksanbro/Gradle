@@ -2,19 +2,19 @@
   "parent": "block/block",
   "loader": "neoforge:composite",
   "children": {
-    "body": {
-      "parent": "aeroswashplate:block/compact_rotor_bearing/body"
+    "caps": {
+      "parent": "aeroswashplate:block/compact_rotor_bearing/caps"
     },
-    "plate": {
-      "parent": "simulated:block/swivel_bearing/bearing_plate"
+    "hub": {
+      "parent": "aeroswashplate:block/compact_rotor_bearing/hub"
     },
     "shaft": {
       "parent": "create:block/shaft"
     }
   },
   "item_render_order": [
-    "body",
-    "plate",
+    "caps",
+    "hub",
     "shaft"
   ]
 }

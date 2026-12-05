@@ -51,6 +51,17 @@ neoForge {
             programArgument '--nogui'
         }
 
+        // Development only: opens a singleplayer world in the client, builds compact rotor bearings, spins them up and
+        // takes screenshots (VisualCheck). Needs the same mods as the GameTest run in runs/visual/mods and a world
+        // "visual" in runs/visual/saves.
+        visualCheck {
+            client()
+            gameDirectory = project.file('runs/visual')
+            sourceSet = sourceSets.gametest
+            systemProperty 'aeroswashplate.visualCheck', 'true'
+            programArguments.addAll('--quickPlaySingleplayer', 'visual')
+        }
+
         // Runs the in-world tests of src/gametest and exits. Put the Create, Sable and Aeronautics (bundled) jars
         // into runs/gametest/mods first, see README.
         gameTestServer {

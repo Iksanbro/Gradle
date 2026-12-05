@@ -424,6 +424,68 @@ public final class RotorGameTests {
                 .thenSucceed();
     }
 
+    /**
+     * The rotor of a compact bearing keeps up with the fastest shaft Create allows, without overstressing or breaking
+     * anything.
+     */
+    @GameTest(template = EMPTY, timeoutTicks = 400)
+    public static void compactBearingFollowsFastShafts(final GameTestHelper helper) {
+        final BlockPos bearing = new BlockPos(4, 3, 4);
+        helper.setBlock(bearing, AeroRegistry.COMPACT_ROTOR_BEARING.get().defaultBlockState().setValue(SwivelBearingBlock.FACING, Direction.UP));
+        for (final Direction side : Direction.Plane.HORIZONTAL) {
+            for (int r = 1; r <= 2; r++) {
+                helper.setBlock(bearing.relative(side, r), sail());
+            }
+        }
+        helper.startSequence()
+                .thenExecuteAfter(2, () -> {
+                    helper.setBlock(bearing.below(), AllBlocks.CREATIVE_MOTOR.getDefaultState().setValue(DirectionalKineticBlock.FACING, Direction.UP));
+                    final SmartBlockEntity motor = helper.getBlockEntity(bearing.below());
+                    motor.getBehaviour(ScrollValueBehaviour.TYPE).setValue(256);
+                })
+                .thenExecuteAfter(100, () -> {
+                    helper.assertBlockPresent(AllBlocks.CREATIVE_MOTOR.get(), bearing.below());
+                    helper.assertBlockPresent(AeroRegistry.COMPACT_ROTOR_BEARING.get(), bearing);
+                    final CompactRotorBearingBlockEntity be = helper.getBlockEntity(bearing);
+                    final KineticBlockEntity motor = helper.getBlockEntity(bearing.below());
+                    final String info = String.format(Locale.ROOT, "speed=%.1f rpm=%.1f overstressed=%s/%s thrust=%.1f",
+                            be.getSpeed(), be.getRotorRpm(), be.isOverStressed(), motor.isOverStressed(), be.getRotorThrust());
+                    AeroSwashplate.LOGGER.info("[gametest] compactBearingFollowsFastShafts: {}", info);
+                    helper.assertTrue(!be.isOverStressed() && !motor.isOverStressed(), "nothing should be overstressed, " + info);
+                    helper.assertTrue(Math.abs(be.getRotorRpm() - be.getSpeed()) < 8, "the rotor should keep up with the shaft, " + info);
+                })
+                .thenSucceed();
+    }
+
+    /**
+     * Breaking the turning hub of a compact bearing (it is part of the rotor) breaks the bearing and drops it, once.
+     */
+    @GameTest(template = EMPTY, timeoutTicks = 200)
+    public static void breakingTheCompactHubDropsTheBearing(final GameTestHelper helper) {
+        final BlockPos bearing = new BlockPos(4, 3, 4);
+        helper.setBlock(bearing, AeroRegistry.COMPACT_ROTOR_BEARING.get().defaultBlockState().setValue(SwivelBearingBlock.FACING, Direction.UP));
+        helper.setBlock(bearing.east(), sail());
+        final CompactRotorBearingBlockEntity be = helper.getBlockEntity(bearing);
+        be.assembleNextTick = true;
+
+        helper.startSequence()
+                .thenExecuteAfter(5, () -> {
+                    helper.assertTrue(be.isAssembled() && be.getPlatePos() != null, "the rotor should be assembled");
+                    helper.assertTrue(helper.getLevel().getBlockState(be.getPlatePos()).is(AeroRegistry.COMPACT_ROTOR_HUB.get()),
+                            "the hub should be in the rotor");
+                    helper.getLevel().destroyBlock(be.getPlatePos(), true);
+                })
+                .thenExecuteAfter(5, () -> {
+                    helper.assertBlockNotPresent(AeroRegistry.COMPACT_ROTOR_BEARING.get(), bearing);
+                    final List<ItemEntity> items = helper.getEntities(EntityType.ITEM);
+                    final long ours = items.stream().filter(e -> e.getItem().is(AeroRegistry.COMPACT_ROTOR_BEARING_ITEM.get())).count();
+                    final long others = items.stream().filter(e -> !e.getItem().is(AeroRegistry.COMPACT_ROTOR_BEARING_ITEM.get())
+                            && !e.getItem().is(AllBlocks.SAIL.get().asItem())).count();
+                    helper.assertTrue(ours == 1 && others == 0, "exactly one compact bearing should drop, got " + ours + " and " + others + " others");
+                })
+                .thenSucceed();
+    }
+
     private static <T extends BlockEntity> T findInRotor(final GameTestHelper helper, final SwivelPropellerBearingBlockEntity bearing,
                                                        final Class<T> type, final java.util.function.Predicate<T> filter) {
         if (bearing.getSubLevelID() == null

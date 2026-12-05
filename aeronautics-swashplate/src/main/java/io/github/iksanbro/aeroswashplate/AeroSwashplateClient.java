@@ -1,6 +1,7 @@
 package io.github.iksanbro.aeroswashplate;
 
 import com.simibubi.create.content.kinetics.base.ShaftRenderer;
+import io.github.iksanbro.aeroswashplate.client.ThroughShaftRenderer;
 import com.simibubi.create.content.kinetics.base.SingleAxisRotatingVisual;
 import dev.engine_room.flywheel.lib.visualization.SimpleBlockEntityVisualizer;
 import dev.simulated_team.simulated.content.blocks.swivel_bearing.SwivelBearingRenderer;
@@ -26,8 +27,8 @@ public final class AeroSwashplateClient {
         event.registerBlockEntityRenderer(AeroRegistry.SWIVEL_PROPELLER_BEARING_BE.get(), SwivelBearingRenderer::new);
         event.registerBlockEntityRenderer(AeroRegistry.BLADE_PITCH_BEARING_BE.get(), SwivelBearingRenderer::new);
         event.registerBlockEntityRenderer(AeroRegistry.SWASHPLATE_BE.get(), ShaftRenderer::new);
-        // the compact bearing shows its through shaft, the rotating hub is the link plate in the rotor
-        event.registerBlockEntityRenderer(AeroRegistry.COMPACT_ROTOR_BEARING_BE.get(), ShaftRenderer::new);
+        // the compact bearing shows its through shaft (the turning hub is a block of the rotor)
+        event.registerBlockEntityRenderer(AeroRegistry.COMPACT_ROTOR_BEARING_BE.get(), ThroughShaftRenderer::new);
     }
 
     @SuppressWarnings("deprecation")
@@ -42,11 +43,6 @@ public final class AeroSwashplateClient {
                     .skipVanillaRender(be -> false)
                     .apply();
             SimpleBlockEntityVisualizer.builder(AeroRegistry.SWASHPLATE_BE.get())
-                    .factory(SingleAxisRotatingVisual::shaft)
-                    .skipVanillaRender(be -> false)
-                    .apply();
-
-            SimpleBlockEntityVisualizer.builder(AeroRegistry.COMPACT_ROTOR_BEARING_BE.get())
                     .factory(SingleAxisRotatingVisual::shaft)
                     .skipVanillaRender(be -> false)
                     .apply();

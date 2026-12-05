@@ -26,10 +26,4 @@ public interface SwivelBearingBlockEntityAccessor {
      */
     @Invoker("attachConstraints")
     void aeroswashplate$attachConstraints(ServerSubLevel subLevel, Vector3d childPoint);
-
-    /**
-     * Applies Simulated's speed limit of swivel bearings [RPM].
-     */
-    @Invoker("limitCogSpeed")
-    float aeroswashplate$limitSpeed(float speed);
 }

@@ -2,6 +2,7 @@
   "itemGroup.aeroswashplate": "Aeronautics: Swashplate",
   "block.aeroswashplate.swivel_propeller_bearing": "Swivel Propeller Bearing",
   "block.aeroswashplate.compact_rotor_bearing": "Compact Rotor Bearing",
+  "block.aeroswashplate.compact_rotor_hub": "Compact Rotor Hub",
   "block.aeroswashplate.blade_pitch_bearing": "Blade Pitch Bearing",
   "block.aeroswashplate.swashplate": "Swashplate",
   "aeroswashplate.scroll_option.thrust_direction": "Thrust Direction",

@@ -2,70 +2,69 @@
   "parent": "block/block",
   "render_type": "minecraft:cutout_mipped",
   "textures": {
+    "socket": "create:block/brass_gearbox",
     "casing": "create:block/brass_casing",
-    "opening": "create:block/brass_gearbox",
     "particle": "create:block/brass_casing"
   },
   "elements": [
     {
       "from": [
         0,
-        0,
+        3,
         0
       ],
       "to": [
         16,
-        12,
+        13,
         16
       ],
       "faces": {
         "north": {
           "uv": [
             0,
-            4,
+            3,
             16,
-            16
+            13
           ],
-          "texture": "#opening"
+          "texture": "#socket"
         },
         "east": {
           "uv": [
             0,
-            4,
+            3,
             16,
-            16
+            13
           ],
-          "texture": "#opening"
+          "texture": "#socket"
         },
         "south": {
           "uv": [
             0,
-            4,
+            3,
             16,
-            16
+            13
           ],
-          "texture": "#opening"
+          "texture": "#socket"
         },
         "west": {
           "uv": [
             0,
-            4,
+            3,
             16,
-            16
+            13
           ],
-          "texture": "#opening"
+          "texture": "#socket"
         },
-        "down": {
+        "up": {
           "uv": [
             0,
             0,
             16,
             16
           ],
-          "texture": "#opening",
-          "cullface": "down"
+          "texture": "#casing"
         },
-        "up": {
+        "down": {
           "uv": [
             0,
             0,
