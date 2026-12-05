@@ -59,7 +59,7 @@ def default_uv(f,t,face):
     x0,y0,z0=f; x1,y1,z1=t
     return {'up':[x0,z0,x1,z1],'down':[x0,16-z1,x1,16-z0],'north':[16-x1,16-y1,16-x0,16-y0],
             'south':[x0,16-y1,x1,16-y0],'west':[z0,16-y1,z1,16-y0],'east':[16-z1,16-y1,16-z0,16-y0]}[face]
-def render(models, size=512, yaw=225, pitch=30, zoom=1.0, bg=None, block_rot_y=0, extra_light=True):
+def render(models, size=512, yaw=225, pitch=30, zoom=1.0, bg=None, block_rot_y=0, extra_light=True, quads=()):
     """models: список (model_rl_or_dict, y_rot). Вид как в инвентаре (iso)."""
     S=size; zbuf=np.full((S,S),-1e9,np.float32); img=np.zeros((S,S,4),np.float32)
     if bg: img[...]=bg
@@ -120,5 +120,24 @@ def render(models, size=512, yaw=225, pitch=30, zoom=1.0, bg=None, block_rot_y=0
                     sx,sy,z,c=sx[order],sy[order],z[order],c[order]
                     cur=zbuf[sy,sx]; m=z>=cur-1e-6
                     zbuf[sy[m],sx[m]]=z[m]; cc=c[m].copy(); cc[:,:3]*=shade; img[sy[m],sx[m]]=cc
+    # произвольные текстурированные четырёхугольники (провод, штекеры): (4 точки, 4 uv 0..1, текстура[H,W,4], оттенок rgb, яркость)
+    for (q,uvq,T,tint,shade) in quads:
+        q=np.array(q,float); uvq=np.array(uvq,float); th,tw=T.shape[:2]
+        qq=(q-8)@V.T
+        span=max(np.ptp(qq[:,0]),np.ptp(qq[:,1]),1e-3)*scale
+        n=int(min(600,max(4,span*2.0)))
+        s_,t_=np.meshgrid(np.linspace(0.0,1.0,n),np.linspace(0.0,1.0,n))
+        w=[(1-s_)*(1-t_),s_*(1-t_),s_*t_,(1-s_)*t_]
+        Pp=sum(q[i][None,None,:]*w[i][...,None] for i in range(4))
+        UV=sum(uvq[i][None,None,:]*w[i][...,None] for i in range(4))
+        tu=np.clip((UV[...,0]*tw).astype(int),0,tw-1); tv=np.clip((UV[...,1]*th).astype(int),0,th-1)
+        col=T[tv,tu].copy(); col[...,:3]*=np.array(tint,float)[None,None,:]/255.0*shade
+        Q=(Pp-8)@V.T
+        sx=(S/2+Q[...,0]*scale).astype(int); sy=(S/2-Q[...,1]*scale).astype(int); z=Q[...,2]
+        a=col[...,3]>10; sx,sy,z,c=sx[a],sy[a],z[a],col[a]
+        ok=(sx>=0)&(sx<S)&(sy>=0)&(sy<S); sx,sy,z,c=sx[ok],sy[ok],z[ok],c[ok]
+        order=np.argsort(z); sx,sy,z,c=sx[order],sy[order],z[order],c[order]
+        cur=zbuf[sy,sx]; m=z>=cur-1e-6
+        zbuf[sy[m],sx[m]]=z[m]; img[sy[m],sx[m]]=c[m]
     out=Image.fromarray(np.clip(img,0,255).astype(np.uint8),'RGBA')
     return out

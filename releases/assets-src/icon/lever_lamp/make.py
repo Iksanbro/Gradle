@@ -32,39 +32,22 @@ def plug(ox,oz,face,tex,y=6.0):
     return cube(f,t,tex,{k:[0,0,4,4] for k in ALL})
 LA=float(_argv[2]) if len(_argv)>2 else 45
 M=model(AX,AZ,BX,BZ,LA)
-M['elements'].append(plug(AX,AZ,right,'icon:block/plug_src'))
-M['elements'].append(plug(BX,BZ,left,'icon:block/plug_dst'))
-SS=1024; ZOOM=0.66*SS/1024*1.0
+from wire_game import wire_quads, plug_quads
+# разъёмы и провод — как в игре: штекер в центре грани, провод от кончика к кончику
+FACE={'north':((0,0,-1),(1,0,0)),'south':((0,0,1),(1,0,0)),'east':((1,0,0),(0,0,1)),'west':((-1,0,0),(0,0,1))}
+def fc(ox,oz,face): return {'north':(ox+8,8,oz),'south':(ox+8,8,oz+16),'east':(ox+16,8,oz+8),'west':(ox,8,oz+8)}[face]
+nA,uA=FACE[right]; nB,uB=FACE[left]
+qa,tipA=plug_quads(fc(AX,AZ,right),nA,uA,(0,1,0),0xC8753A)
+qb,tipB=plug_quads(fc(BX,BZ,left),nB,uB,(0,1,0),0x3B8FD0)
+quads=qa+qb+wire_quads(tipA,tipB)
+SS=1024
 Z=float(_argv[1]) if len(_argv)>1 else 0.36
-scene=render([(M,0)],size=SS,yaw=YAW,pitch=PITCH,zoom=Z)
+scene=render([(M,0)],size=SS,yaw=YAW,pitch=PITCH,zoom=Z,quads=quads)
 scale=SS/30.0*Z
 def proj(p):
     q=(np.array(p)-8)@V.T
     return SS/2+q[0]*scale, SS/2-q[1]*scale
-# ---------- провод: провисание между выступами разъёмов ----------
-a=face_center(AX,AZ,right,out=1.0); b=face_center(BX,BZ,left,out=1.0)
-pts=[]
-for t in np.linspace(0,1,80):
-    p=a*(1-t)+b*t; p=p.copy(); p[1]-=9.0*4*t*(1-t)
-    pts.append(proj(p))
-P=np.array(pts,np.float32); W=1.15*scale
-x0=int(P[:,0].min()-W-4); x1=int(P[:,0].max()+W+4); y0=int(P[:,1].min()-W-4); y1=int(P[:,1].max()+W+4)
-gy,gx=np.mgrid[y0:y1,x0:x1].astype(np.float32)
-best=np.full(gx.shape,1e9,np.float32); vx=np.zeros_like(gx); vy=np.zeros_like(gx)
-for i in range(len(P)-1):
-    ax_,ay_=P[i]; bx_,by_=P[i+1]; ex,ey=bx_-ax_,by_-ay_; l2=ex*ex+ey*ey
-    t=np.clip(((gx-ax_)*ex+(gy-ay_)*ey)/l2,0,1); qx=gx-(ax_+t*ex); qy=gy-(ay_+t*ey); d=qx*qx+qy*qy
-    m=d<best; best[m]=d[m]; vx[m]=qx[m]; vy[m]=qy[m]
-d=np.sqrt(best); nx=vx/W; ny=vy/W; nz=np.sqrt(np.clip(1-nx*nx-ny*ny,0,1))
-L=np.array([-0.45,-0.7,0.55]); L/=np.linalg.norm(L)
-dif=np.clip(nx*L[0]+ny*L[1]+nz*L[2],0,1)
-Hh=L+np.array([0,0,1]); Hh/=np.linalg.norm(Hh); spec=np.clip(nx*Hh[0]+ny*Hh[1]+nz*Hh[2],0,1)**30
-base=np.array((205,34,28),np.float32)
-col=base*(0.28+0.85*dif[...,None])+np.array((255,200,180),np.float32)*(0.8*spec[...,None])
-alpha=np.clip(W-d+0.5,0,1)*255
-wire=np.zeros((y1-y0,x1-x0,4),np.float32); wire[...,:3]=np.clip(col,0,255); wire[...,3]=alpha
-wim=Image.new('RGBA',(SS,SS),(0,0,0,0)); wim.alpha_composite(Image.fromarray(wire.astype(np.uint8),'RGBA'),(x0,y0))
-obj=Image.new('RGBA',(SS,SS),(0,0,0,0)); obj.alpha_composite(scene); obj.alpha_composite(wim)
+obj=scene
 # ---------- контур как у образца: тёмная обводка по силуэту ----------
 A=np.asarray(obj.split()[3])>40
 ring=np.zeros_like(A)
