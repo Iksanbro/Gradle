@@ -1,6 +1,6 @@
 {
   "textures": {
-    "particle": "simulated:block/iron_gearbox"
+    "particle": "create:block/brass_casing"
   },
   "elements": []
 }
