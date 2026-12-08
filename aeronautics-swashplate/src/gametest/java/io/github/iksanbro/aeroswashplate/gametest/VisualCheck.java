@@ -58,6 +58,7 @@ public final class VisualCheck {
     private static BlockPos upper;
     private static BlockPos mount;
     private static BlockPos connectorPair;
+    private static BlockPos smallMount;
 
     private VisualCheck() {
     }
@@ -100,7 +101,11 @@ public final class VisualCheck {
             case 395 -> shot("6_collective_and_cyclic");
             case 400 -> look(level, player, upper, 1.3, -0.1, 1.2);
             case 415 -> shot("7_rings_raised_tilted");
-            case 420 -> {
+            case 420 -> look(level, player, smallMount, 1.3, 0.5, 1.7);
+            case 435 -> shot("8_mount_core_turning");
+            case 440 -> look(level, player, smallMount, -1.0, 0.25, 1.9);
+            case 455 -> shot("9_mount_core_side");
+            case 460 -> {
                 report(level, "end");
                 finished = true;
             }
@@ -180,6 +185,18 @@ public final class VisualCheck {
                 ringBe.getLink(side).setFrequency(true, new ItemStack(Items.RED_DYE));
                 ringBe.getLink(side).setFrequency(false, new ItemStack(side == Direction.SOUTH ? Items.LIME_DYE : Items.BLUE_DYE));
             }
+        }
+
+        // a small mount, one sail per side, to see the core that stays and the hub that turns
+        smallMount = base.offset(5, 1, 4);
+        level.setBlock(smallMount.below(), AllBlocks.CREATIVE_MOTOR.getDefaultState().setValue(DirectionalKineticBlock.FACING, Direction.UP), 3);
+        level.setBlock(smallMount, AeroRegistry.ROTOR_MOUNT.get().defaultBlockState().setValue(SwivelBearingBlock.FACING, Direction.UP), 3);
+        level.setBlock(smallMount.above(), AllBlocks.SHAFT.getDefaultState().setValue(RotatedPillarKineticBlock.AXIS, Direction.Axis.Y), 3);
+        for (final Direction side : Direction.Plane.HORIZONTAL) {
+            level.setBlock(smallMount.relative(side), sail, 3);
+        }
+        if (level.getBlockEntity(smallMount.below()) instanceof final SmartBlockEntity small) {
+            small.getBehaviour(ScrollValueBehaviour.TYPE).setValue(8);
         }
 
         // two connectors on two blocks, linked to each other

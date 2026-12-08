@@ -38,9 +38,16 @@ public final class LinkInteractions {
         NeoForge.EVENT_BUS.addListener(LinkInteractions::onRightClickBlock);
         NeoForge.EVENT_BUS.addListener(LinkInteractions::onRightClickItem);
         NeoForge.EVENT_BUS.addListener(LinkInteractions::onLevelUnload);
-        BlockMovementChecks.registerAttachedCheck((state, level, pos, direction) ->
-                state.getBlock() instanceof LinkConnectorBlock && direction == state.getValue(LinkConnectorBlock.FACING).getOpposite()
-                        ? BlockMovementChecks.CheckResult.SUCCESS : BlockMovementChecks.CheckResult.PASS);
+        BlockMovementChecks.registerAttachedCheck((state, level, pos, direction) -> {
+            // a connector hangs on its block and on nothing else
+            if (state.getBlock() instanceof LinkConnectorBlock) {
+                return direction == state.getValue(LinkConnectorBlock.FACING).getOpposite()
+                        ? BlockMovementChecks.CheckResult.SUCCESS : BlockMovementChecks.CheckResult.FAIL;
+            }
+            // and nothing hangs on a connector it is only next to (sails attach to everything around them)
+            return ConnectorAttachment.mayJoin(level, pos, pos.relative(direction))
+                    ? BlockMovementChecks.CheckResult.PASS : BlockMovementChecks.CheckResult.FAIL;
+        });
         // like a torch: it needs its block, so the schematicannon places it after that block
         BlockMovementChecks.registerBrittleCheck(state -> state.getBlock() instanceof LinkConnectorBlock
                 ? BlockMovementChecks.CheckResult.SUCCESS : BlockMovementChecks.CheckResult.PASS);

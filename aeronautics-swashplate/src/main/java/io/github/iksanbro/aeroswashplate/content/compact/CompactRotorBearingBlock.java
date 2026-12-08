@@ -67,7 +67,14 @@ public class CompactRotorBearingBlock extends SwivelPropellerBearingBlock implem
     }
 
     private VoxelShape shape(final BlockState state) {
-        return state.getValue(ASSEMBLED) ? ASSEMBLED_SHAPE.get(state.getValue(FACING)) : Shapes.block();
+        return state.getValue(ASSEMBLED) ? this.assembledShape(state) : Shapes.block();
+    }
+
+    /**
+     * @return what stays of the block in the body once the rotor is assembled
+     */
+    protected VoxelShape assembledShape(final BlockState state) {
+        return ASSEMBLED_SHAPE.get(state.getValue(FACING));
     }
 
     @Override

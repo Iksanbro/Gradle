@@ -549,6 +549,65 @@ public final class LinkageGameTests {
     }
 
     /**
+     * A connector in the corner between the sails of two blades belongs to the blade it sits on and does not join
+     * the two blades; the assembled mount keeps its core (with the shaft) in the body.
+     */
+    @GameTest(template = EMPTY, timeoutTicks = 60)
+    public static void cornerConnectorKeepsBladesApart(final GameTestHelper helper) {
+        final BlockPos mountPos = new BlockPos(4, 3, 4);
+        helper.setBlock(mountPos, AeroRegistry.ROTOR_MOUNT.get().defaultBlockState().setValue(SwivelBearingBlock.FACING, Direction.UP));
+        for (int r = 1; r <= 2; r++) {
+            helper.setBlock(mountPos.east(r), sail());
+            helper.setBlock(mountPos.north(r), sail());
+        }
+        // in the corner: on the east blade, next to the north blade
+        final BlockPos corner = mountPos.east().north();
+        helper.setBlock(corner, connector(Direction.NORTH));
+        // glue over the connector and the sail of the other blade (one glue area over the rotor does this)
+        final BlockPos glueFrom = helper.absolutePos(mountPos.north());
+        helper.getLevel().addFreshEntity(new com.simibubi.create.content.contraptions.glue.SuperGlueEntity(helper.getLevel(),
+                new net.minecraft.world.phys.AABB(glueFrom.getX(), glueFrom.getY(), glueFrom.getZ(),
+                        glueFrom.getX() + 2, glueFrom.getY() + 1, glueFrom.getZ() + 1).deflate(0.05)));
+        final RotorMountBlockEntity mount = helper.getBlockEntity(mountPos);
+
+        helper.startSequence()
+                .thenExecuteAfter(1, () -> {
+                    mount.assembleNextTick = true;
+                })
+                .thenExecuteAfter(5, () -> {
+                    final RotorMountHubBlockEntity hub = mount.getHub();
+                    helper.assertTrue(mount.isAssembled() && hub != null, "the mount should be assembled");
+                    final StringBuilder info = new StringBuilder();
+                    java.util.UUID east = null;
+                    java.util.UUID north = null;
+                    for (final BladeHinge hinge : hub.getHinges()) {
+                        info.append(' ').append(hinge.side().getName());
+                        if (hinge.side() == Direction.EAST) {
+                            east = hinge.blade();
+                        } else if (hinge.side() == Direction.NORTH) {
+                            north = hinge.blade();
+                        }
+                    }
+                    helper.assertTrue(east != null && north != null && !east.equals(north),
+                            "the two blades should stay two bodies, got" + info);
+                    LinkConnectorBlockEntity connector = null;
+                    for (final LinkConnectorBlockEntity candidate : LinkRegistry.connectors(helper.getLevel())) {
+                        final var subLevel = Sable.HELPER.getContaining(candidate);
+                        if (subLevel != null && (subLevel.getUniqueId().equals(east) || subLevel.getUniqueId().equals(north))) {
+                            connector = candidate;
+                        }
+                    }
+                    helper.assertTrue(connector != null && Sable.HELPER.getContaining(connector).getUniqueId().equals(east),
+                            "the connector should go with the blade it sits on");
+                    // what stays of the mount is the core with the shaft
+                    final var shape = helper.getBlockState(mountPos).getCollisionShape(helper.getLevel(), helper.absolutePos(mountPos));
+                    helper.assertTrue(Math.abs(shape.bounds().minX - 3 / 16.0) < 1.0e-6 && Math.abs(shape.bounds().maxX - 13 / 16.0) < 1.0e-6
+                            && shape.bounds().minY == 0.0 && shape.bounds().maxY == 1.0, "the core should stay, " + shape.bounds());
+                })
+                .thenSucceed();
+    }
+
+    /**
      * A connector takes at most four links.
      */
     @GameTest(template = EMPTY, timeoutTicks = 40)

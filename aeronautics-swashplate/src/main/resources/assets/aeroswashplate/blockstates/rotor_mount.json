@@ -1,48 +1,56 @@
 {
   "variants": {
     "assembled=false,facing=up": {
-      "model": "aeroswashplate:block/rotor_mount/hub"
+      "model": "aeroswashplate:block/rotor_mount/full"
     },
     "assembled=true,facing=up": {
-      "model": "aeroswashplate:block/rotor_mount/static"
+      "model": "aeroswashplate:block/rotor_mount/core"
     },
     "assembled=false,facing=down": {
-      "model": "aeroswashplate:block/rotor_mount/hub",
+      "model": "aeroswashplate:block/rotor_mount/full",
       "x": 180
     },
     "assembled=true,facing=down": {
-      "model": "aeroswashplate:block/rotor_mount/static"
+      "model": "aeroswashplate:block/rotor_mount/core",
+      "x": 180
     },
     "assembled=false,facing=north": {
-      "model": "aeroswashplate:block/rotor_mount/hub",
+      "model": "aeroswashplate:block/rotor_mount/full",
       "x": 90
     },
     "assembled=true,facing=north": {
-      "model": "aeroswashplate:block/rotor_mount/static"
+      "model": "aeroswashplate:block/rotor_mount/core",
+      "x": 90
     },
     "assembled=false,facing=south": {
-      "model": "aeroswashplate:block/rotor_mount/hub",
+      "model": "aeroswashplate:block/rotor_mount/full",
       "x": 90,
       "y": 180
     },
     "assembled=true,facing=south": {
-      "model": "aeroswashplate:block/rotor_mount/static"
+      "model": "aeroswashplate:block/rotor_mount/core",
+      "x": 90,
+      "y": 180
     },
     "assembled=false,facing=west": {
-      "model": "aeroswashplate:block/rotor_mount/hub",
+      "model": "aeroswashplate:block/rotor_mount/full",
       "x": 90,
       "y": 270
     },
     "assembled=true,facing=west": {
-      "model": "aeroswashplate:block/rotor_mount/static"
+      "model": "aeroswashplate:block/rotor_mount/core",
+      "x": 90,
+      "y": 270
     },
     "assembled=false,facing=east": {
-      "model": "aeroswashplate:block/rotor_mount/hub",
+      "model": "aeroswashplate:block/rotor_mount/full",
       "x": 90,
       "y": 90
     },
     "assembled=true,facing=east": {
-      "model": "aeroswashplate:block/rotor_mount/static"
+      "model": "aeroswashplate:block/rotor_mount/core",
+      "x": 90,
+      "y": 90
     }
   }
 }

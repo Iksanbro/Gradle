@@ -3,6 +3,7 @@ package io.github.iksanbro.aeroswashplate.content.mount;
 import dev.simulated_team.simulated.content.blocks.swivel_bearing.link_block.SwivelBearingPlateBlockEntity;
 import io.github.iksanbro.aeroswashplate.AeroRegistry;
 import io.github.iksanbro.aeroswashplate.content.compact.CompactRotorHubBlock;
+import net.createmod.catnip.math.VoxelShaper;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.world.item.ItemStack;
@@ -20,20 +21,16 @@ import net.minecraft.world.phys.shapes.VoxelShape;
  */
 public class RotorMountHubBlock extends CompactRotorHubBlock {
     /**
-     * The hub is all the rotor body has, so it needs a body of its own (Sable removes bodies without mass). Four
-     * corner posts: as they turn they stay clear of the shaft that stays in the mount.
+     * The hub is all the rotor body has, so it needs a body of its own (Sable removes bodies without mass): the four
+     * corner posts. Turning, they stay clear of the casing core that stays in the mount.
      */
-    private static final VoxelShape BODY = Shapes.or(box(0, 3, 0, 3, 13, 3), box(13, 3, 0, 16, 13, 3),
-            box(0, 3, 13, 3, 13, 16), box(13, 3, 13, 16, 13, 16));
-    private static final VoxelShape[] BODIES = new VoxelShape[3];
-
-    static {
-        BODIES[Direction.Axis.Y.ordinal()] = BODY;
-        BODIES[Direction.Axis.X.ordinal()] = Shapes.or(box(3, 0, 0, 13, 3, 3), box(3, 13, 0, 13, 16, 3),
-                box(3, 0, 13, 13, 3, 16), box(3, 13, 13, 13, 16, 16));
-        BODIES[Direction.Axis.Z.ordinal()] = Shapes.or(box(0, 0, 3, 3, 3, 13), box(13, 0, 3, 16, 3, 13),
-                box(0, 13, 3, 3, 16, 13), box(13, 13, 3, 16, 16, 13));
-    }
+    private static final VoxelShaper POSTS = VoxelShaper.forDirectional(Shapes.or(box(0, 2, 0, 2.5, 14, 2.5),
+            box(13.5, 2, 0, 16, 14, 2.5), box(0, 2, 13.5, 2.5, 14, 16), box(13.5, 2, 13.5, 16, 14, 16)), Direction.UP);
+    /**
+     * The posts and the bearing plates on the four sides
+     */
+    private static final VoxelShaper OUTLINE = VoxelShaper.forDirectional(Shapes.or(POSTS.get(Direction.UP),
+            box(2, 2, -1, 14, 14, 0), box(2, 2, 16, 14, 14, 17), box(-1, 2, 2, 0, 14, 14), box(16, 2, 2, 17, 14, 14)), Direction.UP);
 
     public RotorMountHubBlock(final Properties properties) {
         super(properties);
@@ -46,13 +43,18 @@ public class RotorMountHubBlock extends CompactRotorHubBlock {
     }
 
     @Override
+    protected VoxelShape getShape(final BlockState state, final BlockGetter level, final BlockPos pos, final CollisionContext context) {
+        return OUTLINE.get(state.getValue(FACING));
+    }
+
+    @Override
     protected VoxelShape getCollisionShape(final BlockState state, final BlockGetter level, final BlockPos pos, final CollisionContext context) {
-        return BODIES[state.getValue(FACING).getAxis().ordinal()];
+        return POSTS.get(state.getValue(FACING));
     }
 
     @Override
     public VoxelShape getSubLevelCollisionShape(final BlockGetter level, final BlockState state) {
-        return BODIES[state.getValue(FACING).getAxis().ordinal()];
+        return POSTS.get(state.getValue(FACING));
     }
 
     @Override
