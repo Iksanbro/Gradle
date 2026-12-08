@@ -3,7 +3,7 @@
   "loader": "neoforge:composite",
   "children": {
     "body": {
-      "parent": "create:block/encased_shaft/item_brass"
+      "parent": "aeroswashplate:block/swashplate/body"
     },
     "plate": {
       "parent": "aeroswashplate:block/swashplate/plate_item"

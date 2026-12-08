@@ -3,6 +3,8 @@
     "aeroswashplate:swivel_propeller_bearing",
     "aeroswashplate:compact_rotor_bearing",
     "aeroswashplate:blade_pitch_bearing",
-    "aeroswashplate:swashplate"
+    "aeroswashplate:swashplate",
+    "aeroswashplate:link_connector",
+    "aeroswashplate:rotor_mount"
   ]
 }

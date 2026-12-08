@@ -18,6 +18,8 @@ import dev.simulated_team.simulated.content.blocks.swivel_bearing.SwivelBearingB
 import dev.simulated_team.simulated.content.blocks.swivel_bearing.SwivelBearingBlockEntity;
 import io.github.iksanbro.aeroswashplate.AeroConfig;
 import io.github.iksanbro.aeroswashplate.AeroSwashplate;
+import io.github.iksanbro.aeroswashplate.content.mount.BladeHinge;
+import io.github.iksanbro.aeroswashplate.content.mount.RotorMountHubBlockEntity;
 import io.github.iksanbro.aeroswashplate.content.pitch.BladePitchBearingBlockEntity;
 import io.github.iksanbro.aeroswashplate.content.swashplate.SwashplateBlockEntity;
 import io.github.iksanbro.aeroswashplate.content.swashplate.SwashplateState;
@@ -265,6 +267,14 @@ public class SwivelPropellerBearingBlockEntity extends SwivelBearingBlockEntity 
                         && !pitch.isRemoved() && !pitch.isAssembled()) {
                     pitch.assembleNextTick = true;
                 }
+                // the blades on the free bearings of a rotor mount
+                if (blockEntity instanceof final RotorMountHubBlockEntity hub && !hub.isRemoved()) {
+                    for (final BladeHinge hinge : hub.getHinges()) {
+                        if (!hinge.blade().equals(rotorId) && !this.blades.contains(hinge.blade())) {
+                            this.blades.add(hinge.blade());
+                        }
+                    }
+                }
                 // a propeller bearing on the rotor drives its own rotor
                 if (blockEntity instanceof final SwivelBearingBlockEntity swivel
                         && !(blockEntity instanceof SwivelPropellerBearingBlockEntity)
@@ -369,7 +379,7 @@ public class SwivelPropellerBearingBlockEntity extends SwivelBearingBlockEntity 
      * Computes and queues the aerodynamic forces of every blade element of this rotor.
      * Called once per physics sub-step by {@link RotorAerodynamics}.
      */
-    void applyAerodynamics(final double timeStep) {
+    protected void applyAerodynamics(final double timeStep) {
         final Level level = this.getLevel();
         final UUID rotorId = this.getSubLevelID();
         if (level == null || level.isClientSide || this.isRemoved() || !this.isAssembled() || rotorId == null) {

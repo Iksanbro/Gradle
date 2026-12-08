@@ -1,0 +1,107 @@
+package io.github.iksanbro.aeroswashplate.content.mount;
+
+import dev.ryanhcode.sable.api.physics.constraint.RotaryConstraintHandle;
+import io.github.iksanbro.aeroswashplate.content.linkage.Link;
+import io.github.iksanbro.aeroswashplate.content.linkage.LinkConnectorBlockEntity;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.NbtUtils;
+import org.jetbrains.annotations.Nullable;
+import org.joml.Vector3d;
+
+import java.util.UUID;
+
+/**
+ * A free bearing on a side of a rotor mount hub: a blade (its own sub-level) turns about the side normal.
+ * Its angle comes from a pitch link on the blade, else it turns freely.
+ */
+public final class BladeHinge {
+    final Direction side;
+    final UUID blade;
+    /**
+     * center of the side face of the hub, in the plot of the rotor
+     */
+    final Vector3d rotorAnchor;
+    /**
+     * the same point in the plot of the blade
+     */
+    final Vector3d bladeAnchor;
+    /**
+     * the block of the blade next to the hub, in the plot of the blade
+     */
+    final BlockPos bladeHome;
+
+    // runtime
+    @Nullable RotaryConstraintHandle handle;
+    double angle;
+    @Nullable LinkConnectorBlockEntity driver;
+    @Nullable Link driverLink;
+    boolean driven;
+
+    BladeHinge(final Direction side, final UUID blade, final Vector3d rotorAnchor, final Vector3d bladeAnchor, final BlockPos bladeHome) {
+        this.side = side;
+        this.blade = blade;
+        this.rotorAnchor = rotorAnchor;
+        this.bladeAnchor = bladeAnchor;
+        this.bladeHome = bladeHome;
+    }
+
+    public Direction side() {
+        return this.side;
+    }
+
+    public UUID blade() {
+        return this.blade;
+    }
+
+    /**
+     * @return the angle the link holds the blade at [rad], right-handed about the side normal
+     */
+    public double angle() {
+        return this.angle;
+    }
+
+    public boolean isDriven() {
+        return this.driven;
+    }
+
+    void removeHandle() {
+        if (this.handle != null) {
+            if (this.handle.isValid()) {
+                this.handle.remove();
+            }
+            this.handle = null;
+        }
+    }
+
+    CompoundTag save() {
+        final CompoundTag tag = new CompoundTag();
+        tag.putString("Side", this.side.getSerializedName());
+        tag.putUUID("Blade", this.blade);
+        tag.putDouble("RX", this.rotorAnchor.x);
+        tag.putDouble("RY", this.rotorAnchor.y);
+        tag.putDouble("RZ", this.rotorAnchor.z);
+        tag.putDouble("BX", this.bladeAnchor.x);
+        tag.putDouble("BY", this.bladeAnchor.y);
+        tag.putDouble("BZ", this.bladeAnchor.z);
+        tag.put("Home", NbtUtils.writeBlockPos(this.bladeHome));
+        tag.putDouble("Angle", this.angle);
+        tag.putBoolean("Driven", this.driven);
+        return tag;
+    }
+
+    static @Nullable BladeHinge load(final CompoundTag tag) {
+        final Direction side = Direction.byName(tag.getString("Side"));
+        if (side == null || !tag.hasUUID("Blade")) {
+            return null;
+        }
+        final BladeHinge hinge = new BladeHinge(side, tag.getUUID("Blade"),
+                new Vector3d(tag.getDouble("RX"), tag.getDouble("RY"), tag.getDouble("RZ")),
+                new Vector3d(tag.getDouble("BX"), tag.getDouble("BY"), tag.getDouble("BZ")),
+                NbtUtils.readBlockPos(tag, "Home").orElse(BlockPos.ZERO));
+        hinge.angle = tag.getDouble("Angle");
+        hinge.driven = tag.getBoolean("Driven");
+        return hinge;
+    }
+}

@@ -10,7 +10,13 @@ import com.simibubi.create.foundation.blockEntity.behaviour.scrollValue.ScrollVa
 import dev.simulated_team.simulated.content.blocks.swivel_bearing.SwivelBearingBlock;
 import io.github.iksanbro.aeroswashplate.AeroRegistry;
 import io.github.iksanbro.aeroswashplate.AeroSwashplate;
-import io.github.iksanbro.aeroswashplate.content.compact.CompactRotorBearingBlockEntity;
+import io.github.iksanbro.aeroswashplate.content.linkage.LinkConnectorBlock;
+import io.github.iksanbro.aeroswashplate.content.linkage.LinkConnectorBlockEntity;
+import io.github.iksanbro.aeroswashplate.content.linkage.LinkManager;
+import io.github.iksanbro.aeroswashplate.content.mount.BladeHinge;
+import io.github.iksanbro.aeroswashplate.content.mount.RotorMountBlockEntity;
+import io.github.iksanbro.aeroswashplate.content.mount.RotorMountHubBlockEntity;
+import io.github.iksanbro.aeroswashplate.content.swashplate.SwashplateBlockEntity;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.Screenshot;
 import net.minecraft.core.BlockPos;
@@ -28,11 +34,13 @@ import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.neoforge.client.event.ClientTickEvent;
 import net.neoforged.neoforge.event.tick.ServerTickEvent;
 
+import java.util.ArrayList;
 import java.util.List;
 
 /**
- * Development only (not part of the mod jar): builds compact rotor bearings in a singleplayer world, spins them up and
- * takes screenshots, so their look can be checked without a person at the keyboard.
+ * Development only (not part of the mod jar): builds the multiblock swashplate (ring, rotor mount, blades, connectors
+ * and links) in a singleplayer world, spins it up, tilts the ring and takes screenshots, so its look can be checked
+ * without a person at the keyboard.
  * Enabled with {@code -Daeroswashplate.visualCheck=true} (the {@code visualCheck} run, see build.gradle).
  */
 @EventBusSubscriber(modid = AeroSwashplate.MOD_ID, value = Dist.CLIENT)
@@ -42,8 +50,10 @@ public final class VisualCheck {
     private static volatile String pendingShot;
     private static volatile boolean finished;
     private static int serverTicks = -1;
-    private static BlockPos bearing;
-    private static BlockPos lonely;
+    private static BlockPos motorPos;
+    private static BlockPos ring;
+    private static BlockPos mount;
+    private static BlockPos connectorPair;
 
     private VisualCheck() {
     }
@@ -64,28 +74,32 @@ public final class VisualCheck {
 
         switch (t) {
             case 20 -> build(level, player);
-            // the bare bearing, before anything is assembled
-            case 100 -> look(level, player, lonely, 1.9, 0.9, 2.3);
-            case 115 -> shot("1_bare_side");
-            case 120 -> look(level, player, lonely, 1.2, 2.2, 1.6);
-            case 135 -> shot("2_bare_top");
-            // the rotor, assembled and turning
-            case 140 -> motor(level, 64);
-            case 200 -> look(level, player, bearing, 1.6, 0.2, 2.6);
-            case 215 -> shot("3_rotor64_side");
-            case 220 -> look(level, player, bearing, 1.2, 2.0, 1.9);
-            case 235 -> shot("4_rotor64_top");
-            case 240 -> look(level, player, bearing, 4.5, 2.5, 5.5);
-            case 255 -> shot("5_rotor64_wide");
-            case 260 -> motor(level, 256);
-            case 360 -> {
-                report(level, "256");
-                look(level, player, bearing, 1.6, 0.2, 2.6);
+            // the multiblock before it turns: ring, mount, blades, connectors and links
+            case 100 -> look(level, player, ring, 3.2, 1.2, 4.0);
+            case 115 -> shot("1_multiblock_side");
+            case 120 -> look(level, player, ring, 1.1, 0.35, 1.5);
+            case 135 -> shot("2_ring_closeup");
+            case 140 -> look(level, player, connectorPair, 0.6, 1.4, 2.4);
+            case 155 -> shot("3_connector_link");
+            // turning, ring level
+            case 159 -> report(level, "before assembly");
+            case 160 -> motor(level, 12);
+            case 260 -> look(level, player, ring, 3.2, 1.2, 4.0);
+            case 275 -> shot("4_turning_neutral");
+            // a powered side: the ring leans towards it, the blades pitch as they pass
+            case 280 -> level.setBlock(ring.north(), Blocks.REDSTONE_BLOCK.defaultBlockState(), 3);
+            case 340 -> look(level, player, ring, 3.6, 0.6, 3.0);
+            case 355 -> shot("5_turning_cyclic");
+            case 360 -> look(level, player, ring, 1.3, 0.25, 1.2);
+            case 375 -> shot("6_ring_tilted");
+            case 380 -> look(level, player, ring, 0.2, 5.0, 0.6);
+            case 395 -> shot("7_top");
+            case 400 -> {
+                report(level, "end");
+                finished = true;
             }
-            case 375 -> shot("6_rotor256_side");
-            case 390 -> finished = true;
             default -> {
-                if (t > 140 && t % 40 == 0) {
+                if (t > 160 && t % 40 == 0) {
                     report(level, "t=" + t);
                 }
             }
@@ -120,62 +134,79 @@ public final class VisualCheck {
         level.setDayTime(6000);
         level.setWeatherParameters(6000, 0, false, false);
 
-        final BlockPos base = new BlockPos(0, 100, 40);
+        final BlockPos base = new BlockPos(0, 100, 600);
         for (final BlockPos pos : BlockPos.betweenClosed(base.offset(-8, -1, -8), base.offset(8, 8, 8))) {
             level.setBlock(pos, pos.getY() == base.getY() - 1 ? Blocks.SMOOTH_STONE.defaultBlockState() : Blocks.AIR.defaultBlockState(), 3);
         }
 
-        // a rotor: motor, compact bearing, shaft out on top, 8 sails
-        bearing = base.above(2);
-        level.setBlock(bearing.below(2), AllBlocks.SHAFT.getDefaultState().setValue(RotatedPillarKineticBlock.AXIS, Direction.Axis.Y), 3);
-        level.setBlock(bearing, compact(), 3);
-        level.setBlock(bearing.above(), AllBlocks.SHAFT.getDefaultState().setValue(RotatedPillarKineticBlock.AXIS, Direction.Axis.Y), 3);
-        level.setBlock(bearing.above(2), AllBlocks.SHAFT.getDefaultState().setValue(RotatedPillarKineticBlock.AXIS, Direction.Axis.Y), 3);
+        // motor, swashplate ring, rotor mount; a blade of two sails on every side, a connector on its leading edge
+        motorPos = base;
+        ring = base.above();
+        mount = ring.above();
+        level.setBlock(motorPos, AllBlocks.CREATIVE_MOTOR.getDefaultState().setValue(DirectionalKineticBlock.FACING, Direction.UP), 3);
+        level.setBlock(ring, AeroRegistry.SWASHPLATE.get().defaultBlockState().setValue(RotatedPillarKineticBlock.AXIS, Direction.Axis.Y), 3);
+        level.setBlock(mount, AeroRegistry.ROTOR_MOUNT.get().defaultBlockState().setValue(SwivelBearingBlock.FACING, Direction.UP), 3);
         final BlockState sail = AllBlocks.SAIL.getDefaultState().setValue(SailBlock.FACING, Direction.UP);
+        final List<LinkConnectorBlockEntity> connectors = new ArrayList<>();
         for (final Direction side : Direction.Plane.HORIZONTAL) {
-            for (int r = 1; r <= 2; r++) {
-                level.setBlock(bearing.relative(side, r), sail, 3);
+            for (int r = 1; r <= 3; r++) {
+                level.setBlock(mount.relative(side, r), sail, 3);
+            }
+            final Direction edge = side.getClockWise();
+            final BlockPos connector = mount.relative(side, 2).relative(edge);
+            level.setBlock(connector, AeroRegistry.LINK_CONNECTOR.get().defaultBlockState().setValue(LinkConnectorBlock.FACING, edge), 3);
+            if (level.getBlockEntity(connector) instanceof final LinkConnectorBlockEntity be) {
+                connectors.add(be);
             }
         }
-        level.setBlock(bearing.below(), AllBlocks.CREATIVE_MOTOR.getDefaultState().setValue(DirectionalKineticBlock.FACING, Direction.UP), 3);
         motor(level, 0);
-
-        // a plain shaft column, to tell rendering problems of the scene from problems of the bearing
-        for (int dy = 0; dy < 4; dy++) {
-            level.setBlock(base.offset(3, dy, -3), AllBlocks.SHAFT.getDefaultState().setValue(RotatedPillarKineticBlock.AXIS, Direction.Axis.Y), 3);
+        if (level.getBlockEntity(ring) instanceof final SwashplateBlockEntity ringBe) {
+            for (final LinkConnectorBlockEntity connector : connectors) {
+                AeroSwashplate.LOGGER.info("[visual] link {}: {}", connector.getBlockPos(), LinkManager.connect(connector, ringBe));
+            }
         }
 
-        // a bare bearing next to it, to see its sides
-        lonely = base.offset(-4, 1, -3);
-        level.setBlock(lonely, compact(), 3);
-        AeroSwashplate.LOGGER.info("[visual] built at {}", bearing);
-    }
-
-    private static BlockState compact() {
-        return AeroRegistry.COMPACT_ROTOR_BEARING.get().defaultBlockState().setValue(SwivelBearingBlock.FACING, Direction.UP);
+        // two connectors on two blocks, linked to each other
+        connectorPair = base.offset(-4, 0, -3);
+        level.setBlock(connectorPair, Blocks.OAK_PLANKS.defaultBlockState(), 3);
+        level.setBlock(connectorPair.above(), AeroRegistry.LINK_CONNECTOR.get().defaultBlockState().setValue(LinkConnectorBlock.FACING, Direction.UP), 3);
+        level.setBlock(connectorPair.offset(2, 1, 0), Blocks.OAK_PLANKS.defaultBlockState(), 3);
+        level.setBlock(connectorPair.offset(2, 1, 1), AeroRegistry.LINK_CONNECTOR.get().defaultBlockState().setValue(LinkConnectorBlock.FACING, Direction.SOUTH), 3);
+        if (level.getBlockEntity(connectorPair.above()) instanceof final LinkConnectorBlockEntity a
+                && level.getBlockEntity(connectorPair.offset(2, 1, 1)) instanceof final LinkConnectorBlockEntity b) {
+            AeroSwashplate.LOGGER.info("[visual] pair link: {}", LinkManager.connect(a, b));
+        }
+        AeroSwashplate.LOGGER.info("[visual] built at {}", mount);
     }
 
     private static void motor(final ServerLevel level, final int rpm) {
-        if (level.getBlockEntity(bearing.below()) instanceof final SmartBlockEntity motor) {
+        if (level.getBlockEntity(motorPos) instanceof final SmartBlockEntity motor) {
             motor.getBehaviour(ScrollValueBehaviour.TYPE).setValue(rpm);
             AeroSwashplate.LOGGER.info("[visual] motor set to {}", rpm);
-        } else {
-            AeroSwashplate.LOGGER.info("[visual] motor is gone: {}", level.getBlockState(bearing.below()));
         }
     }
 
     private static void report(final ServerLevel level, final String stage) {
-        final BlockEntity be = level.getBlockEntity(bearing);
-        final BlockEntity motor = level.getBlockEntity(bearing.below());
-        final BlockEntity above = level.getBlockEntity(bearing.above());
-        AeroSwashplate.LOGGER.info("[visual] {}: bearing={} motor={} above={} rpm={} overstressed={} thrust={}",
-                stage,
-                be instanceof final CompactRotorBearingBlockEntity c ? (c.isAssembled() ? "assembled " : "loose ") + c.getSpeed() : level.getBlockState(bearing),
-                motor instanceof final KineticBlockEntity k ? k.getSpeed() + (k.isOverStressed() ? " OVERSTRESSED" : "") : level.getBlockState(bearing.below()),
-                above instanceof final KineticBlockEntity k ? k.getSpeed() : level.getBlockState(bearing.above()),
-                be instanceof final CompactRotorBearingBlockEntity c ? c.getRotorRpm() : 0,
-                be instanceof final KineticBlockEntity k ? k.isOverStressed() : false,
-                be instanceof final CompactRotorBearingBlockEntity c ? c.getRotorThrust() : 0);
+        final BlockEntity be = level.getBlockEntity(mount);
+        if (be instanceof final RotorMountBlockEntity m) {
+            final RotorMountHubBlockEntity hub = m.getHub();
+            final StringBuilder hinges = new StringBuilder();
+            if (hub != null) {
+                for (final BladeHinge hinge : hub.getHinges()) {
+                    hinges.append(String.format(java.util.Locale.ROOT, " %s:%s %.1f/%.1f", hinge.side().getName(),
+                            hinge.isDriven() ? "linked" : "free", Math.toDegrees(hinge.angle()), Math.toDegrees(hub.measuredAngle(hinge))));
+                }
+            }
+            final StringBuilder items = new StringBuilder();
+            for (final net.minecraft.world.entity.item.ItemEntity item : level.getEntitiesOfClass(net.minecraft.world.entity.item.ItemEntity.class,
+                    new net.minecraft.world.phys.AABB(mount).inflate(16))) {
+                items.append(' ').append(item.getItem()).append('@').append(item.blockPosition().toShortString());
+            }
+            AeroSwashplate.LOGGER.info("[visual] {}: assembled={} rpm={} thrust={}{} items:{}", stage, m.isAssembled(), m.getRotorRpm(),
+                    m.getRotorThrust(), hinges, items);
+        } else {
+            AeroSwashplate.LOGGER.info("[visual] {}: mount is {}", stage, level.getBlockState(mount));
+        }
     }
 
     private static void look(final ServerLevel level, final ServerPlayer player, final BlockPos target,

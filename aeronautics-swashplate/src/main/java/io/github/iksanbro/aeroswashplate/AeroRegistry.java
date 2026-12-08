@@ -6,6 +6,13 @@ import io.github.iksanbro.aeroswashplate.content.compact.CompactRotorBearingBloc
 import io.github.iksanbro.aeroswashplate.content.compact.CompactRotorBearingBlockEntity;
 import io.github.iksanbro.aeroswashplate.content.compact.CompactRotorHubBlock;
 import io.github.iksanbro.aeroswashplate.content.compact.CompactRotorHubBlockEntity;
+import io.github.iksanbro.aeroswashplate.content.linkage.LinkConnectorBlock;
+import io.github.iksanbro.aeroswashplate.content.linkage.LinkConnectorBlockEntity;
+import io.github.iksanbro.aeroswashplate.content.linkage.LinkItem;
+import io.github.iksanbro.aeroswashplate.content.mount.RotorMountBlock;
+import io.github.iksanbro.aeroswashplate.content.mount.RotorMountBlockEntity;
+import io.github.iksanbro.aeroswashplate.content.mount.RotorMountHubBlock;
+import io.github.iksanbro.aeroswashplate.content.mount.RotorMountHubBlockEntity;
 import io.github.iksanbro.aeroswashplate.content.pitch.BladePitchBearingBlock;
 import io.github.iksanbro.aeroswashplate.content.pitch.BladePitchBearingBlockEntity;
 import io.github.iksanbro.aeroswashplate.content.rotor.SwivelPropellerBearingBlock;
@@ -17,6 +24,7 @@ import net.minecraft.core.registries.Registries;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.item.BlockItem;
 import net.minecraft.world.item.CreativeModeTab;
+import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.block.SoundType;
 import net.minecraft.world.level.block.entity.BlockEntityType;
@@ -54,6 +62,23 @@ public final class AeroRegistry {
     public static final DeferredBlock<CompactRotorHubBlock> COMPACT_ROTOR_HUB =
             BLOCKS.register("compact_rotor_hub", () -> new CompactRotorHubBlock(bearingProperties().noLootTable()));
 
+    public static final DeferredBlock<RotorMountBlock> ROTOR_MOUNT =
+            BLOCKS.register("rotor_mount", () -> new RotorMountBlock(bearingProperties()));
+
+    /**
+     * The turning hub of an assembled rotor mount, only exists inside rotors (no item)
+     */
+    public static final DeferredBlock<RotorMountHubBlock> ROTOR_MOUNT_HUB =
+            BLOCKS.register("rotor_mount_hub", () -> new RotorMountHubBlock(bearingProperties().noLootTable()));
+
+    public static final DeferredBlock<LinkConnectorBlock> LINK_CONNECTOR =
+            BLOCKS.register("link_connector", () -> new LinkConnectorBlock(BlockBehaviour.Properties.ofFullCopy(SharedProperties.softMetal())
+                    .mapColor(MapColor.METAL)
+                    .sound(SoundType.CHAIN)
+                    .strength(1.0f, 3.0f)
+                    .noOcclusion()
+                    .forceSolidOn()));
+
     public static final DeferredBlock<BladePitchBearingBlock> BLADE_PITCH_BEARING =
             BLOCKS.register("blade_pitch_bearing", () -> new BladePitchBearingBlock(bearingProperties()));
 
@@ -69,6 +94,9 @@ public final class AeroRegistry {
 
     public static final DeferredItem<BlockItem> SWIVEL_PROPELLER_BEARING_ITEM = ITEMS.registerSimpleBlockItem(SWIVEL_PROPELLER_BEARING);
     public static final DeferredItem<BlockItem> COMPACT_ROTOR_BEARING_ITEM = ITEMS.registerSimpleBlockItem(COMPACT_ROTOR_BEARING);
+    public static final DeferredItem<BlockItem> ROTOR_MOUNT_ITEM = ITEMS.registerSimpleBlockItem(ROTOR_MOUNT);
+    public static final DeferredItem<BlockItem> LINK_CONNECTOR_ITEM = ITEMS.registerSimpleBlockItem(LINK_CONNECTOR);
+    public static final DeferredItem<LinkItem> LINK_ITEM = ITEMS.register("link", () -> new LinkItem(new Item.Properties()));
     public static final DeferredItem<BlockItem> BLADE_PITCH_BEARING_ITEM = ITEMS.registerSimpleBlockItem(BLADE_PITCH_BEARING);
     public static final DeferredItem<BlockItem> SWASHPLATE_ITEM = ITEMS.registerSimpleBlockItem(SWASHPLATE);
 
@@ -89,6 +117,21 @@ public final class AeroRegistry {
                     (pos, state) -> new CompactRotorHubBlockEntity(AeroRegistry.COMPACT_ROTOR_HUB_BE.get(), pos, state),
                     COMPACT_ROTOR_HUB.get()).build(null));
 
+    public static final DeferredHolder<BlockEntityType<?>, BlockEntityType<RotorMountBlockEntity>> ROTOR_MOUNT_BE =
+            BLOCK_ENTITIES.register("rotor_mount", () -> BlockEntityType.Builder.of(
+                    (pos, state) -> new RotorMountBlockEntity(AeroRegistry.ROTOR_MOUNT_BE.get(), pos, state),
+                    ROTOR_MOUNT.get()).build(null));
+
+    public static final DeferredHolder<BlockEntityType<?>, BlockEntityType<RotorMountHubBlockEntity>> ROTOR_MOUNT_HUB_BE =
+            BLOCK_ENTITIES.register("rotor_mount_hub", () -> BlockEntityType.Builder.of(
+                    (pos, state) -> new RotorMountHubBlockEntity(AeroRegistry.ROTOR_MOUNT_HUB_BE.get(), pos, state),
+                    ROTOR_MOUNT_HUB.get()).build(null));
+
+    public static final DeferredHolder<BlockEntityType<?>, BlockEntityType<LinkConnectorBlockEntity>> LINK_CONNECTOR_BE =
+            BLOCK_ENTITIES.register("link_connector", () -> BlockEntityType.Builder.of(
+                    (pos, state) -> new LinkConnectorBlockEntity(AeroRegistry.LINK_CONNECTOR_BE.get(), pos, state),
+                    LINK_CONNECTOR.get()).build(null));
+
     public static final DeferredHolder<BlockEntityType<?>, BlockEntityType<BladePitchBearingBlockEntity>> BLADE_PITCH_BEARING_BE =
             BLOCK_ENTITIES.register("blade_pitch_bearing", () -> BlockEntityType.Builder.of(
                     (pos, state) -> new BladePitchBearingBlockEntity(AeroRegistry.BLADE_PITCH_BEARING_BE.get(), pos, state),
@@ -108,7 +151,10 @@ public final class AeroRegistry {
                     .displayItems((parameters, output) -> {
                         output.accept(SWIVEL_PROPELLER_BEARING_ITEM.get());
                         output.accept(COMPACT_ROTOR_BEARING_ITEM.get());
+                        output.accept(ROTOR_MOUNT_ITEM.get());
                         output.accept(SWASHPLATE_ITEM.get());
+                        output.accept(LINK_CONNECTOR_ITEM.get());
+                        output.accept(LINK_ITEM.get());
                         output.accept(BLADE_PITCH_BEARING_ITEM.get());
                     })
                     .build());

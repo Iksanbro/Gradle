@@ -1,0 +1,6 @@
+{
+  "selector": "aeroswashplate:link_connector",
+  "properties": {
+    "sable:mass": 0.1
+  }
+}

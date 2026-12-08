@@ -1,0 +1,19 @@
+{
+  "type": "minecraft:crafting_shapeless",
+  "category": "misc",
+  "ingredients": [
+    {
+      "item": "aeroswashplate:compact_rotor_bearing"
+    },
+    {
+      "item": "create:andesite_casing"
+    },
+    {
+      "item": "simulated:swivel_bearing"
+    }
+  ],
+  "result": {
+    "count": 1,
+    "id": "aeroswashplate:rotor_mount"
+  }
+}

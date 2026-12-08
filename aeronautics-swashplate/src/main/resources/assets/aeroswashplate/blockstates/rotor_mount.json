@@ -1,0 +1,48 @@
+{
+  "variants": {
+    "assembled=false,facing=up": {
+      "model": "aeroswashplate:block/rotor_mount/hub"
+    },
+    "assembled=true,facing=up": {
+      "model": "aeroswashplate:block/rotor_mount/static"
+    },
+    "assembled=false,facing=down": {
+      "model": "aeroswashplate:block/rotor_mount/hub",
+      "x": 180
+    },
+    "assembled=true,facing=down": {
+      "model": "aeroswashplate:block/rotor_mount/static"
+    },
+    "assembled=false,facing=north": {
+      "model": "aeroswashplate:block/rotor_mount/hub",
+      "x": 90
+    },
+    "assembled=true,facing=north": {
+      "model": "aeroswashplate:block/rotor_mount/static"
+    },
+    "assembled=false,facing=south": {
+      "model": "aeroswashplate:block/rotor_mount/hub",
+      "x": 90,
+      "y": 180
+    },
+    "assembled=true,facing=south": {
+      "model": "aeroswashplate:block/rotor_mount/static"
+    },
+    "assembled=false,facing=west": {
+      "model": "aeroswashplate:block/rotor_mount/hub",
+      "x": 90,
+      "y": 270
+    },
+    "assembled=true,facing=west": {
+      "model": "aeroswashplate:block/rotor_mount/static"
+    },
+    "assembled=false,facing=east": {
+      "model": "aeroswashplate:block/rotor_mount/hub",
+      "x": 90,
+      "y": 90
+    },
+    "assembled=true,facing=east": {
+      "model": "aeroswashplate:block/rotor_mount/static"
+    }
+  }
+}

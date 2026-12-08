@@ -4,6 +4,9 @@
     "aeroswashplate:compact_rotor_bearing",
     "aeroswashplate:blade_pitch_bearing",
     "aeroswashplate:swashplate",
-    "aeroswashplate:compact_rotor_hub"
+    "aeroswashplate:compact_rotor_hub",
+    "aeroswashplate:rotor_mount",
+    "aeroswashplate:rotor_mount_hub",
+    "aeroswashplate:link_connector"
   ]
 }

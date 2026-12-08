@@ -1,0 +1,30 @@
+{
+  "variants": {
+    "facing=up": {
+      "model": "aeroswashplate:block/link_connector"
+    },
+    "facing=down": {
+      "model": "aeroswashplate:block/link_connector",
+      "x": 180
+    },
+    "facing=north": {
+      "model": "aeroswashplate:block/link_connector",
+      "x": 90
+    },
+    "facing=south": {
+      "model": "aeroswashplate:block/link_connector",
+      "x": 90,
+      "y": 180
+    },
+    "facing=west": {
+      "model": "aeroswashplate:block/link_connector",
+      "x": 90,
+      "y": 270
+    },
+    "facing=east": {
+      "model": "aeroswashplate:block/link_connector",
+      "x": 90,
+      "y": 90
+    }
+  }
+}
