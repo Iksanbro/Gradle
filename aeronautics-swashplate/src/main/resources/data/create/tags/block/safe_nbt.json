@@ -5,6 +5,7 @@
     "aeroswashplate:blade_pitch_bearing",
     "aeroswashplate:swashplate",
     "aeroswashplate:link_connector",
-    "aeroswashplate:rotor_mount"
+    "aeroswashplate:rotor_mount",
+    "aeroswashplate:swashplate_upper_ring"
   ]
 }

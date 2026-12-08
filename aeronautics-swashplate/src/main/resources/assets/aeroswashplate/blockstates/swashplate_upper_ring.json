@@ -1,0 +1,16 @@
+{
+  "variants": {
+    "axis=y": {
+      "model": "aeroswashplate:block/swashplate_upper_ring/body"
+    },
+    "axis=x": {
+      "model": "aeroswashplate:block/swashplate_upper_ring/body",
+      "x": 90,
+      "y": 90
+    },
+    "axis=z": {
+      "model": "aeroswashplate:block/swashplate_upper_ring/body",
+      "x": 90
+    }
+  }
+}

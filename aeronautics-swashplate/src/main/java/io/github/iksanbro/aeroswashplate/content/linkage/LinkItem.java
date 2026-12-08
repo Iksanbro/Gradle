@@ -52,6 +52,11 @@ public class LinkItem extends Item {
         final ItemStack stack = context.getItemInHand();
 
         final CompoundTag start = getStart(stack);
+        if (start == null && clicked instanceof final LinkConnectorBlockEntity full
+                && full.getLinks().size() >= LinkManager.MAX_LINKS_PER_CONNECTOR) {
+            message(player, Component.translatable(AeroSwashplate.MOD_ID + ".link.full", LinkManager.MAX_LINKS_PER_CONNECTOR), true);
+            return InteractionResult.FAIL;
+        }
         if (start == null) {
             setStart(stack, pos, point.linkPointId());
             message(player, Component.translatable(AeroSwashplate.MOD_ID + ".link.first", format(LinkManager.MAX_LENGTH)), false);
@@ -102,6 +107,10 @@ public class LinkItem extends Item {
                 }
                 level.playSound(null, pos, SoundEvents.CHAIN_PLACE, SoundSource.BLOCKS, 1.0f, 1.2f);
                 return InteractionResult.SUCCESS;
+            }
+            case FULL -> {
+                message(player, Component.translatable(AeroSwashplate.MOD_ID + ".link.full", LinkManager.MAX_LINKS_PER_CONNECTOR), true);
+                return InteractionResult.FAIL;
             }
             case TOO_LONG -> {
                 final double length = LinkManager.reach(connector, other);

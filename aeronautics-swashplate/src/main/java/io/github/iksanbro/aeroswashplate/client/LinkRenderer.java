@@ -9,7 +9,7 @@ import io.github.iksanbro.aeroswashplate.content.linkage.LinkItem;
 import io.github.iksanbro.aeroswashplate.content.linkage.LinkManager;
 import io.github.iksanbro.aeroswashplate.content.linkage.LinkPoint;
 import io.github.iksanbro.aeroswashplate.content.linkage.LinkRegistry;
-import io.github.iksanbro.aeroswashplate.content.swashplate.SwashplateBlockEntity;
+import io.github.iksanbro.aeroswashplate.content.swashplate.RingBlockEntity;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.renderer.LevelRenderer;
@@ -111,7 +111,7 @@ public final class LinkRenderer {
                 : player.getEyePosition().add(player.getViewVector(1.0f).scale(LinkManager.MAX_LENGTH));
         final Vector3d end = new Vector3d(target.x, target.y, target.z);
         final Vector3d from;
-        if (start instanceof final SwashplateBlockEntity ring) {
+        if (start instanceof final RingBlockEntity ring) {
             from = ring.ringPointWorld(ring.azimuthTowards(end), true);
         } else {
             from = LinkManager.pointWorld(start, 0.0, true);

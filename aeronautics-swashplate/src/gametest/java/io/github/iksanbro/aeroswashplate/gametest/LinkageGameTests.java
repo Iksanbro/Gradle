@@ -383,6 +383,191 @@ public final class LinkageGameTests {
     }
 
     /**
+     * Lower ring, upper ring and rotor mount on one shaft, the blades linked to the upper ring. Redstone on the upper
+     * ring raises it and pitches every blade the same way; redstone on the lower ring still tilts it (cyclic).
+     */
+    @GameTest(template = EMPTY, timeoutTicks = 600)
+    public static void upperRingPitchesEveryBlade(final GameTestHelper helper) {
+        final BlockPos lowerPos = new BlockPos(4, 2, 4);
+        final BlockPos upperPos = lowerPos.above();
+        final BlockPos mountPos = upperPos.above();
+        helper.setBlock(lowerPos, AeroRegistry.SWASHPLATE.get().defaultBlockState().setValue(RotatedPillarKineticBlock.AXIS, Direction.Axis.Y));
+        helper.setBlock(upperPos, AeroRegistry.UPPER_RING.get().defaultBlockState().setValue(RotatedPillarKineticBlock.AXIS, Direction.Axis.Y));
+        helper.setBlock(mountPos, AeroRegistry.ROTOR_MOUNT.get().defaultBlockState().setValue(SwivelBearingBlock.FACING, Direction.UP));
+        final List<BlockPos> connectors = new ArrayList<>();
+        for (final Direction side : Direction.Plane.HORIZONTAL) {
+            for (int r = 1; r <= 2; r++) {
+                helper.setBlock(mountPos.relative(side, r), sail());
+            }
+            // the leading edge: the blades turn right-handed about +Y at positive speed
+            final Direction edge = side.getCounterClockWise();
+            final BlockPos connector = mountPos.relative(side, 2).relative(edge);
+            helper.setBlock(connector, connector(edge));
+            connectors.add(connector);
+        }
+        final io.github.iksanbro.aeroswashplate.content.swashplate.UpperRingBlockEntity upper = helper.getBlockEntity(upperPos);
+        for (final BlockPos pos : connectors) {
+            final LinkConnectorBlockEntity connector = helper.getBlockEntity(pos);
+            helper.assertTrue(LinkManager.connect(connector, upper) == LinkManager.Result.OK, "linking " + pos);
+        }
+        final double[] spread = {Double.POSITIVE_INFINITY, Double.NEGATIVE_INFINITY};
+        final double[] thrust = new double[1];
+
+        helper.startSequence()
+                .thenExecuteAfter(2, () -> addMotor(helper, lowerPos.below(), 32))
+                .thenExecuteAfter(60, () -> {
+                    final RotorMountBlockEntity mount = helper.getBlockEntity(mountPos);
+                    helper.assertTrue(mount.isAssembled() && mount.getHub() != null, "the mount should be assembled");
+                    helper.assertTrue(mount.getUpperRing() == upper && mount.getSwashplate() != null,
+                            "the mount should find both rings on its shaft");
+                    helper.assertTrue(upper.findBearing() == mount, "the upper ring should find the mount");
+                    final SwashplateBlockEntity lower = helper.getBlockEntity(lowerPos);
+                    helper.assertTrue(lower.findBearing() == mount && upper.getLowerRing() == lower,
+                            "the lower ring should find the mount through the upper ring");
+                    thrust[0] = mount.getRotorThrust();
+                    helper.setBlock(upperPos.north(), Blocks.REDSTONE_BLOCK);
+                })
+                .thenExecuteAfter(40, () -> {
+                    final RotorMountBlockEntity mount = helper.getBlockEntity(mountPos);
+                    final RotorMountHubBlockEntity hub = mount.getHub();
+                    final String info = String.format(Locale.ROOT, "collective=%.2f/%.2f thrust %.1f -> %.1f%s", upper.getCollectiveDegrees(),
+                            upper.getTargetDegrees(), thrust[0], mount.getRotorThrust(), hinges(hub));
+                    AeroSwashplate.LOGGER.info("[gametest] upperRingPitchesEveryBlade (collective): {}", info);
+                    helper.assertTrue(Math.abs(upper.getCollectiveDegrees() - 10.0) < 0.01, "the ring should be raised fully, " + info);
+                    helper.assertTrue(mount.getRotorThrust() > thrust[0] * 1.2, "raising the ring should raise the thrust, " + info);
+                    double min = Double.POSITIVE_INFINITY;
+                    double max = Double.NEGATIVE_INFINITY;
+                    for (final BladeHinge hinge : hub.getHinges()) {
+                        min = Math.min(min, Math.toDegrees(hinge.angle()));
+                        max = Math.max(max, Math.toDegrees(hinge.angle()));
+                    }
+                    helper.assertTrue(Math.abs(min) > 2.0 && Math.signum(min) == Math.signum(max) && max - min < 1.0,
+                            "every blade should get the same pitch, " + info);
+                    helper.setBlock(lowerPos.north(), Blocks.REDSTONE_BLOCK);
+                })
+                .thenExecuteAfter(20, () -> {
+                })
+                .thenExecuteFor(40, () -> {
+                    final RotorMountHubBlockEntity hub = ((RotorMountBlockEntity) helper.getBlockEntity(mountPos)).getHub();
+                    for (final BladeHinge hinge : hub.getHinges()) {
+                        spread[0] = Math.min(spread[0], Math.toDegrees(hinge.angle()));
+                        spread[1] = Math.max(spread[1], Math.toDegrees(hinge.angle()));
+                    }
+                })
+                .thenExecute(() -> {
+                    final RotorMountHubBlockEntity hub = ((RotorMountBlockEntity) helper.getBlockEntity(mountPos)).getHub();
+                    final String info = String.format(Locale.ROOT, "range=[%.2f..%.2f]%s", spread[0], spread[1], hinges(hub));
+                    AeroSwashplate.LOGGER.info("[gametest] upperRingPitchesEveryBlade (cyclic): {}", info);
+                    helper.assertTrue(spread[1] - spread[0] > 3.0, "the lower ring should still tilt the blades, " + info);
+                })
+                .thenSucceed();
+    }
+
+    /**
+     * The upper ring is moved by its shaft: without rotation it stays, with rotation it follows the signal.
+     */
+    @GameTest(template = EMPTY, timeoutTicks = 200)
+    public static void upperRingNeedsRotation(final GameTestHelper helper) {
+        final BlockPos upperPos = new BlockPos(2, 2, 2);
+        helper.setBlock(upperPos, AeroRegistry.UPPER_RING.get().defaultBlockState().setValue(RotatedPillarKineticBlock.AXIS, Direction.Axis.Y));
+        addMotor(helper, upperPos.below(), 0);
+        helper.setBlock(upperPos.east(), Blocks.REDSTONE_BLOCK);
+        final io.github.iksanbro.aeroswashplate.content.swashplate.UpperRingBlockEntity upper = helper.getBlockEntity(upperPos);
+        helper.startSequence()
+                .thenExecuteAfter(20, () -> {
+                    helper.assertTrue(upper.getTargetDegrees() > 9.9, "the signal should set the target, " + upper.getTargetDegrees());
+                    helper.assertTrue(upper.getCollectiveDegrees() == 0.0, "without rotation the ring must not move, "
+                            + upper.getCollectiveDegrees());
+                    final SmartBlockEntity motor = helper.getBlockEntity(upperPos.below());
+                    motor.getBehaviour(ScrollValueBehaviour.TYPE).setValue(16);
+                })
+                .thenExecuteAfter(30, () -> helper.assertTrue(Math.abs(upper.getCollectiveDegrees() - 10.0) < 0.01,
+                        "with rotation the ring should reach the target, " + upper.getCollectiveDegrees()))
+                .thenSucceed();
+    }
+
+    /**
+     * Frequencies: a redstone link transmitter reaches the north side of the lower ring and the upper ring, while
+     * direct redstone keeps working.
+     */
+    @GameTest(template = EMPTY, timeoutTicks = 100)
+    public static void ringsReceiveRedstoneLinks(final GameTestHelper helper) {
+        final BlockPos lowerPos = new BlockPos(2, 2, 2);
+        final BlockPos upperPos = new BlockPos(6, 2, 2);
+        final BlockPos linkPos = new BlockPos(4, 3, 6);
+        helper.setBlock(lowerPos, AeroRegistry.SWASHPLATE.get().defaultBlockState().setValue(RotatedPillarKineticBlock.AXIS, Direction.Axis.Y));
+        helper.setBlock(upperPos, AeroRegistry.UPPER_RING.get().defaultBlockState().setValue(RotatedPillarKineticBlock.AXIS, Direction.Axis.Y));
+        helper.setBlock(linkPos.below(), Blocks.STONE);
+        helper.setBlock(linkPos, AllBlocks.REDSTONE_LINK.getDefaultState()
+                .setValue(net.minecraft.world.level.block.state.properties.BlockStateProperties.FACING, Direction.UP));
+        final net.minecraft.world.item.ItemStack red = new net.minecraft.world.item.ItemStack(net.minecraft.world.item.Items.RED_DYE);
+        final net.minecraft.world.item.ItemStack blue = new net.minecraft.world.item.ItemStack(net.minecraft.world.item.Items.BLUE_DYE);
+
+        helper.startSequence()
+                .thenExecuteAfter(2, () -> {
+                    final SwashplateBlockEntity lower = helper.getBlockEntity(lowerPos);
+                    final io.github.iksanbro.aeroswashplate.content.swashplate.UpperRingBlockEntity upper = helper.getBlockEntity(upperPos);
+                    final SmartBlockEntity link = helper.getBlockEntity(linkPos);
+                    final com.simibubi.create.content.redstone.link.LinkBehaviour transmitter =
+                            link.getBehaviour(com.simibubi.create.content.redstone.link.LinkBehaviour.TYPE);
+                    transmitter.setFrequency(true, red);
+                    transmitter.setFrequency(false, blue);
+                    final Direction north = Direction.NORTH;
+                    lower.getLink(north).setFrequency(true, red);
+                    lower.getLink(north).setFrequency(false, blue);
+                    upper.getLink().setFrequency(true, red);
+                    upper.getLink().setFrequency(false, blue);
+                    // direct redstone on the east side of the lower ring at the same time
+                    helper.setBlock(lowerPos.east(), Blocks.REDSTONE_BLOCK);
+                })
+                .thenExecuteAfter(2, () -> helper.setBlock(linkPos.east(), Blocks.REDSTONE_BLOCK))
+                .thenExecuteAfter(10, () -> {
+                    final SwashplateBlockEntity lower = helper.getBlockEntity(lowerPos);
+                    final io.github.iksanbro.aeroswashplate.content.swashplate.UpperRingBlockEntity upper = helper.getBlockEntity(upperPos);
+                    final SmartBlockEntity linkBe = helper.getBlockEntity(linkPos);
+                    final com.simibubi.create.content.redstone.link.LinkBehaviour tx =
+                            linkBe.getBehaviour(com.simibubi.create.content.redstone.link.LinkBehaviour.TYPE);
+                    final String info = "link=" + helper.getBlockState(linkPos) + " tx=" + tx.getTransmittedStrength()
+                            + " key=" + tx.getNetworkKey().get(true).getStack() + "/" + lower.getLink(Direction.NORTH).getNetworkKey().get(true).getStack()
+                            + " north=" + lower.getSignal(Direction.NORTH) + " east=" + lower.getSignal(Direction.EAST)
+                            + " south=" + lower.getSignal(Direction.SOUTH) + " upper=" + upper.getSignal()
+                            + " cyclic=" + lower.getState().cyclicDeg();
+                    AeroSwashplate.LOGGER.info("[gametest] ringsReceiveRedstoneLinks: {}", info);
+                    helper.assertTrue(lower.getSignal(Direction.NORTH) == 15, "the north side should get the link signal, " + info);
+                    helper.assertTrue(lower.getSignal(Direction.EAST) == 15, "direct redstone should still work, " + info);
+                    helper.assertTrue(lower.getSignal(Direction.SOUTH) == 0, "other sides have no frequency, " + info);
+                    helper.assertTrue(upper.getSignal() == 15 && upper.getTargetDegrees() > 9.9, "the upper ring should get it too, " + info);
+                    // an empty frequency does not listen
+                    lower.getLink(Direction.NORTH).setFrequency(true, net.minecraft.world.item.ItemStack.EMPTY);
+                    lower.getLink(Direction.NORTH).setFrequency(false, net.minecraft.world.item.ItemStack.EMPTY);
+                })
+                .thenExecuteAfter(3, () -> {
+                    final SwashplateBlockEntity lower = helper.getBlockEntity(lowerPos);
+                    helper.assertTrue(lower.getSignal(Direction.NORTH) == 0, "without a frequency the side should not listen");
+                })
+                .thenSucceed();
+    }
+
+    /**
+     * A connector takes at most four links.
+     */
+    @GameTest(template = EMPTY, timeoutTicks = 40)
+    public static void connectorTakesFourLinks(final GameTestHelper helper) {
+        helper.setBlock(new BlockPos(4, 2, 4), Blocks.OAK_PLANKS);
+        helper.setBlock(new BlockPos(4, 3, 4), connector(Direction.UP));
+        final LinkConnectorBlockEntity hub = helper.getBlockEntity(new BlockPos(4, 3, 4));
+        final BlockPos[] around = {new BlockPos(2, 2, 4), new BlockPos(6, 2, 4), new BlockPos(4, 2, 2), new BlockPos(4, 2, 6), new BlockPos(2, 2, 2)};
+        for (int i = 0; i < around.length; i++) {
+            helper.setBlock(around[i], Blocks.OAK_PLANKS);
+            helper.setBlock(around[i].above(), connector(Direction.UP));
+            final LinkManager.Result result = LinkManager.connect(hub, helper.getBlockEntity(around[i].above()));
+            helper.assertTrue(result == (i < 4 ? LinkManager.Result.OK : LinkManager.Result.FULL), "link " + i + ": " + result);
+        }
+        helper.assertTrue(hub.getLinks().size() == 4, "four links");
+        helper.succeed();
+    }
+
+    /**
      * A connector longer than 3 blocks away can not be linked.
      */
     @GameTest(template = EMPTY, timeoutTicks = 40)

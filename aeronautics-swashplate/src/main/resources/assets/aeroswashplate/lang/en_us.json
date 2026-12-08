@@ -4,7 +4,7 @@
   "block.aeroswashplate.compact_rotor_bearing": "Compact Rotor Bearing",
   "block.aeroswashplate.compact_rotor_hub": "Compact Rotor Hub",
   "block.aeroswashplate.blade_pitch_bearing": "Blade Pitch Bearing",
-  "block.aeroswashplate.swashplate": "Swashplate",
+  "block.aeroswashplate.swashplate": "Swashplate (Lower Ring)",
   "aeroswashplate.scroll_option.thrust_direction": "Thrust Direction",
   "aeroswashplate.generic.pull_when_clockwise": "Pull air when clockwise",
   "aeroswashplate.generic.push_when_clockwise": "Push air when clockwise",
@@ -57,5 +57,15 @@
   "aeroswashplate.mount.blade": "%s: %s",
   "aeroswashplate.mount.blade_free": "turns freely",
   "aeroswashplate.mount.blade_linked": "held by a pitch link at %s°",
-  "aeroswashplate.connector.links": "Pitch links: %s"
+  "aeroswashplate.connector.links": "Pitch links: %s",
+  "block.aeroswashplate.swashplate_upper_ring": "Swashplate Upper Ring",
+  "aeroswashplate.upper_ring.pitch_range": "Pitch at Signal 15",
+  "aeroswashplate.upper_ring.mode": "Signal Range",
+  "aeroswashplate.upper_ring.mode.up": "Up only: 0 = as built, 15 = raised by the full pitch",
+  "aeroswashplate.upper_ring.mode.both": "Down and up: 0 = lowered, 8 = as built, 15 = raised",
+  "aeroswashplate.upper_ring.title": "Upper ring:",
+  "aeroswashplate.upper_ring.collective": "Collective pitch: %s (target %s)",
+  "aeroswashplate.upper_ring.needs_rotation": "Needs a turning shaft to move",
+  "aeroswashplate.upper_ring.on_lower": "Follows the tilt of the lower ring",
+  "aeroswashplate.link.full": "A connector holds at most %s links"
 }

@@ -17,6 +17,9 @@ import io.github.iksanbro.aeroswashplate.content.mount.BladeHinge;
 import io.github.iksanbro.aeroswashplate.content.mount.RotorMountBlockEntity;
 import io.github.iksanbro.aeroswashplate.content.mount.RotorMountHubBlockEntity;
 import io.github.iksanbro.aeroswashplate.content.swashplate.SwashplateBlockEntity;
+import io.github.iksanbro.aeroswashplate.content.swashplate.UpperRingBlockEntity;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.Screenshot;
 import net.minecraft.core.BlockPos;
@@ -52,6 +55,7 @@ public final class VisualCheck {
     private static int serverTicks = -1;
     private static BlockPos motorPos;
     private static BlockPos ring;
+    private static BlockPos upper;
     private static BlockPos mount;
     private static BlockPos connectorPair;
 
@@ -74,27 +78,29 @@ public final class VisualCheck {
 
         switch (t) {
             case 20 -> build(level, player);
-            // the multiblock before it turns: ring, mount, blades, connectors and links
-            case 100 -> look(level, player, ring, 3.2, 1.2, 4.0);
+            // the multiblock before it turns
+            case 100 -> look(level, player, upper, 3.4, 1.0, 4.2);
             case 115 -> shot("1_multiblock_side");
-            case 120 -> look(level, player, ring, 1.1, 0.35, 1.5);
-            case 135 -> shot("2_ring_closeup");
-            case 140 -> look(level, player, connectorPair, 0.6, 1.4, 2.4);
-            case 155 -> shot("3_connector_link");
-            // turning, ring level
+            case 120 -> look(level, player, upper, 1.0, -0.2, 1.7);
+            case 135 -> shot("2_rings_closeup");
+            case 140 -> look(level, player, ring, 0.15, 0.15, 1.35);
+            case 155 -> shot("3_lower_ring_frequencies");
             case 159 -> report(level, "before assembly");
+            // turning, rings level
             case 160 -> motor(level, 12);
-            case 260 -> look(level, player, ring, 3.2, 1.2, 4.0);
+            case 260 -> look(level, player, upper, 3.4, 1.0, 4.2);
             case 275 -> shot("4_turning_neutral");
-            // a powered side: the ring leans towards it, the blades pitch as they pass
-            case 280 -> level.setBlock(ring.north(), Blocks.REDSTONE_BLOCK.defaultBlockState(), 3);
-            case 340 -> look(level, player, ring, 3.6, 0.6, 3.0);
-            case 355 -> shot("5_turning_cyclic");
-            case 360 -> look(level, player, ring, 1.3, 0.25, 1.2);
-            case 375 -> shot("6_ring_tilted");
-            case 380 -> look(level, player, ring, 0.2, 5.0, 0.6);
-            case 395 -> shot("7_top");
-            case 400 -> {
+            // the upper ring goes up: every blade pitches the same way
+            case 280 -> level.setBlock(upper.south(), Blocks.REDSTONE_BLOCK.defaultBlockState(), 3);
+            case 320 -> look(level, player, upper, 1.2, 0.1, 1.5);
+            case 335 -> shot("5_upper_raised");
+            // and the lower ring leans towards its powered side
+            case 340 -> level.setBlock(ring.north(), Blocks.REDSTONE_BLOCK.defaultBlockState(), 3);
+            case 380 -> look(level, player, upper, 3.8, 0.4, 3.2);
+            case 395 -> shot("6_collective_and_cyclic");
+            case 400 -> look(level, player, upper, 1.3, -0.1, 1.2);
+            case 415 -> shot("7_rings_raised_tilted");
+            case 420 -> {
                 report(level, "end");
                 finished = true;
             }
@@ -139,12 +145,14 @@ public final class VisualCheck {
             level.setBlock(pos, pos.getY() == base.getY() - 1 ? Blocks.SMOOTH_STONE.defaultBlockState() : Blocks.AIR.defaultBlockState(), 3);
         }
 
-        // motor, swashplate ring, rotor mount; a blade of two sails on every side, a connector on its leading edge
+        // motor, lower ring, upper ring, rotor mount; a blade of three sails on every side, a connector on its leading edge
         motorPos = base;
         ring = base.above();
-        mount = ring.above();
+        upper = ring.above();
+        mount = upper.above();
         level.setBlock(motorPos, AllBlocks.CREATIVE_MOTOR.getDefaultState().setValue(DirectionalKineticBlock.FACING, Direction.UP), 3);
         level.setBlock(ring, AeroRegistry.SWASHPLATE.get().defaultBlockState().setValue(RotatedPillarKineticBlock.AXIS, Direction.Axis.Y), 3);
+        level.setBlock(upper, AeroRegistry.UPPER_RING.get().defaultBlockState().setValue(RotatedPillarKineticBlock.AXIS, Direction.Axis.Y), 3);
         level.setBlock(mount, AeroRegistry.ROTOR_MOUNT.get().defaultBlockState().setValue(SwivelBearingBlock.FACING, Direction.UP), 3);
         final BlockState sail = AllBlocks.SAIL.getDefaultState().setValue(SailBlock.FACING, Direction.UP);
         final List<LinkConnectorBlockEntity> connectors = new ArrayList<>();
@@ -152,7 +160,7 @@ public final class VisualCheck {
             for (int r = 1; r <= 3; r++) {
                 level.setBlock(mount.relative(side, r), sail, 3);
             }
-            final Direction edge = side.getClockWise();
+            final Direction edge = side.getCounterClockWise();
             final BlockPos connector = mount.relative(side, 2).relative(edge);
             level.setBlock(connector, AeroRegistry.LINK_CONNECTOR.get().defaultBlockState().setValue(LinkConnectorBlock.FACING, edge), 3);
             if (level.getBlockEntity(connector) instanceof final LinkConnectorBlockEntity be) {
@@ -160,9 +168,17 @@ public final class VisualCheck {
             }
         }
         motor(level, 0);
-        if (level.getBlockEntity(ring) instanceof final SwashplateBlockEntity ringBe) {
+        if (level.getBlockEntity(upper) instanceof final UpperRingBlockEntity upperBe) {
             for (final LinkConnectorBlockEntity connector : connectors) {
-                AeroSwashplate.LOGGER.info("[visual] link {}: {}", connector.getBlockPos(), LinkManager.connect(connector, ringBe));
+                AeroSwashplate.LOGGER.info("[visual] link {}: {}", connector.getBlockPos(), LinkManager.connect(connector, upperBe));
+            }
+            upperBe.getLink().setFrequency(true, new ItemStack(Items.REDSTONE));
+            upperBe.getLink().setFrequency(false, new ItemStack(Items.GOLD_INGOT));
+        }
+        if (level.getBlockEntity(ring) instanceof final SwashplateBlockEntity ringBe) {
+            for (final Direction side : Direction.Plane.HORIZONTAL) {
+                ringBe.getLink(side).setFrequency(true, new ItemStack(Items.RED_DYE));
+                ringBe.getLink(side).setFrequency(false, new ItemStack(side == Direction.SOUTH ? Items.LIME_DYE : Items.BLUE_DYE));
             }
         }
 
@@ -202,8 +218,9 @@ public final class VisualCheck {
                     new net.minecraft.world.phys.AABB(mount).inflate(16))) {
                 items.append(' ').append(item.getItem()).append('@').append(item.blockPosition().toShortString());
             }
-            AeroSwashplate.LOGGER.info("[visual] {}: assembled={} rpm={} thrust={}{} items:{}", stage, m.isAssembled(), m.getRotorRpm(),
-                    m.getRotorThrust(), hinges, items);
+            final double collective = level.getBlockEntity(upper) instanceof final UpperRingBlockEntity u ? u.getCollectiveDegrees() : Double.NaN;
+            AeroSwashplate.LOGGER.info("[visual] {}: assembled={} rpm={} thrust={} collective={}{} items:{}", stage, m.isAssembled(), m.getRotorRpm(),
+                    m.getRotorThrust(), collective, hinges, items);
         } else {
             AeroSwashplate.LOGGER.info("[visual] {}: mount is {}", stage, level.getBlockState(mount));
         }

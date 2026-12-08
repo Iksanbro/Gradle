@@ -19,6 +19,8 @@ import io.github.iksanbro.aeroswashplate.content.rotor.SwivelPropellerBearingBlo
 import io.github.iksanbro.aeroswashplate.content.rotor.SwivelPropellerBearingBlockEntity;
 import io.github.iksanbro.aeroswashplate.content.swashplate.SwashplateBlock;
 import io.github.iksanbro.aeroswashplate.content.swashplate.SwashplateBlockEntity;
+import io.github.iksanbro.aeroswashplate.content.swashplate.UpperRingBlock;
+import io.github.iksanbro.aeroswashplate.content.swashplate.UpperRingBlockEntity;
 import io.github.iksanbro.aeroswashplate.loot.AeroPlateLootModifier;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.network.chat.Component;
@@ -90,6 +92,14 @@ public final class AeroRegistry {
                     .requiresCorrectToolForDrops()
                     .noOcclusion()));
 
+    public static final DeferredBlock<UpperRingBlock> UPPER_RING =
+            BLOCKS.register("swashplate_upper_ring", () -> new UpperRingBlock(BlockBehaviour.Properties.ofFullCopy(SharedProperties.softMetal())
+                    .mapColor(MapColor.TERRACOTTA_YELLOW)
+                    .sound(SoundType.NETHERITE_BLOCK)
+                    .strength(3.0f, 6.0f)
+                    .requiresCorrectToolForDrops()
+                    .noOcclusion()));
+
     // items
 
     public static final DeferredItem<BlockItem> SWIVEL_PROPELLER_BEARING_ITEM = ITEMS.registerSimpleBlockItem(SWIVEL_PROPELLER_BEARING);
@@ -99,6 +109,7 @@ public final class AeroRegistry {
     public static final DeferredItem<LinkItem> LINK_ITEM = ITEMS.register("link", () -> new LinkItem(new Item.Properties()));
     public static final DeferredItem<BlockItem> BLADE_PITCH_BEARING_ITEM = ITEMS.registerSimpleBlockItem(BLADE_PITCH_BEARING);
     public static final DeferredItem<BlockItem> SWASHPLATE_ITEM = ITEMS.registerSimpleBlockItem(SWASHPLATE);
+    public static final DeferredItem<BlockItem> UPPER_RING_ITEM = ITEMS.registerSimpleBlockItem(UPPER_RING);
 
     // block entities
 
@@ -142,6 +153,11 @@ public final class AeroRegistry {
                     (pos, state) -> new SwashplateBlockEntity(AeroRegistry.SWASHPLATE_BE.get(), pos, state),
                     SWASHPLATE.get()).build(null));
 
+    public static final DeferredHolder<BlockEntityType<?>, BlockEntityType<UpperRingBlockEntity>> UPPER_RING_BE =
+            BLOCK_ENTITIES.register("swashplate_upper_ring", () -> BlockEntityType.Builder.of(
+                    (pos, state) -> new UpperRingBlockEntity(AeroRegistry.UPPER_RING_BE.get(), pos, state),
+                    UPPER_RING.get()).build(null));
+
     // creative tab
 
     public static final DeferredHolder<CreativeModeTab, CreativeModeTab> CREATIVE_TAB =
@@ -153,6 +169,7 @@ public final class AeroRegistry {
                         output.accept(COMPACT_ROTOR_BEARING_ITEM.get());
                         output.accept(ROTOR_MOUNT_ITEM.get());
                         output.accept(SWASHPLATE_ITEM.get());
+                        output.accept(UPPER_RING_ITEM.get());
                         output.accept(LINK_CONNECTOR_ITEM.get());
                         output.accept(LINK_ITEM.get());
                         output.accept(BLADE_PITCH_BEARING_ITEM.get());

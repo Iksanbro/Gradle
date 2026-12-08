@@ -1,0 +1,27 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "key": {
+    "S": {
+      "item": "create:shaft"
+    },
+    "P": {
+      "item": "create:iron_sheet"
+    },
+    "C": {
+      "item": "create:copper_casing"
+    },
+    "L": {
+      "item": "create:redstone_link"
+    }
+  },
+  "pattern": [
+    " S ",
+    "PCP",
+    " L "
+  ],
+  "result": {
+    "count": 1,
+    "id": "aeroswashplate:swashplate_upper_ring"
+  }
+}

@@ -4,6 +4,7 @@ import com.mojang.logging.LogUtils;
 import com.simibubi.create.api.stress.BlockStressValues;
 import dev.ryanhcode.sable.platform.SableEventPlatform;
 import io.github.iksanbro.aeroswashplate.content.linkage.LinkInteractions;
+import io.github.iksanbro.aeroswashplate.content.swashplate.FrequencySlots;
 import io.github.iksanbro.aeroswashplate.content.rotor.RotorAerodynamics;
 import io.github.iksanbro.aeroswashplate.content.rotor.RotorRegistry;
 import net.minecraft.world.level.Level;
@@ -34,6 +35,7 @@ public final class AeroSwashplate {
         modBus.addListener(AeroSwashplate::commonSetup);
         NeoForge.EVENT_BUS.addListener(AeroSwashplate::onLevelUnload);
         LinkInteractions.register();
+        NeoForge.EVENT_BUS.addListener(FrequencySlots::onRightClickBlock);
 
         SableEventPlatform.INSTANCE.onPhysicsTick(RotorAerodynamics::prePhysicsTick);
     }
@@ -46,6 +48,8 @@ public final class AeroSwashplate {
                     () -> AeroConfig.stress(AeroConfig.COMPACT_BEARING_STRESS, 8.0));
             BlockStressValues.IMPACTS.register(AeroRegistry.ROTOR_MOUNT.get(),
                     () -> AeroConfig.stress(AeroConfig.COMPACT_BEARING_STRESS, 8.0));
+            BlockStressValues.IMPACTS.register(AeroRegistry.UPPER_RING.get(),
+                    () -> AeroConfig.stress(AeroConfig.UPPER_RING_STRESS, 2.0));
             BlockStressValues.IMPACTS.register(AeroRegistry.BLADE_PITCH_BEARING.get(),
                     () -> AeroConfig.stress(AeroConfig.PITCH_BEARING_STRESS, 2.0));
         });

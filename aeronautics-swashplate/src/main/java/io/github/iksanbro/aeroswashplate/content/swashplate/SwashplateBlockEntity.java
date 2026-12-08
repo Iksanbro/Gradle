@@ -1,26 +1,14 @@
 package io.github.iksanbro.aeroswashplate.content.swashplate;
 
-import com.simibubi.create.content.kinetics.base.KineticBlockEntity;
-import dev.ryanhcode.sable.Sable;
-import dev.ryanhcode.sable.api.sublevel.SubLevelContainer;
-import dev.ryanhcode.sable.sublevel.SubLevel;
-import io.github.iksanbro.aeroswashplate.content.linkage.Link;
-import io.github.iksanbro.aeroswashplate.content.linkage.LinkClientHelper;
-import io.github.iksanbro.aeroswashplate.content.linkage.LinkConnectorBlockEntity;
-import io.github.iksanbro.aeroswashplate.content.linkage.LinkEnd;
-import io.github.iksanbro.aeroswashplate.content.linkage.LinkManager;
-import io.github.iksanbro.aeroswashplate.content.linkage.LinkPoint;
-import io.github.iksanbro.aeroswashplate.content.linkage.LinkRegistry;
-import io.github.iksanbro.aeroswashplate.content.rotor.SwivelPropellerBearingBlockEntity;
-import com.simibubi.create.content.kinetics.base.RotatedPillarKineticBlock;
 import com.simibubi.create.foundation.blockEntity.behaviour.BehaviourType;
 import com.simibubi.create.foundation.blockEntity.behaviour.BlockEntityBehaviour;
 import com.simibubi.create.foundation.blockEntity.behaviour.scrollValue.INamedIconOptions;
 import com.simibubi.create.foundation.gui.AllIcons;
 import io.github.iksanbro.aeroswashplate.AeroSwashplate;
-import io.github.iksanbro.aeroswashplate.foundation.FaceSlot;
 import io.github.iksanbro.aeroswashplate.foundation.KeyedScrollOptionBehaviour;
 import io.github.iksanbro.aeroswashplate.foundation.KeyedScrollValueBehaviour;
+import io.github.iksanbro.aeroswashplate.foundation.RingFaceSlot;
+import io.github.iksanbro.aeroswashplate.foundation.RingLinkBehaviour;
 import net.minecraft.ChatFormatting;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
@@ -28,59 +16,49 @@ import net.minecraft.core.HolderLookup;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.entity.BlockEntityType;
 import net.minecraft.world.level.block.state.BlockState;
-import org.jetbrains.annotations.Nullable;
-import org.joml.Quaterniond;
-import org.joml.Quaterniondc;
 import org.joml.Vector3d;
 import org.joml.Vector3dc;
 
+import java.util.ArrayList;
+import java.util.EnumMap;
 import java.util.List;
 import java.util.Locale;
-import java.util.UUID;
-import java.util.function.BiPredicate;
+import java.util.Map;
 
 /**
- * Reads redstone on the four faces around its axis and turns it into a {@link SwashplateState}
- * (collective + cyclic blade pitch). The rotor bearing in front of it reads that state.
+ * The lower ring of the swashplate. Reads redstone on the four faces around its axis and turns it into a
+ * {@link SwashplateState} (collective + cyclic blade pitch). The rotor bearing in front of it reads that state.
  * <p>
- * It is also the ring of a real swashplate: a ring around the middle of the block tilts with the signals (a powered
- * side moves away from the rotor, so the ring leans towards that side; equal signals move the whole ring) and its
- * upper half turns with the rotor. Pitch links from connectors on the blades attach to the turning half.
+ * Every side face takes its signal directly, and also through a frequency of its own (two items, like Create's
+ * redstone link): the stronger of the two counts.
+ * <p>
+ * The ring around the middle of the block tilts with the signals (a powered side moves away from the rotor, so the
+ * ring leans towards that side; equal signals move the whole ring). Without an {@link UpperRingBlockEntity upper ring}
+ * on it, its own upper half turns with the rotor and pitch links attach to it.
  */
-public class SwashplateBlockEntity extends KineticBlockEntity implements LinkPoint {
-    /**
-     * Radius of the turning ring where pitch links attach [blocks]
-     */
-    public static final double RING_RADIUS = 10.5 / 16.0;
-    /**
-     * How far the ring moves at a link per radian of commanded pitch [blocks]. About the arm of a connector on the
-     * edge of a sail (half a block from the blade axis), so such a blade gets roughly the commanded pitch, and the
-     * ring stays inside its gap for the usual pitch ranges.
-     */
-    public static final double RING_ARM = 0.5;
-
+public class SwashplateBlockEntity extends RingBlockEntity {
     private static final BehaviourType<?> MIXING_TYPE = new BehaviourType<>("aeroswashplate_mixing");
     private static final BehaviourType<?> RANGE_TYPE = new BehaviourType<>("aeroswashplate_pitch_range");
     private static final BehaviourType<?> PHASE_TYPE = new BehaviourType<>("aeroswashplate_phase");
+    private static final Map<Direction, BehaviourType<?>> LINK_TYPES = new EnumMap<>(Direction.class);
 
-    private static final BiPredicate<BlockState, Direction> SIDES =
-            (state, direction) -> state.hasProperty(RotatedPillarKineticBlock.AXIS)
-                    && direction.getAxis() != state.getValue(RotatedPillarKineticBlock.AXIS);
+    static {
+        for (final Direction direction : Direction.values()) {
+            LINK_TYPES.put(direction, new BehaviourType<>("aeroswashplate_side_link_" + direction.getName()));
+        }
+    }
 
     // assigned from addBehaviours (called by the super constructor): no field initializers!
     private KeyedScrollOptionBehaviour<MixingMode> mixing;
     private KeyedScrollValueBehaviour pitchRange;
     private KeyedScrollValueBehaviour phase;
+    private Map<Direction, RingLinkBehaviour> links;
+    private int[] wireless;
 
     private SwashplateState state;
-    private UUID ringId = UUID.randomUUID();
-    /**
-     * the id this ring had before it found out it was a copy (a schematic) and took a new one
-     */
-    private @Nullable UUID formerRingId;
-    private boolean registered;
     private final int[] signals = new int[4];
     private final Vector3dc[] directions = new Vector3dc[4];
 
@@ -92,9 +70,10 @@ public class SwashplateBlockEntity extends KineticBlockEntity implements LinkPoi
     public void addBehaviours(final List<BlockEntityBehaviour> behaviours) {
         super.addBehaviours(behaviours);
 
+        // settings on the cap at the positive end, frequencies on the cap at the negative end
         this.pitchRange = new KeyedScrollValueBehaviour(
                 Component.translatable(AeroSwashplate.MOD_ID + ".swashplate.pitch_range"), this,
-                new FaceSlot(SIDES, 4, 12.5, 0.3f), RANGE_TYPE, "PitchRange");
+                new RingFaceSlot(14, 3.5, 0.3f, null), RANGE_TYPE, "PitchRange");
         // negative: the ring and the pitch go the other way
         this.pitchRange.between(-45, 45);
         this.pitchRange.value = 10;
@@ -103,228 +82,83 @@ public class SwashplateBlockEntity extends KineticBlockEntity implements LinkPoi
 
         this.mixing = new KeyedScrollOptionBehaviour<>(MixingMode.class,
                 Component.translatable(AeroSwashplate.MOD_ID + ".swashplate.mixing"), this,
-                new FaceSlot(SIDES, 12, 12.5, 0.3f), MIXING_TYPE, "Mixing");
+                new RingFaceSlot(14, 8, 0.3f, null), MIXING_TYPE, "Mixing");
         behaviours.add(this.mixing);
 
         this.phase = new KeyedScrollValueBehaviour(
                 Component.translatable(AeroSwashplate.MOD_ID + ".swashplate.phase"), this,
-                new FaceSlot(SIDES, 8, 3.5, 0.3f), PHASE_TYPE, "Phase");
+                new RingFaceSlot(14, 12.5, 0.3f, null), PHASE_TYPE, "Phase");
         this.phase.between(-180, 180);
         this.phase.value = 0;
         this.phase.withFormatter(v -> v + "°");
         behaviours.add(this.phase);
+
+        // a frequency for every face (only the side faces are used)
+        this.wireless = new int[Direction.values().length];
+        this.links = new EnumMap<>(Direction.class);
+        for (final Direction side : Direction.values()) {
+            final RingLinkBehaviour link = new RingLinkBehaviour(this, LINK_TYPES.get(side), "Link" + capitalize(side.getName()),
+                    new RingFaceSlot(2, 5, 0.35f, side), new RingFaceSlot(2, 11, 0.35f, side),
+                    strength -> this.setWireless(side, strength));
+            this.links.put(side, link);
+            behaviours.add(link);
+        }
+    }
+
+    private static String capitalize(final String name) {
+        return Character.toUpperCase(name.charAt(0)) + name.substring(1);
+    }
+
+    private void setWireless(final Direction side, final int strength) {
+        if (this.wireless[side.ordinal()] != strength) {
+            this.wireless[side.ordinal()] = strength;
+            this.sendData();
+        }
+    }
+
+    @Override
+    public List<RingLinkBehaviour> frequencyInputs() {
+        final List<RingLinkBehaviour> inputs = new ArrayList<>(4);
+        for (final Direction side : this.sides()) {
+            inputs.add(this.links.get(side));
+        }
+        return inputs;
     }
 
     @Override
     public void tick() {
         super.tick();
         this.updateState();
-        if (!this.registered || this.level != null && this.level.getGameTime() % 20 == 0) {
-            this.register();
-        }
-    }
-
-    // ------------------------------------------------------------------------------------------------------------
-    // ring
-    // ------------------------------------------------------------------------------------------------------------
-
-    @Override
-    public UUID linkPointId() {
-        return this.ringId;
-    }
-
-    /**
-     * @return the id this ring had before it was copied, if it was
-     */
-    public @Nullable UUID formerLinkPointId() {
-        return this.formerRingId;
-    }
-
-    private void register() {
-        final Level level = this.getLevel();
-        if (level == null) {
-            return;
-        }
-        // a copy of a structure (a schematic) brings the same id along: the copy takes a new one
-        final BlockPos known = LinkRegistry.get(level, this.ringId);
-        if (!level.isClientSide && known != null && !known.equals(this.worldPosition) && level.isLoaded(known)
-                && level.getBlockEntity(known) instanceof final SwashplateBlockEntity other && other != this
-                && other.ringId.equals(this.ringId)) {
-            this.formerRingId = this.ringId;
-            this.ringId = UUID.randomUUID();
-            this.notifyUpdate();
-        }
-        LinkRegistry.put(level, this.ringId, this.worldPosition);
-        this.registered = true;
-    }
-
-    @Override
-    public void invalidate() {
-        if (this.level != null) {
-            LinkRegistry.remove(this.level, this.ringId, this.worldPosition);
-        }
-        this.registered = false;
-        super.invalidate();
-    }
-
-    /**
-     * The block is gone for good: links to the ring go with it.
-     */
-    void onBroken() {
-        if (this.level != null && !this.level.isClientSide) {
-            LinkManager.ringRemoved(this.level, this.ringId);
-        }
-    }
-
-    /**
-     * @return the rotor bearing next to this swashplate that reads it, if any
-     */
-    public @Nullable SwivelPropellerBearingBlockEntity findBearing() {
-        final Level level = this.getLevel();
-        if (level == null || !this.getBlockState().hasProperty(RotatedPillarKineticBlock.AXIS)) {
-            return null;
-        }
-        for (final Direction.AxisDirection sign : Direction.AxisDirection.values()) {
-            final Direction towards = Direction.fromAxisAndDirection(this.getAxis(), sign);
-            if (level.getBlockEntity(this.worldPosition.relative(towards)) instanceof final SwivelPropellerBearingBlockEntity bearing
-                    && bearing.getSwashplate() == this) {
-                return bearing;
-            }
-        }
-        return null;
-    }
-
-    /**
-     * @return the side of the block the rotor is on (the positive end of the axis without a rotor)
-     */
-    public Direction towardsRotor() {
-        final SwivelPropellerBearingBlockEntity bearing = this.findBearing();
-        if (bearing != null) {
-            final BlockPos diff = bearing.getBlockPos().subtract(this.worldPosition);
-            final Direction direction = Direction.fromDelta(diff.getX(), diff.getY(), diff.getZ());
-            if (direction != null) {
-                return direction;
-            }
-        }
-        return Direction.fromAxisAndDirection(this.getAxis(), Direction.AxisDirection.POSITIVE);
-    }
-
-    /**
-     * How far the rotor turned about the positive axis of this block since it was assembled [rad]
-     *
-     * @param render on the client, from the smooth render poses
-     */
-    public double rotorTwist(final boolean render) {
-        final SwivelPropellerBearingBlockEntity bearing = this.findBearing();
-        final Level level = this.getLevel();
-        if (bearing == null || level == null || !bearing.isAssembled() || bearing.getSubLevelID() == null) {
-            return 0.0;
-        }
-        final Quaterniondc body;
-        final Quaterniondc rotor;
-        if (render && level.isClientSide) {
-            final Quaterniondc[] poses = LinkClientHelper.orientations(this.worldPosition, bearing.getSubLevelID());
-            if (poses == null) {
-                return 0.0;
-            }
-            body = poses[0];
-            rotor = poses[1];
-        } else {
-            final SubLevelContainer container = SubLevelContainer.getContainer(level);
-            final SubLevel rotorSubLevel = container != null ? container.getSubLevel(bearing.getSubLevelID()) : null;
-            if (rotorSubLevel == null) {
-                return 0.0;
-            }
-            final SubLevel bodySubLevel = Sable.HELPER.getContaining(level, this.worldPosition);
-            body = bodySubLevel != null ? bodySubLevel.logicalPose().orientation() : new Quaterniond();
-            rotor = rotorSubLevel.logicalPose().orientation();
-        }
-        final Quaterniond relative = new Quaterniond(body).conjugate().mul(rotor);
-        final Direction positive = Direction.fromAxisAndDirection(this.getAxis(), Direction.AxisDirection.POSITIVE);
-        final double along = relative.x * positive.getStepX() + relative.y * positive.getStepY() + relative.z * positive.getStepZ();
-        return 2.0 * Math.atan2(along, relative.w);
-    }
-
-    /**
-     * Unit direction in the ring plane at an angle about the positive axis, in the block frame.
-     */
-    public Vector3d ringDirection(final double angle) {
-        final Direction.Axis axis = this.getAxis();
-        final Vector3d u = axis == Direction.Axis.Y ? new Vector3d(1, 0, 0) : new Vector3d(0, 1, 0);
-        final Direction positive = Direction.fromAxisAndDirection(axis, Direction.AxisDirection.POSITIVE);
-        final Vector3d v = new Vector3d(positive.getStepX(), positive.getStepY(), positive.getStepZ()).cross(u);
-        return u.mul(Math.cos(angle)).fma(Math.sin(angle), v);
-    }
-
-    /**
-     * How far the ring is moved towards the rotor at a direction (negative: away from the rotor) [blocks]
-     */
-    public double ringLift(final Vector3dc directionInBlockFrame) {
-        return -RING_ARM * Math.toRadians(this.getState().pitchAt(directionInBlockFrame));
-    }
-
-    /**
-     * @param azimuth where on the turning ring [rad], measured about the positive axis at rotor twist 0
-     * @param twist   rotor twist [rad], see {@link #rotorTwist(boolean)}
-     * @return the joint on the ring, in the coordinates of the level or plot this block is in
-     */
-    public Vector3d ringPointLocal(final double azimuth, final double twist) {
-        final Vector3d direction = this.ringDirection(azimuth + twist);
-        final double lift = this.ringLift(direction);
-        final Direction towards = this.towardsRotor();
-        return new Vector3d(this.worldPosition.getX() + 0.5, this.worldPosition.getY() + 0.5, this.worldPosition.getZ() + 0.5)
-                .fma(RING_RADIUS, direction)
-                .add(towards.getStepX() * lift, towards.getStepY() * lift, towards.getStepZ() * lift);
-    }
-
-    /**
-     * @return world position of the joint at {@code azimuth} on the turning ring
-     */
-    public Vector3d ringPointWorld(final double azimuth, final boolean render) {
-        final Level level = this.getLevel();
-        final Vector3d local = this.ringPointLocal(azimuth, this.rotorTwist(render));
-        return level == null ? local : LinkManager.toWorld(level, this.worldPosition, local, render);
-    }
-
-    /**
-     * @return the azimuth on the turning ring closest to a world position, see {@link #ringPointLocal}
-     */
-    public double azimuthTowards(final Vector3dc world) {
-        final Level level = this.getLevel();
-        final Vector3d local = new Vector3d(world);
-        if (level != null) {
-            final SubLevel body = Sable.HELPER.getContaining(level, this.worldPosition);
-            if (body != null) {
-                body.logicalPose().transformPositionInverse(local);
-            }
-        }
-        local.sub(this.worldPosition.getX() + 0.5, this.worldPosition.getY() + 0.5, this.worldPosition.getZ() + 0.5);
-        final Vector3d u = this.ringDirection(0.0);
-        final Vector3d v = this.ringDirection(Math.PI / 2.0);
-        return Math.atan2(local.dot(v), local.dot(u)) - this.rotorTwist(false);
     }
 
     private void updateState() {
         final Level level = this.getLevel();
-        final BlockState blockState = this.getBlockState();
-        if (level == null || !blockState.hasProperty(RotatedPillarKineticBlock.AXIS)) {
+        if (level == null) {
             this.state = SwashplateState.NEUTRAL;
             return;
         }
-
-        final Direction.Axis axis = blockState.getValue(RotatedPillarKineticBlock.AXIS);
         int i = 0;
-        for (final Direction direction : Direction.values()) {
-            if (direction.getAxis() == axis) {
-                continue;
-            }
-            this.signals[i] = level.getSignal(this.worldPosition.relative(direction), direction);
+        for (final Direction direction : this.sides()) {
+            final int direct = level.getSignal(this.worldPosition.relative(direction), direction);
+            this.signals[i] = Math.max(direct, this.wireless[direction.ordinal()]);
             this.directions[i] = new Vector3d(direction.getStepX(), direction.getStepY(), direction.getStepZ());
             i++;
         }
-
         this.state = SwashplateState.fromSignals(this.signals, this.directions, this.pitchRange.getValue(),
                 this.mixing.get().mixing);
+    }
+
+    /**
+     * @return the signal a side face gets: direct or through its frequency, whichever is stronger
+     */
+    public int getSignal(final Direction side) {
+        final Level level = this.getLevel();
+        final int direct = level == null ? 0 : level.getSignal(this.worldPosition.relative(side), side);
+        return Math.max(direct, this.wireless[side.ordinal()]);
+    }
+
+    public RingLinkBehaviour getLink(final Direction side) {
+        return this.links.get(side);
     }
 
     /**
@@ -341,13 +175,45 @@ public class SwashplateBlockEntity extends KineticBlockEntity implements LinkPoi
         return this.phase.getValue();
     }
 
-    public Direction.Axis getAxis() {
-        return this.getBlockState().getValue(RotatedPillarKineticBlock.AXIS);
+    /**
+     * A side with more pitch moves away from the rotor: the ring leans towards the powered side.
+     */
+    @Override
+    public double ringLift(final Vector3dc directionInBlockFrame) {
+        return -RING_ARM * Math.toRadians(this.getState().pitchAt(directionInBlockFrame));
+    }
+
+    @Override
+    protected Direction defaultTowardsRotor() {
+        // an upper ring sits on the rotor side
+        final Level level = this.getLevel();
+        if (level != null) {
+            for (final Direction.AxisDirection sign : Direction.AxisDirection.values()) {
+                final Direction towards = Direction.fromAxisAndDirection(this.getAxis(), sign);
+                if (level.getBlockEntity(this.worldPosition.relative(towards)) instanceof final UpperRingBlockEntity upper
+                        && upper.getAxis() == this.getAxis()) {
+                    return towards;
+                }
+            }
+        }
+        return super.defaultTowardsRotor();
+    }
+
+    /**
+     * @return the upper ring sitting on this ring, if any: it carries the links then
+     */
+    public UpperRingBlockEntity getUpperRing() {
+        final Level level = this.getLevel();
+        if (level == null) {
+            return null;
+        }
+        final BlockEntity blockEntity = level.getBlockEntity(this.worldPosition.relative(this.towardsRotor()));
+        return blockEntity instanceof final UpperRingBlockEntity upper && upper.getAxis() == this.getAxis() ? upper : null;
     }
 
     @Override
     public boolean addToGoggleTooltip(final List<Component> tooltip, final boolean isPlayerSneaking) {
-        final boolean added = super.addToGoggleTooltip(tooltip, isPlayerSneaking);
+        super.addToGoggleTooltip(tooltip, isPlayerSneaking);
         final SwashplateState current = this.getState();
 
         tooltip.add(Component.literal("    ").append(Component.translatable(AeroSwashplate.MOD_ID + ".swashplate.title")
@@ -366,42 +232,26 @@ public class SwashplateBlockEntity extends KineticBlockEntity implements LinkPoi
             tooltip.add(Component.literal("     ").append(Component.translatable(AeroSwashplate.MOD_ID + ".swashplate.no_cyclic")
                     .withStyle(ChatFormatting.DARK_GRAY)));
         }
-        if (this.level != null) {
-            int links = 0;
-            for (final LinkConnectorBlockEntity connector : LinkRegistry.connectors(this.level)) {
-                for (final Link link : connector.getLinks()) {
-                    if (link.other().kind() == LinkEnd.Kind.RING && link.other().id().equals(this.ringId)) {
-                        links++;
-                    }
-                }
-            }
-            tooltip.add(Component.literal("     ").append(Component.translatable(AeroSwashplate.MOD_ID + ".ring.links", links)
-                    .withStyle(ChatFormatting.GRAY)));
-        }
+        tooltip.add(Component.literal("     ").append(Component.translatable(AeroSwashplate.MOD_ID + ".ring.links", this.countLinks())
+                .withStyle(ChatFormatting.GRAY)));
         return true;
     }
 
     @Override
     protected void write(final CompoundTag tag, final HolderLookup.Provider registries, final boolean clientPacket) {
         super.write(tag, registries, clientPacket);
-        tag.putUUID("RingId", this.ringId);
-        if (this.formerRingId != null) {
-            tag.putUUID("FormerRingId", this.formerRingId);
+        if (clientPacket) {
+            tag.putIntArray("Wireless", this.wireless);
         }
     }
 
     @Override
     protected void read(final CompoundTag tag, final HolderLookup.Provider registries, final boolean clientPacket) {
         super.read(tag, registries, clientPacket);
-        if (tag.hasUUID("RingId")) {
-            final UUID read = tag.getUUID("RingId");
-            if (!read.equals(this.ringId) && this.level != null && this.registered) {
-                LinkRegistry.remove(this.level, this.ringId, this.worldPosition);
-                this.registered = false;
-            }
-            this.ringId = read;
+        if (clientPacket && tag.contains("Wireless")) {
+            final int[] read = tag.getIntArray("Wireless");
+            System.arraycopy(read, 0, this.wireless, 0, Math.min(read.length, this.wireless.length));
         }
-        this.formerRingId = tag.hasUUID("FormerRingId") ? tag.getUUID("FormerRingId") : null;
     }
 
     private static String format(final double degrees) {

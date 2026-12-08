@@ -21,7 +21,9 @@ import io.github.iksanbro.aeroswashplate.AeroSwashplate;
 import io.github.iksanbro.aeroswashplate.content.mount.BladeHinge;
 import io.github.iksanbro.aeroswashplate.content.mount.RotorMountHubBlockEntity;
 import io.github.iksanbro.aeroswashplate.content.pitch.BladePitchBearingBlockEntity;
+import io.github.iksanbro.aeroswashplate.content.swashplate.RingStack;
 import io.github.iksanbro.aeroswashplate.content.swashplate.SwashplateBlockEntity;
+import io.github.iksanbro.aeroswashplate.content.swashplate.UpperRingBlockEntity;
 import io.github.iksanbro.aeroswashplate.content.swashplate.SwashplateState;
 import io.github.iksanbro.aeroswashplate.foundation.KeyedScrollOptionBehaviour;
 import io.github.iksanbro.aeroswashplate.foundation.PlateLinks;
@@ -432,12 +434,12 @@ public class SwivelPropellerBearingBlockEntity extends SwivelBearingBlockEntity 
         this.thrustRef.set(this.axis).mul(sign);
         this.updateDisk(body, sign, timeStep);
 
-        final SwashplateBlockEntity swashplate = this.getSwashplate();
-        SwashplateState swash = swashplate != null ? swashplate.getState() : null;
+        final RingStack rings = this.getRings();
+        SwashplateState swash = rings != null ? rings.state() : null;
         if (swash != null && swash.isNeutral()) {
             swash = null;
         }
-        final double phase = swashplate != null ? Math.toRadians(swashplate.getPhaseDegrees()) : 0.0;
+        final double phase = rings != null ? Math.toRadians(rings.phaseDegrees()) : 0.0;
 
         final BladeElementModel.Params params = AeroConfig.bladeParams();
         final int budget = AeroConfig.maxBladeElements();
@@ -685,11 +687,11 @@ public class SwivelPropellerBearingBlockEntity extends SwivelBearingBlockEntity 
      * @return swashplate pitch [deg] for a blade at that position, or {@code NaN} without a swashplate
      */
     public double commandedPitchDegrees(final Vector3dc worldRoot, final double leadSeconds) {
-        final SwashplateBlockEntity swashplate = this.getSwashplate();
-        if (!this.frameValid || swashplate == null) {
+        final RingStack rings = this.getRings();
+        if (!this.frameValid || rings == null) {
             return Double.NaN;
         }
-        return this.pitchAt(worldRoot, swashplate.getState(), Math.toRadians(swashplate.getPhaseDegrees()),
+        return this.pitchAt(worldRoot, rings.state(), Math.toRadians(rings.phaseDegrees()),
                 Sable.HELPER.getContaining(this), leadSeconds);
     }
 
@@ -814,17 +816,45 @@ public class SwivelPropellerBearingBlockEntity extends SwivelBearingBlockEntity 
         return this.displayElements;
     }
 
-    public @Nullable SwashplateBlockEntity getSwashplate() {
+    /**
+     * @return the directions along the shaft the swashplate rings are looked for in: behind the bearing
+     */
+    protected Direction[] ringDirections() {
+        return new Direction[]{this.getBlockState().getValue(SwivelBearingBlock.FACING).getOpposite()};
+    }
+
+    /**
+     * @return the swashplate rings on the shaft of this bearing: the upper ring next to it and the lower ring next to
+     * that, or just one of them
+     */
+    public @Nullable RingStack getRings() {
         final Level level = this.getLevel();
-        if (level == null) {
+        if (level == null || !this.getBlockState().hasProperty(SwivelBearingBlock.FACING)) {
             return null;
         }
-        final Direction facing = this.getBlockState().getValue(SwivelBearingBlock.FACING);
-        final BlockEntity behind = level.getBlockEntity(this.worldPosition.relative(facing.getOpposite()));
-        if (behind instanceof final SwashplateBlockEntity swashplate && swashplate.getAxis() == facing.getAxis()) {
-            return swashplate;
+        for (final Direction direction : this.ringDirections()) {
+            final RingStack rings = RingStack.find(level, this.worldPosition, direction);
+            if (rings != null) {
+                return rings;
+            }
         }
         return null;
+    }
+
+    /**
+     * @return the lower ring (redstone servos, cyclic pitch)
+     */
+    public @Nullable SwashplateBlockEntity getSwashplate() {
+        final RingStack rings = this.getRings();
+        return rings != null ? rings.lower() : null;
+    }
+
+    /**
+     * @return the upper ring (collective pitch)
+     */
+    public @Nullable UpperRingBlockEntity getUpperRing() {
+        final RingStack rings = this.getRings();
+        return rings != null ? rings.upper() : null;
     }
 
     // ------------------------------------------------------------------------------------------------------------
@@ -862,10 +892,10 @@ public class SwivelPropellerBearingBlockEntity extends SwivelBearingBlockEntity 
                     .withStyle(ChatFormatting.GRAY)));
         }
 
-        final SwashplateBlockEntity swashplate = this.getSwashplate();
+        final RingStack rings = this.getRings();
         tooltip.add(Component.literal("     ").append(Component.translatable(AeroSwashplate.MOD_ID
-                        + (swashplate != null ? ".rotor.swashplate_linked" : ".rotor.no_swashplate"))
-                .withStyle(swashplate != null ? ChatFormatting.GRAY : ChatFormatting.DARK_GRAY)));
+                        + (rings != null ? ".rotor.swashplate_linked" : ".rotor.no_swashplate"))
+                .withStyle(rings != null ? ChatFormatting.GRAY : ChatFormatting.DARK_GRAY)));
         return true;
     }
 

@@ -1,6 +1,7 @@
 {
   "values": [
     "aeroswashplate:link_connector",
-    "aeroswashplate:swashplate"
+    "aeroswashplate:swashplate",
+    "aeroswashplate:swashplate_upper_ring"
   ]
 }

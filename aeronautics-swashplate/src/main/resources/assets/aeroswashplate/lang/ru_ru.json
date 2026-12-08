@@ -4,7 +4,7 @@
   "block.aeroswashplate.compact_rotor_bearing": "Компактный подшипник винта",
   "block.aeroswashplate.compact_rotor_hub": "Ступица компактного подшипника винта",
   "block.aeroswashplate.blade_pitch_bearing": "Подшипник шага лопасти",
-  "block.aeroswashplate.swashplate": "Автомат перекоса",
+  "block.aeroswashplate.swashplate": "Автомат перекоса (нижнее кольцо)",
   "aeroswashplate.scroll_option.thrust_direction": "Направление тяги",
   "aeroswashplate.generic.pull_when_clockwise": "Тянуть воздух при вращении по часовой стрелке",
   "aeroswashplate.generic.push_when_clockwise": "Выталкивать воздух при вращении по часовой стрелке",
@@ -57,5 +57,15 @@
   "aeroswashplate.mount.blade": "%s: %s",
   "aeroswashplate.mount.blade_free": "вращается свободно",
   "aeroswashplate.mount.blade_linked": "держится тягой, %s°",
-  "aeroswashplate.connector.links": "Тяг: %s"
+  "aeroswashplate.connector.links": "Тяг: %s",
+  "block.aeroswashplate.swashplate_upper_ring": "Верхнее кольцо автомата перекоса",
+  "aeroswashplate.upper_ring.pitch_range": "Шаг при сигнале 15",
+  "aeroswashplate.upper_ring.mode": "Диапазон сигнала",
+  "aeroswashplate.upper_ring.mode.up": "Только вверх: 0 = как построено, 15 = поднято на весь шаг",
+  "aeroswashplate.upper_ring.mode.both": "Вниз и вверх: 0 = опущено, 8 = как построено, 15 = поднято",
+  "aeroswashplate.upper_ring.title": "Верхнее кольцо:",
+  "aeroswashplate.upper_ring.collective": "Общий шаг: %s (цель %s)",
+  "aeroswashplate.upper_ring.needs_rotation": "Двигается только при вращении вала",
+  "aeroswashplate.upper_ring.on_lower": "Наклоняется вместе с нижним кольцом",
+  "aeroswashplate.link.full": "К одному креплению шарнира — не больше %s тяг"
 }

@@ -22,7 +22,6 @@ import dev.simulated_team.simulated.index.SimSoundEvents;
 import io.github.iksanbro.aeroswashplate.AeroRegistry;
 import io.github.iksanbro.aeroswashplate.AeroSwashplate;
 import io.github.iksanbro.aeroswashplate.content.rotor.SwivelPropellerBearingBlockEntity;
-import io.github.iksanbro.aeroswashplate.content.swashplate.SwashplateBlockEntity;
 import io.github.iksanbro.aeroswashplate.mixin.SimAssemblyHelperInvoker;
 import io.github.iksanbro.aeroswashplate.mixin.SwivelBearingBlockEntityAccessor;
 import it.unimi.dsi.fastutil.objects.ObjectArrayList;
@@ -241,18 +240,8 @@ public class CompactRotorBearingBlockEntity extends SwivelPropellerBearingBlockE
      * The shaft runs through, so the swashplate can sit on either end.
      */
     @Override
-    public @Nullable SwashplateBlockEntity getSwashplate() {
-        final Level level = this.getLevel();
-        if (level == null) {
-            return null;
-        }
+    protected Direction[] ringDirections() {
         final Direction facing = this.getBlockState().getValue(SwivelBearingBlock.FACING);
-        for (final Direction end : new Direction[]{facing.getOpposite(), facing}) {
-            final BlockEntity blockEntity = level.getBlockEntity(this.worldPosition.relative(end));
-            if (blockEntity instanceof final SwashplateBlockEntity swashplate && swashplate.getAxis() == facing.getAxis()) {
-                return swashplate;
-            }
-        }
-        return null;
+        return new Direction[]{facing.getOpposite(), facing};
     }
 }

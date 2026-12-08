@@ -20,6 +20,7 @@ public final class AeroConfig {
     public static final ModConfigSpec.DoubleValue PROPELLER_BEARING_STRESS;
     public static final ModConfigSpec.DoubleValue PITCH_BEARING_STRESS;
     public static final ModConfigSpec.DoubleValue COMPACT_BEARING_STRESS;
+    public static final ModConfigSpec.DoubleValue UPPER_RING_STRESS;
 
     static {
         final ModConfigSpec.Builder builder = new ModConfigSpec.Builder();
@@ -69,6 +70,9 @@ public final class AeroConfig {
         PITCH_BEARING_STRESS = builder
                 .comment("Stress impact of the Blade Pitch Bearing cogwheel")
                 .defineInRange("blade_pitch_bearing", 2.0, 0.0, 1024.0);
+        UPPER_RING_STRESS = builder
+                .comment("Stress impact of the swashplate upper ring (it is moved by its shaft)")
+                .defineInRange("swashplate_upper_ring", 2.0, 0.0, 1024.0);
         builder.pop();
 
         SPEC = builder.build();

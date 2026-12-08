@@ -3,7 +3,7 @@ package io.github.iksanbro.aeroswashplate.content.linkage;
 import dev.ryanhcode.sable.Sable;
 import dev.ryanhcode.sable.sublevel.SubLevel;
 import io.github.iksanbro.aeroswashplate.AeroRegistry;
-import io.github.iksanbro.aeroswashplate.content.swashplate.SwashplateBlockEntity;
+import io.github.iksanbro.aeroswashplate.content.swashplate.RingBlockEntity;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.Containers;
 import net.minecraft.world.item.ItemStack;
@@ -23,6 +23,10 @@ public final class LinkManager {
      * Longest link [blocks]
      */
     public static final double MAX_LENGTH = 3.0;
+    /**
+     * Most links one connector can hold
+     */
+    public static final int MAX_LINKS_PER_CONNECTOR = 4;
 
     private LinkManager() {
     }
@@ -49,7 +53,7 @@ public final class LinkManager {
         if (point instanceof final LinkConnectorBlockEntity connector && point.getLevel() != null) {
             return toWorld(point.getLevel(), point.getBlockPos(), connector.anchorLocal(), render);
         }
-        if (point instanceof final SwashplateBlockEntity ring) {
+        if (point instanceof final RingBlockEntity ring) {
             return ring.ringPointWorld(Double.isNaN(azimuth) ? 0.0 : azimuth, render);
         }
         return null;
@@ -68,7 +72,7 @@ public final class LinkManager {
             return null;
         }
         double azimuth = link.other().azimuth();
-        if (Double.isNaN(azimuth) && other instanceof final SwashplateBlockEntity ring) {
+        if (Double.isNaN(azimuth) && other instanceof final RingBlockEntity ring) {
             final Vector3d anchor = connectorWorld(from, false);
             azimuth = anchor != null ? ring.azimuthTowards(anchor) : 0.0;
         }
@@ -86,13 +90,13 @@ public final class LinkManager {
         if (a == null) {
             return Double.NaN;
         }
-        final double azimuth = other instanceof final SwashplateBlockEntity ring ? ring.azimuthTowards(a) : 0.0;
+        final double azimuth = other instanceof final RingBlockEntity ring ? ring.azimuthTowards(a) : 0.0;
         final Vector3d b = pointWorld(other, azimuth, false);
         return b == null ? Double.NaN : a.distance(b);
     }
 
     public enum Result {
-        OK, TOO_LONG, SAME_POINT, MISSING
+        OK, TOO_LONG, SAME_POINT, MISSING, FULL
     }
 
     /**
@@ -103,11 +107,15 @@ public final class LinkManager {
         if (other == connector) {
             return Result.SAME_POINT;
         }
+        if (connector.getLinks().size() >= MAX_LINKS_PER_CONNECTOR
+                || other instanceof final LinkConnectorBlockEntity partner && partner.getLinks().size() >= MAX_LINKS_PER_CONNECTOR) {
+            return Result.FULL;
+        }
         final Vector3d a = connectorWorld(connector, false);
         if (a == null) {
             return Result.MISSING;
         }
-        final double azimuth = other instanceof final SwashplateBlockEntity ring ? ring.azimuthTowards(a) : 0.0;
+        final double azimuth = other instanceof final RingBlockEntity ring ? ring.azimuthTowards(a) : 0.0;
         final Vector3d b = pointWorld(other, azimuth, false);
         if (b == null || !(other instanceof final LinkPoint point)) {
             return Result.MISSING;

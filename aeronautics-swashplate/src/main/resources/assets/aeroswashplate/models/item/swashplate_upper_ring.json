@@ -1,0 +1,16 @@
+{
+  "parent": "block/block",
+  "loader": "neoforge:composite",
+  "children": {
+    "body": {
+      "parent": "aeroswashplate:block/swashplate_upper_ring/body"
+    },
+    "ring": {
+      "parent": "aeroswashplate:block/swashplate_upper_ring/ring_item"
+    }
+  },
+  "item_render_order": [
+    "body",
+    "ring"
+  ]
+}

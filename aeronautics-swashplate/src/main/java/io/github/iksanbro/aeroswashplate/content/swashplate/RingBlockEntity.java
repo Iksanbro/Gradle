@@ -1,0 +1,326 @@
+package io.github.iksanbro.aeroswashplate.content.swashplate;
+
+import com.simibubi.create.content.kinetics.base.KineticBlockEntity;
+import com.simibubi.create.content.kinetics.base.RotatedPillarKineticBlock;
+import dev.ryanhcode.sable.Sable;
+import dev.ryanhcode.sable.api.sublevel.SubLevelContainer;
+import dev.ryanhcode.sable.sublevel.SubLevel;
+import io.github.iksanbro.aeroswashplate.content.linkage.Link;
+import io.github.iksanbro.aeroswashplate.content.linkage.LinkClientHelper;
+import io.github.iksanbro.aeroswashplate.content.linkage.LinkConnectorBlockEntity;
+import io.github.iksanbro.aeroswashplate.content.linkage.LinkEnd;
+import io.github.iksanbro.aeroswashplate.content.linkage.LinkManager;
+import io.github.iksanbro.aeroswashplate.content.linkage.LinkPoint;
+import io.github.iksanbro.aeroswashplate.content.linkage.LinkRegistry;
+import io.github.iksanbro.aeroswashplate.content.rotor.SwivelPropellerBearingBlockEntity;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.core.HolderLookup;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.entity.BlockEntity;
+import net.minecraft.world.level.block.entity.BlockEntityType;
+import net.minecraft.world.level.block.state.BlockState;
+import org.jetbrains.annotations.Nullable;
+import org.joml.Quaterniond;
+import org.joml.Quaterniondc;
+import org.joml.Vector3d;
+import org.joml.Vector3dc;
+
+import java.util.List;
+import java.util.UUID;
+import java.util.function.BiPredicate;
+
+/**
+ * A ring of the swashplate on the rotor shaft (the lower ring tilts, the upper ring moves up and down and turns with
+ * the rotor). Pitch links from connectors attach to it: the joint at an azimuth on the ring is where a link ends.
+ */
+public abstract class RingBlockEntity extends KineticBlockEntity implements LinkPoint, FrequencyInputs {
+    /**
+     * Radius of the turning ring where pitch links attach [blocks]
+     */
+    public static final double RING_RADIUS = 10.5 / 16.0;
+    /**
+     * How far the ring moves at a link per radian of commanded pitch [blocks]. About the arm of a connector on the
+     * edge of a sail (half a block from the blade axis), so such a blade gets roughly the commanded pitch, and the
+     * ring stays inside its gap for the usual pitch ranges.
+     */
+    public static final double RING_ARM = 0.5;
+
+    public static final BiPredicate<BlockState, Direction> SIDES =
+            (state, direction) -> state.hasProperty(RotatedPillarKineticBlock.AXIS)
+                    && direction.getAxis() != state.getValue(RotatedPillarKineticBlock.AXIS);
+
+    private UUID ringId = UUID.randomUUID();
+    /**
+     * the id this ring had before it found out it was a copy (a schematic) and took a new one
+     */
+    private @Nullable UUID formerRingId;
+    private boolean registered;
+
+    protected RingBlockEntity(final BlockEntityType<?> type, final BlockPos pos, final BlockState state) {
+        super(type, pos, state);
+    }
+
+    @Override
+    public void tick() {
+        super.tick();
+        if (!this.registered || this.level != null && this.level.getGameTime() % 20 == 0) {
+            this.register();
+        }
+    }
+
+    public Direction.Axis getAxis() {
+        return this.getBlockState().hasProperty(RotatedPillarKineticBlock.AXIS)
+                ? this.getBlockState().getValue(RotatedPillarKineticBlock.AXIS) : Direction.Axis.Y;
+    }
+
+    /**
+     * The side faces, in a fixed order (the ones around the axis)
+     */
+    public List<Direction> sides() {
+        final Direction.Axis axis = this.getAxis();
+        return java.util.Arrays.stream(Direction.values()).filter(d -> d.getAxis() != axis).toList();
+    }
+
+    // ------------------------------------------------------------------------------------------------------------
+    // link point
+    // ------------------------------------------------------------------------------------------------------------
+
+    @Override
+    public UUID linkPointId() {
+        return this.ringId;
+    }
+
+    /**
+     * @return the id this ring had before it was copied, if it was
+     */
+    public @Nullable UUID formerLinkPointId() {
+        return this.formerRingId;
+    }
+
+    private void register() {
+        final Level level = this.getLevel();
+        if (level == null) {
+            return;
+        }
+        // a copy of a structure (a schematic) brings the same id along: the copy takes a new one
+        final BlockPos known = LinkRegistry.get(level, this.ringId);
+        if (!level.isClientSide && known != null && !known.equals(this.worldPosition) && level.isLoaded(known)
+                && level.getBlockEntity(known) instanceof final RingBlockEntity other && other != this
+                && other.ringId.equals(this.ringId)) {
+            this.formerRingId = this.ringId;
+            this.ringId = UUID.randomUUID();
+            this.notifyUpdate();
+        }
+        LinkRegistry.put(level, this.ringId, this.worldPosition);
+        this.registered = true;
+    }
+
+    @Override
+    public void invalidate() {
+        if (this.level != null) {
+            LinkRegistry.remove(this.level, this.ringId, this.worldPosition);
+        }
+        this.registered = false;
+        super.invalidate();
+    }
+
+    /**
+     * The block is gone for good: links to the ring go with it.
+     */
+    public void onBroken() {
+        if (this.level != null && !this.level.isClientSide) {
+            LinkManager.ringRemoved(this.level, this.ringId);
+        }
+    }
+
+    /**
+     * @return how many links end on this ring (loaded connectors only)
+     */
+    public int countLinks() {
+        if (this.level == null) {
+            return 0;
+        }
+        int links = 0;
+        for (final LinkConnectorBlockEntity connector : LinkRegistry.connectors(this.level)) {
+            for (final Link link : connector.getLinks()) {
+                if (link.other().kind() == LinkEnd.Kind.RING && link.other().id().equals(this.ringId)) {
+                    links++;
+                }
+            }
+        }
+        return links;
+    }
+
+    // ------------------------------------------------------------------------------------------------------------
+    // the rotor and the stack of rings
+    // ------------------------------------------------------------------------------------------------------------
+
+    /**
+     * @return the rotor bearing on this shaft that reads this ring (directly next to it, or behind the upper ring)
+     */
+    public @Nullable SwivelPropellerBearingBlockEntity findBearing() {
+        final Level level = this.getLevel();
+        if (level == null) {
+            return null;
+        }
+        for (int distance = 1; distance <= 2; distance++) {
+            for (final Direction.AxisDirection sign : Direction.AxisDirection.values()) {
+                final Direction towards = Direction.fromAxisAndDirection(this.getAxis(), sign);
+                final BlockEntity blockEntity = level.getBlockEntity(this.worldPosition.relative(towards, distance));
+                if (blockEntity instanceof final SwivelPropellerBearingBlockEntity bearing) {
+                    final RingStack rings = bearing.getRings();
+                    if (rings != null && (rings.upper() == this || rings.lower() == this)) {
+                        return bearing;
+                    }
+                }
+            }
+        }
+        return null;
+    }
+
+    /**
+     * @return the side of the block the rotor is on
+     */
+    public Direction towardsRotor() {
+        final SwivelPropellerBearingBlockEntity bearing = this.findBearing();
+        if (bearing != null) {
+            final BlockPos diff = bearing.getBlockPos().subtract(this.worldPosition);
+            final Direction direction = Direction.getNearest(diff.getX(), diff.getY(), diff.getZ());
+            if (direction.getAxis() == this.getAxis()) {
+                return direction;
+            }
+        }
+        return this.defaultTowardsRotor();
+    }
+
+    /**
+     * @return where the rotor is assumed to be without a bearing
+     */
+    protected Direction defaultTowardsRotor() {
+        return Direction.fromAxisAndDirection(this.getAxis(), Direction.AxisDirection.POSITIVE);
+    }
+
+    /**
+     * How far the rotor turned about the positive axis of this block since it was assembled [rad]
+     *
+     * @param render on the client, from the smooth render poses
+     */
+    public double rotorTwist(final boolean render) {
+        final SwivelPropellerBearingBlockEntity bearing = this.findBearing();
+        final Level level = this.getLevel();
+        if (bearing == null || level == null || !bearing.isAssembled() || bearing.getSubLevelID() == null) {
+            return 0.0;
+        }
+        final Quaterniondc body;
+        final Quaterniondc rotor;
+        if (render && level.isClientSide) {
+            final Quaterniondc[] poses = LinkClientHelper.orientations(this.worldPosition, bearing.getSubLevelID());
+            if (poses == null) {
+                return 0.0;
+            }
+            body = poses[0];
+            rotor = poses[1];
+        } else {
+            final SubLevelContainer container = SubLevelContainer.getContainer(level);
+            final SubLevel rotorSubLevel = container != null ? container.getSubLevel(bearing.getSubLevelID()) : null;
+            if (rotorSubLevel == null) {
+                return 0.0;
+            }
+            final SubLevel bodySubLevel = Sable.HELPER.getContaining(level, this.worldPosition);
+            body = bodySubLevel != null ? bodySubLevel.logicalPose().orientation() : new Quaterniond();
+            rotor = rotorSubLevel.logicalPose().orientation();
+        }
+        final Quaterniond relative = new Quaterniond(body).conjugate().mul(rotor);
+        final Direction positive = Direction.fromAxisAndDirection(this.getAxis(), Direction.AxisDirection.POSITIVE);
+        final double along = relative.x * positive.getStepX() + relative.y * positive.getStepY() + relative.z * positive.getStepZ();
+        return 2.0 * Math.atan2(along, relative.w);
+    }
+
+    // ------------------------------------------------------------------------------------------------------------
+    // ring geometry
+    // ------------------------------------------------------------------------------------------------------------
+
+    /**
+     * Unit direction in the ring plane at an angle about the positive axis, in the block frame.
+     */
+    public Vector3d ringDirection(final double angle) {
+        final Direction.Axis axis = this.getAxis();
+        final Vector3d u = axis == Direction.Axis.Y ? new Vector3d(1, 0, 0) : new Vector3d(0, 1, 0);
+        final Direction positive = Direction.fromAxisAndDirection(axis, Direction.AxisDirection.POSITIVE);
+        final Vector3d v = new Vector3d(positive.getStepX(), positive.getStepY(), positive.getStepZ()).cross(u);
+        return u.mul(Math.cos(angle)).fma(Math.sin(angle), v);
+    }
+
+    /**
+     * How far the ring is moved towards the rotor at a direction (negative: away from the rotor) [blocks]
+     */
+    public abstract double ringLift(Vector3dc directionInBlockFrame);
+
+    /**
+     * @param azimuth where on the turning ring [rad], measured about the positive axis at rotor twist 0
+     * @param twist   rotor twist [rad], see {@link #rotorTwist(boolean)}
+     * @return the joint on the ring, in the coordinates of the level or plot this block is in
+     */
+    public Vector3d ringPointLocal(final double azimuth, final double twist) {
+        final Vector3d direction = this.ringDirection(azimuth + twist);
+        final double lift = this.ringLift(direction);
+        final Direction towards = this.towardsRotor();
+        return new Vector3d(this.worldPosition.getX() + 0.5, this.worldPosition.getY() + 0.5, this.worldPosition.getZ() + 0.5)
+                .fma(RING_RADIUS, direction)
+                .add(towards.getStepX() * lift, towards.getStepY() * lift, towards.getStepZ() * lift);
+    }
+
+    /**
+     * @return world position of the joint at {@code azimuth} on the turning ring
+     */
+    public Vector3d ringPointWorld(final double azimuth, final boolean render) {
+        final Level level = this.getLevel();
+        final Vector3d local = this.ringPointLocal(azimuth, this.rotorTwist(render));
+        return level == null ? local : LinkManager.toWorld(level, this.worldPosition, local, render);
+    }
+
+    /**
+     * @return the azimuth on the turning ring closest to a world position, see {@link #ringPointLocal}
+     */
+    public double azimuthTowards(final Vector3dc world) {
+        final Level level = this.getLevel();
+        final Vector3d local = new Vector3d(world);
+        if (level != null) {
+            final SubLevel body = Sable.HELPER.getContaining(level, this.worldPosition);
+            if (body != null) {
+                body.logicalPose().transformPositionInverse(local);
+            }
+        }
+        local.sub(this.worldPosition.getX() + 0.5, this.worldPosition.getY() + 0.5, this.worldPosition.getZ() + 0.5);
+        final Vector3d u = this.ringDirection(0.0);
+        final Vector3d v = this.ringDirection(Math.PI / 2.0);
+        return Math.atan2(local.dot(v), local.dot(u)) - this.rotorTwist(false);
+    }
+
+    // ------------------------------------------------------------------------------------------------------------
+
+    @Override
+    protected void write(final CompoundTag tag, final HolderLookup.Provider registries, final boolean clientPacket) {
+        super.write(tag, registries, clientPacket);
+        tag.putUUID("RingId", this.ringId);
+        if (this.formerRingId != null) {
+            tag.putUUID("FormerRingId", this.formerRingId);
+        }
+    }
+
+    @Override
+    protected void read(final CompoundTag tag, final HolderLookup.Provider registries, final boolean clientPacket) {
+        super.read(tag, registries, clientPacket);
+        if (tag.hasUUID("RingId")) {
+            final UUID read = tag.getUUID("RingId");
+            if (!read.equals(this.ringId) && this.level != null && this.registered) {
+                LinkRegistry.remove(this.level, this.ringId, this.worldPosition);
+                this.registered = false;
+            }
+            this.ringId = read;
+        }
+        this.formerRingId = tag.hasUUID("FormerRingId") ? tag.getUUID("FormerRingId") : null;
+    }
+}

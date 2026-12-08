@@ -11,7 +11,7 @@ import io.github.iksanbro.aeroswashplate.AeroRegistry;
 import io.github.iksanbro.aeroswashplate.AeroSwashplate;
 import net.minecraft.ChatFormatting;
 import net.minecraft.network.chat.Component;
-import io.github.iksanbro.aeroswashplate.content.swashplate.SwashplateBlockEntity;
+import io.github.iksanbro.aeroswashplate.content.swashplate.RingBlockEntity;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.HolderLookup;
@@ -80,7 +80,7 @@ public class LinkConnectorBlockEntity extends SmartBlockEntity
      */
     private void findLostAzimuths() {
         for (final Link link : new ArrayList<>(this.links)) {
-            if (link.other().azimuthUnknown() && this.resolve(link) instanceof final SwashplateBlockEntity ring) {
+            if (link.other().azimuthUnknown() && this.resolve(link) instanceof final RingBlockEntity ring) {
                 final Vector3d anchor = LinkManager.connectorWorld(this, false);
                 if (anchor != null) {
                     final float azimuth = (float) ring.azimuthTowards(anchor);
@@ -167,7 +167,7 @@ public class LinkConnectorBlockEntity extends SmartBlockEntity
                 return blockEntity;
             }
             // a copy of a ring, which took a new id
-            if (end.kind() == LinkEnd.Kind.RING && blockEntity instanceof final SwashplateBlockEntity ring
+            if (end.kind() == LinkEnd.Kind.RING && blockEntity instanceof final RingBlockEntity ring
                     && end.id().equals(ring.formerLinkPointId())) {
                 if (!level.isClientSide) {
                     this.replaceLinkEnd(link.linkId(), e -> e.withId(ring.linkPointId()));
