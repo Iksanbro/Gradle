@@ -2,6 +2,7 @@ package io.github.iksanbro.aeroswashplate.client.ponder;
 
 import com.simibubi.create.foundation.ponder.CreateSceneBuilder;
 import io.github.iksanbro.aeroswashplate.content.linkage.LinkConnectorBlockEntity;
+import io.github.iksanbro.aeroswashplate.content.swashplate.RepeaterRingBlockEntity;
 import io.github.iksanbro.aeroswashplate.content.swashplate.RingBlockEntity;
 import net.createmod.ponder.api.PonderPalette;
 import net.createmod.ponder.api.element.ElementLink;
@@ -184,9 +185,8 @@ public final class AeroPonderScenes {
         final BlockPos motor = util.grid().at(3, 1, 3);
         final BlockPos upper = util.grid().at(3, 3, 3);
         final BlockPos mount1 = util.grid().at(3, 4, 3);
-        final BlockPos gearbox = util.grid().at(3, 5, 3);
-        final BlockPos repeater = util.grid().at(3, 6, 3);
-        final BlockPos mount2 = util.grid().at(3, 7, 3);
+        final BlockPos repeater = util.grid().at(3, 5, 3);
+        final BlockPos mount2 = util.grid().at(3, 6, 3);
 
         scene.world().showSection(util.select().fromTo(motor, mount1), Direction.DOWN);
         final ElementLink<WorldSectionElement> rotor1 = scene.world().showIndependentSection(
@@ -200,42 +200,50 @@ public final class AeroPonderScenes {
                 .attachKeyFrame();
         scene.idle(90);
 
-        scene.world().showSection(util.select().position(gearbox), Direction.DOWN);
-        scene.idle(10);
-        scene.overlay().showText(80)
-                .text("A gearbox above it turns the rest of the shaft the other way")
-                .pointAt(util.vector().blockSurface(gearbox, Direction.WEST))
-                .placeNearTarget();
-        scene.idle(90);
-
         scene.world().showSection(util.select().position(repeater), Direction.DOWN);
         scene.idle(10);
         scene.overlay().showText(110)
-                .text("The Repeater Ring under the upper rotor repeats the tilt and height of the rings of the lower rotor. It finds them down the same shaft, up to 8 blocks away")
+                .text("The Repeater Ring goes right onto the lower Rotor Mount. It repeats the tilt and height of the rings of the lower rotor, which it finds down the same shaft, up to 8 blocks away")
                 .pointAt(util.vector().blockSurface(repeater, Direction.WEST))
                 .placeNearTarget()
                 .attachKeyFrame();
         scene.idle(120);
 
+        scene.world().modifyBlockEntity(repeater, RepeaterRingBlockEntity.class, ring -> ring.setReversing(true));
+        // the reverse switch sits in the middle of the lower cap
+        final Vec3 reverseSlot = util.vector().blockSurface(repeater, Direction.WEST).add(0, -6 / 16.0, 0);
+        scene.overlay().showText(100)
+                .text("Switch its Reverse on (the setting in the middle of the lower cap): the shaft above it turns the other way, no gearbox needed")
+                .pointAt(reverseSlot)
+                .placeNearTarget();
+        scene.idle(110);
+
         scene.world().showSection(util.select().position(mount2), Direction.DOWN);
         final ElementLink<WorldSectionElement> rotor2 = scene.world().showIndependentSection(
-                blades(util, mount2, 2).add(connectors(util, mount2, 2, false)), Direction.DOWN);
+                blades(util, mount2, 2).add(connectors(util, mount2, 2, true)), Direction.DOWN);
         scene.world().configureCenterOfRotation(rotor2, util.vector().centerOf(mount2));
         scene.idle(15);
         showLinks(scene, util, mount1, 2, true, upper, 120);
-        showLinks(scene, util, mount2, 2, false, repeater, 120);
+        showLinks(scene, util, mount2, 2, true, repeater, 120);
         scene.overlay().showText(110)
-                .text("The upper rotor turns the other way: put its connectors on its own leading edge, link them to the repeater, and give it the other thrust direction")
+                .text("The upper rotor is now the mirror image of the lower one: build and link it exactly the same way. It turns the other way and still pushes the same way")
                 .pointAt(util.vector().topOf(mount2.east(2)))
                 .placeNearTarget()
                 .attachKeyFrame();
         scene.idle(120);
 
-        scene.world().setKineticSpeed(util.select().fromTo(motor, gearbox), 16);
-        scene.world().setKineticSpeed(util.select().fromTo(repeater, mount2), -16);
-        scene.world().rotateSection(rotor1, 0, 360, 0, 160);
-        scene.world().rotateSection(rotor2, 0, -360, 0, 160);
-        scene.idle(20);
+        scene.world().setKineticSpeed(util.select().fromTo(motor, repeater), 16);
+        scene.world().setKineticSpeed(util.select().position(mount2), -16);
+        scene.world().rotateSection(rotor1, 0, 360, 0, 200);
+        scene.world().rotateSection(rotor2, 0, -360, 0, 200);
+        scene.idle(10);
+        scene.overlay().showText(100)
+                .text("Their torques cancel. While no differential is asked for, the ring keeps them balanced itself, like the gyro of a drone, so the craft does not turn")
+                .pointAt(util.vector().blockSurface(repeater, Direction.WEST))
+                .placeNearTarget()
+                .attachKeyFrame();
+        scene.idle(110);
+
         scene.world().setBlock(repeater.north(), Blocks.REDSTONE_BLOCK.defaultBlockState(), false);
         scene.world().showSection(util.select().position(repeater.north()), Direction.SOUTH);
         scene.overlay().showText(140)
@@ -243,6 +251,8 @@ public final class AeroPonderScenes {
                 .pointAt(util.vector().blockSurface(repeater, Direction.NORTH))
                 .placeNearTarget()
                 .attachKeyFrame();
+        scene.world().rotateSection(rotor1, 0, 360, 0, 140);
+        scene.world().rotateSection(rotor2, 0, -360, 0, 140);
         scene.idle(140);
         scene.world().rotateSection(rotor1, 0, 360, 0, 100);
         scene.world().rotateSection(rotor2, 0, -360, 0, 100);

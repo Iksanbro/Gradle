@@ -17,6 +17,8 @@ import io.github.iksanbro.aeroswashplate.content.linkage.HingeKinematics;
 import io.github.iksanbro.aeroswashplate.content.linkage.Link;
 import io.github.iksanbro.aeroswashplate.content.linkage.LinkConnectorBlockEntity;
 import io.github.iksanbro.aeroswashplate.content.linkage.LinkManager;
+import io.github.iksanbro.aeroswashplate.content.rotor.SwivelPropellerBearingBlockEntity;
+import io.github.iksanbro.aeroswashplate.content.swashplate.RingBlockEntity;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.HolderLookup;
@@ -200,6 +202,35 @@ public class RotorMountHubBlockEntity extends CompactRotorHubBlockEntity {
     }
 
     /**
+     * @return the far end of the link of a blade in the plot of the rotor. A ring on the shaft of this rotor is taken
+     * as the bearing holds it: the blade pitch then follows the ring exactly, without the small offset of a loaded
+     * rotor that is pushed off its bearing (that offset would give the two rotors of a coaxial pair different pitch).
+     */
+    private @Nullable Vector3d targetInRotor(final LinkConnectorBlockEntity driver, final Link link, final Pose3d rotorPose) {
+        if (driver.resolve(link) instanceof final RingBlockEntity ring) {
+            final SwivelPropellerBearingBlockEntity bearing = ring.findBearing();
+            if (bearing != null && this.isRotorOf(bearing)) {
+                double azimuth = link.other().azimuth();
+                if (Double.isNaN(azimuth)) {
+                    final Vector3d anchor = LinkManager.connectorWorld(driver, false);
+                    azimuth = anchor != null ? ring.azimuthTowards(anchor) : 0.0;
+                }
+                final Vector3d target = ring.ringPointInRotor(azimuth, this.getBlockPos());
+                if (target != null) {
+                    return target;
+                }
+            }
+        }
+        final Vector3d target = LinkManager.otherEndWorld(driver, link, false);
+        return target != null ? rotorPose.transformPositionInverse(target) : null;
+    }
+
+    private boolean isRotorOf(final SwivelPropellerBearingBlockEntity bearing) {
+        final ServerSubLevel rotor = this.rotor();
+        return rotor != null && rotor.getUniqueId().equals(bearing.getSubLevelID());
+    }
+
+    /**
      * Sets the bearing servos for this physics sub-step: every linked blade turns to where its link puts it.
      */
     void updateHinges() {
@@ -226,9 +257,8 @@ public class RotorMountHubBlockEntity extends CompactRotorHubBlockEntity {
             final Link link = driver != null && !driver.isRemoved() && hinge.driverLink != null
                     ? current(driver, hinge.driverLink.linkId()) : null;
             if (link != null) {
-                final Vector3d target = LinkManager.otherEndWorld(driver, link, false);
+                final Vector3d target = this.targetInRotor(driver, link, rotorPose);
                 if (target != null) {
-                    rotorPose.transformPositionInverse(target);
                     // the connector as it would be with the blade at angle 0, in the frame of the rotor
                     final Vector3d c0 = driver.anchorLocal().sub(hinge.bladeAnchor).add(hinge.rotorAnchor);
                     double angle = HingeKinematics.solve(hinge.rotorAnchor, normal, c0, target, link.length(), hinge.angle);

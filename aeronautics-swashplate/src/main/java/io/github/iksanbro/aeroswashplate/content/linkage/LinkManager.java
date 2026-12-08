@@ -13,6 +13,7 @@ import org.jetbrains.annotations.Nullable;
 import org.joml.Vector3d;
 import org.joml.Vector3dc;
 
+import java.util.List;
 import java.util.UUID;
 
 /**
@@ -163,7 +164,8 @@ public final class LinkManager {
      */
     public static void ringRemoved(final Level level, final UUID ringId) {
         for (final LinkConnectorBlockEntity connector : LinkRegistry.connectors(level)) {
-            for (final Link link : connector.getLinks()) {
+            // a copy: disconnecting changes the list of the connector
+            for (final Link link : List.copyOf(connector.getLinks())) {
                 if (link.other().kind() == LinkEnd.Kind.RING && link.other().id().equals(ringId)) {
                     disconnect(connector, link, true);
                 }

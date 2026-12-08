@@ -1,6 +1,7 @@
 package io.github.iksanbro.aeroswashplate;
 
 import com.simibubi.create.content.kinetics.base.SingleAxisRotatingVisual;
+import com.simibubi.create.content.kinetics.transmission.SplitShaftVisual;
 import dev.engine_room.flywheel.lib.visualization.SimpleBlockEntityVisualizer;
 import dev.simulated_team.simulated.content.blocks.swivel_bearing.SwivelBearingRenderer;
 import dev.simulated_team.simulated.content.blocks.swivel_bearing.SwivelBearingVisual;
@@ -58,7 +59,7 @@ public final class AeroSwashplateClient {
                     .skipVanillaRender(be -> false)
                     .apply();
             SimpleBlockEntityVisualizer.builder(AeroRegistry.REPEATER_RING_BE.get())
-                    .factory(SingleAxisRotatingVisual::shaft)
+                    .factory(SplitShaftVisual::new)
                     .skipVanillaRender(be -> false)
                     .apply();
 

@@ -2,7 +2,13 @@ package io.github.iksanbro.aeroswashplate.content.swashplate;
 
 import com.simibubi.create.foundation.blockEntity.behaviour.BehaviourType;
 import com.simibubi.create.foundation.blockEntity.behaviour.BlockEntityBehaviour;
+import dev.ryanhcode.sable.Sable;
+import dev.ryanhcode.sable.api.physics.handle.RigidBodyHandle;
+import dev.ryanhcode.sable.sublevel.ServerSubLevel;
+import dev.simulated_team.simulated.content.blocks.swivel_bearing.SwivelBearingBlock;
 import io.github.iksanbro.aeroswashplate.AeroSwashplate;
+import io.github.iksanbro.aeroswashplate.content.rotor.SwivelPropellerBearingBlockEntity;
+import io.github.iksanbro.aeroswashplate.foundation.KeyedScrollOptionBehaviour;
 import io.github.iksanbro.aeroswashplate.foundation.KeyedScrollValueBehaviour;
 import io.github.iksanbro.aeroswashplate.foundation.RingFaceSlot;
 import io.github.iksanbro.aeroswashplate.foundation.RingLinkBehaviour;
@@ -17,6 +23,7 @@ import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.entity.BlockEntityType;
 import net.minecraft.world.level.block.state.BlockState;
 import org.jetbrains.annotations.Nullable;
+import org.joml.Vector3d;
 import org.joml.Vector3dc;
 
 import java.util.List;
@@ -24,34 +31,59 @@ import java.util.Locale;
 
 /**
  * Repeater ring: the swashplate of the second rotor of a coaxial pair. It sits under the upper rotor and repeats the
- * rings of the lower rotor (the first ring further down the same shaft, through the lower rotor mount and the gearbox
- * that turns the upper rotor the other way), like the rods that carry the tilt and height of the lower swashplate up
- * to the upper one in a real coaxial head.
+ * rings of the lower rotor (the first ring further down the same shaft, through the lower rotor mount, and through a
+ * gearbox if one turns the upper rotor the other way instead of this ring's reverse), like the rods that carry the tilt
+ * and height of the lower swashplate up to the upper one in a real coaxial head.
  * <p>
  * Differential pitch (yaw): its signals move this ring up and the source ring down by the same amount, so one rotor
  * gets more pitch and the other less; the thrust stays about the same and the torques of the two rotors no longer
  * cancel. The "plus" signal comes from any side face directly or from the frequency on the lower cap, the "minus"
  * signal from the frequency on the upper cap. Like the upper ring, it is moved by its shaft.
+ * <p>
+ * Reverse: the shaft beyond this ring turns the other way (no gearbox needed), and the rotor there becomes a mirror
+ * image of the other one: it pushes the same way although it turns the other way, and this ring moves opposite to
+ * its source, so blades built and linked exactly like those of the other rotor get the same pitch.
+ * <p>
+ * Yaw balance: two rotors are never exactly alike (links, blades, how they were spun up), and what is left of their
+ * torques slowly turns the craft. While the rotors turn opposite ways and no differential is asked for, the ring
+ * trims the differential itself, like the gyro of a coaxial drone: the torques of the two rotors cancel and a body
+ * that still turns about the shaft is slowed down. While a differential is asked for, the trim is held.
  */
 public class RepeaterRingBlockEntity extends RingBlockEntity {
     private static final BehaviourType<?> RANGE_TYPE = new BehaviourType<>("aeroswashplate_repeater_range");
     private static final BehaviourType<?> PLUS_TYPE = new BehaviourType<>("aeroswashplate_repeater_plus");
     private static final BehaviourType<?> MINUS_TYPE = new BehaviourType<>("aeroswashplate_repeater_minus");
+    private static final BehaviourType<?> REVERSE_TYPE = new BehaviourType<>("aeroswashplate_repeater_reverse");
     /**
      * How far down the shaft the source ring may be [blocks]
      */
     public static final int SEARCH = 8;
     private static final double RATE_PER_RPM = 1.0 / 16.0;
+    /**
+     * How fast the trim follows the torque left over, as a part of the torque of both rotors [deg per tick]
+     */
+    private static final double TRIM_GAIN = 4.0;
+    /**
+     * How hard the trim slows a body that turns about the shaft: the torque it asks for, as a part of the torque of
+     * both rotors, per rad/s
+     */
+    private static final double YAW_DAMPING = 0.8;
+    private static final double MAX_TRIM = 10.0;
 
     // assigned from addBehaviours (called by the super constructor): no field initializers!
     private KeyedScrollValueBehaviour range;
     private RingLinkBehaviour plus;
     private RingLinkBehaviour minus;
+    private KeyedScrollOptionBehaviour<ReverseMode> reverse;
     private int[] wireless;
+    private boolean reattachKinetics;
 
     private double differential;
     private double target;
+    private double trim;
+    private boolean balancing;
     private double sentDifferential = Double.NaN;
+    private boolean sentBalancing;
 
     public RepeaterRingBlockEntity(final BlockEntityType<?> type, final BlockPos pos, final BlockState state) {
         super(type, pos, state);
@@ -78,6 +110,41 @@ public class RepeaterRingBlockEntity extends RingBlockEntity {
                 new RingFaceSlot(14, 3.5, 0.3f, null), new RingFaceSlot(14, 12.5, 0.3f, null), s -> this.setWireless(1, s))
                 .titled(Component.translatable(AeroSwashplate.MOD_ID + ".frequency.minus"));
         behaviours.add(this.minus);
+
+        this.reverse = new KeyedScrollOptionBehaviour<>(ReverseMode.class,
+                Component.translatable(AeroSwashplate.MOD_ID + ".repeater.reverse"), this,
+                new RingFaceSlot(2, 8, 0.3f, null), REVERSE_TYPE, "Reverse");
+        this.reverse.withCallback(v -> this.onReverseChanged());
+        behaviours.add(this.reverse);
+    }
+
+    /**
+     * @return whether the shaft beyond this ring turns the other way and its rotor is mirrored
+     */
+    public boolean isReversing() {
+        return this.reverse.get() == ReverseMode.ON;
+    }
+
+    public void setReversing(final boolean reversing) {
+        this.reverse.setValue((reversing ? ReverseMode.ON : ReverseMode.OFF).ordinal());
+    }
+
+    private void onReverseChanged() {
+        // like a gearshift: the network is taken apart and put together again with the new direction
+        if (this.level != null && !this.level.isClientSide && !this.isVirtual()) {
+            this.detachKinetics();
+            this.reattachKinetics = true;
+        }
+        this.setChanged();
+        this.sendData();
+    }
+
+    @Override
+    public float getRotationSpeedModifier(final Direction face) {
+        if (this.isReversing() && this.hasSource() && face != this.getSourceFacing()) {
+            return -1.0f;
+        }
+        return 1.0f;
     }
 
     private void setWireless(final int which, final int strength) {
@@ -107,14 +174,24 @@ public class RepeaterRingBlockEntity extends RingBlockEntity {
         if (level == null) {
             return;
         }
+        if (this.reattachKinetics && !level.isClientSide) {
+            this.reattachKinetics = false;
+            this.attachKinetics();
+        }
         if (!level.isClientSide || this.isVirtual()) {
-            this.target = (this.getPlusSignal() - this.getMinusSignal()) / 15.0 * this.range.getValue();
+            final double command = (this.getPlusSignal() - this.getMinusSignal()) / 15.0 * this.range.getValue();
+            if (!level.isClientSide) {
+                this.updateTrim(command);
+            }
+            this.target = command + this.trim;
             final double rate = Math.abs(this.getSpeed()) * RATE_PER_RPM;
             if (rate > 0.0) {
                 this.differential += Math.max(-rate, Math.min(rate, this.target - this.differential));
             }
-            if (!level.isClientSide && (Double.isNaN(this.sentDifferential) || Math.abs(this.differential - this.sentDifferential) > 1.0e-3)) {
+            if (!level.isClientSide && (Double.isNaN(this.sentDifferential) || Math.abs(this.differential - this.sentDifferential) > 1.0e-3
+                    || this.balancing != this.sentBalancing)) {
                 this.sentDifferential = this.differential;
+                this.sentBalancing = this.balancing;
                 this.setChanged();
                 this.sendData();
             }
@@ -124,6 +201,78 @@ public class RepeaterRingBlockEntity extends RingBlockEntity {
         if (source != null) {
             source.setFollowerOffset(-this.differential / 2.0);
         }
+    }
+
+    /**
+     * Trims the differential so that the torques of the two rotors cancel and the body does not turn, see the class
+     * description.
+     */
+    private void updateTrim(final double command) {
+        final SwivelPropellerBearingBlockEntity own = this.findBearing();
+        final RingBlockEntity source = this.findSource();
+        final SwivelPropellerBearingBlockEntity other = source != null ? source.findBearing() : null;
+        this.balancing = false;
+        if (own == null || other == null || own == other || !own.isAssembled() || !other.isAssembled()) {
+            return;
+        }
+        // drag torques about the positive axis of this ring
+        final double ownTorque = own.getAxialTorque() * this.axisSign(own);
+        final double otherTorque = other.getAxialTorque() * this.axisSign(other);
+        final double total = Math.abs(ownTorque) + Math.abs(otherTorque);
+        if (total < 1.0 || Math.signum(ownTorque) == Math.signum(otherTorque)) {
+            // turning the same way, the torques can not cancel
+            this.trim *= 0.95;
+            return;
+        }
+        this.balancing = true;
+        if (command != 0.0) {
+            return;
+        }
+        // what is left over, plus what it takes to slow a turning body down; more pitch on this rotor adds its torque
+        final double error = (ownTorque + otherTorque) / total + YAW_DAMPING * this.bodyYawRate();
+        this.trim -= TRIM_GAIN * error * Math.signum(ownTorque);
+        this.trim = Math.max(-MAX_TRIM, Math.min(MAX_TRIM, this.trim));
+    }
+
+    /**
+     * @return +1 if the bearing faces the positive axis of this ring, -1 if the negative one
+     */
+    private int axisSign(final SwivelPropellerBearingBlockEntity bearing) {
+        final BlockState state = bearing.getBlockState();
+        if (!state.hasProperty(SwivelBearingBlock.FACING)) {
+            return 1;
+        }
+        return state.getValue(SwivelBearingBlock.FACING).getAxisDirection() == Direction.AxisDirection.POSITIVE ? 1 : -1;
+    }
+
+    /**
+     * @return how fast the block this ring is on turns about the positive axis of the ring [rad/s]
+     */
+    private double bodyYawRate() {
+        if (!(Sable.HELPER.getContaining(this) instanceof final ServerSubLevel body)) {
+            return 0.0;
+        }
+        final RigidBodyHandle handle = RigidBodyHandle.of(body);
+        if (handle == null) {
+            return 0.0;
+        }
+        final Direction positive = Direction.fromAxisAndDirection(this.getAxis(), Direction.AxisDirection.POSITIVE);
+        final Vector3d axis = body.logicalPose().transformNormal(new Vector3d(positive.getStepX(), positive.getStepY(), positive.getStepZ()));
+        return handle.getAngularVelocity(new Vector3d()).dot(axis);
+    }
+
+    /**
+     * @return the differential the ring added itself to balance the torques [deg]
+     */
+    public double getTrimDegrees() {
+        return this.trim;
+    }
+
+    /**
+     * @return whether the rotors turn opposite ways and the ring balances their torques
+     */
+    public boolean isBalancing() {
+        return this.balancing;
     }
 
     public int getPlusSignal() {
@@ -174,7 +323,9 @@ public class RepeaterRingBlockEntity extends RingBlockEntity {
     public double baseLift(final Vector3dc directionInBlockFrame) {
         final RingBlockEntity source = this.findSource();
         final double copied = source != null ? source.baseLift(directionInBlockFrame) : 0.0;
-        return copied + RING_ARM * Math.toRadians(this.differential / 2.0);
+        final double lift = copied + RING_ARM * Math.toRadians(this.differential / 2.0);
+        // reversed, the leading edge of the blades is the other one: the ring moves the other way
+        return this.isReversing() ? -lift : lift;
     }
 
     @Override
@@ -199,8 +350,13 @@ public class RepeaterRingBlockEntity extends RingBlockEntity {
                 ? Component.translatable(AeroSwashplate.MOD_ID + ".repeater.source", source.getBlockState().getBlock().getName())
                 .withStyle(ChatFormatting.GRAY)
                 : Component.translatable(AeroSwashplate.MOD_ID + ".repeater.no_source", SEARCH).withStyle(ChatFormatting.GOLD)));
+        tooltip.add(Component.literal("     ").append(Component.translatable(AeroSwashplate.MOD_ID
+                + (this.isReversing() ? ".repeater.reversing" : ".repeater.not_reversing")).withStyle(ChatFormatting.GRAY)));
         tooltip.add(Component.literal("     ").append(Component.translatable(AeroSwashplate.MOD_ID + ".repeater.differential",
                 format(this.differential), format(this.target)).withStyle(ChatFormatting.GRAY)));
+        tooltip.add(Component.literal("     ").append(this.balancing
+                ? Component.translatable(AeroSwashplate.MOD_ID + ".repeater.balancing", format(this.trim)).withStyle(ChatFormatting.GRAY)
+                : Component.translatable(AeroSwashplate.MOD_ID + ".repeater.not_balancing").withStyle(ChatFormatting.DARK_GRAY)));
         if (this.getSpeed() == 0.0f) {
             tooltip.add(Component.literal("     ").append(Component.translatable(AeroSwashplate.MOD_ID + ".upper_ring.needs_rotation")
                     .withStyle(ChatFormatting.GOLD)));
@@ -218,7 +374,9 @@ public class RepeaterRingBlockEntity extends RingBlockEntity {
     protected void write(final CompoundTag tag, final HolderLookup.Provider registries, final boolean clientPacket) {
         super.write(tag, registries, clientPacket);
         tag.putDouble("Differential", this.differential);
+        tag.putDouble("Trim", this.trim);
         if (clientPacket) {
+            tag.putBoolean("Balancing", this.balancing);
             tag.putDouble("Target", this.target);
             tag.putIntArray("Wireless", this.wireless);
         }
@@ -228,7 +386,9 @@ public class RepeaterRingBlockEntity extends RingBlockEntity {
     protected void read(final CompoundTag tag, final HolderLookup.Provider registries, final boolean clientPacket) {
         super.read(tag, registries, clientPacket);
         this.differential = tag.getDouble("Differential");
+        this.trim = tag.getDouble("Trim");
         if (clientPacket) {
+            this.balancing = tag.getBoolean("Balancing");
             this.target = tag.getDouble("Target");
             final int[] read = tag.getIntArray("Wireless");
             System.arraycopy(read, 0, this.wireless, 0, Math.min(read.length, this.wireless.length));

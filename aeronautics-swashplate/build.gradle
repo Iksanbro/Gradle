@@ -69,6 +69,8 @@ neoForge {
             gameDirectory = project.file('runs/gametest')
             sourceSet = sourceSets.gametest
             systemProperty 'neoforge.enabledGameTestNamespaces', project.mod_id
+            // ./gradlew runGameTestServer -PgametestFilter=turntable runs only the tests whose names contain it
+            systemProperty 'aeroswashplate.gametest.filter', project.findProperty('gametestFilter') ?: ''
             // run the tests next to the world origin, see GameTestServerMixin
             programArguments.addAll('--fml.mixinConfig', "${project.mod_id}.gametest.mixins.json")
         }
@@ -170,5 +172,13 @@ tasks.withType(JavaCompile).configureEach {
 jar {
     from('LICENSE') {
         rename { "${it}_${mod_id}" }
+    }
+}
+
+// Every GameTest run starts in a fresh world: sub-levels left over by a failed or crashed run would fly into the
+// structures of the next one.
+tasks.matching { it.name == 'runGameTestServer' }.configureEach {
+    doFirst {
+        delete file('runs/gametest/world')
     }
 }

@@ -3,7 +3,7 @@ package io.github.iksanbro.aeroswashplate.client;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import com.simibubi.create.content.kinetics.base.KineticBlockEntityRenderer;
-import com.simibubi.create.content.kinetics.base.ShaftRenderer;
+import com.simibubi.create.content.kinetics.transmission.SplitShaftRenderer;
 import com.simibubi.create.foundation.blockEntity.behaviour.ValueBoxRenderer;
 import io.github.iksanbro.aeroswashplate.content.linkage.Link;
 import io.github.iksanbro.aeroswashplate.content.linkage.LinkConnectorBlockEntity;
@@ -45,10 +45,11 @@ public class SwashplateRenderer<T extends RingBlockEntity> implements BlockEntit
     private static final double GAP = 4 * PX;
     private static final int WHITE = 0xFFFFFFFF;
 
-    private final ShaftRenderer<T> shaft;
+    // two half shafts: a reversing repeater ring turns one of them the other way
+    private final SplitShaftRenderer shaft;
 
     public SwashplateRenderer(final BlockEntityRendererProvider.Context context) {
-        this.shaft = new ShaftRenderer<>(context);
+        this.shaft = new SplitShaftRenderer(context);
     }
 
     @Override

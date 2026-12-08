@@ -16,6 +16,7 @@ import io.github.iksanbro.aeroswashplate.content.linkage.LinkManager;
 import io.github.iksanbro.aeroswashplate.content.mount.BladeHinge;
 import io.github.iksanbro.aeroswashplate.content.mount.RotorMountBlockEntity;
 import io.github.iksanbro.aeroswashplate.content.mount.RotorMountHubBlockEntity;
+import io.github.iksanbro.aeroswashplate.content.swashplate.RepeaterRingBlockEntity;
 import io.github.iksanbro.aeroswashplate.content.swashplate.SwashplateBlockEntity;
 import io.github.iksanbro.aeroswashplate.content.swashplate.UpperRingBlockEntity;
 import net.minecraft.world.item.ItemStack;
@@ -105,7 +106,12 @@ public final class VisualCheck {
             case 435 -> shot("8_mount_core_turning");
             case 440 -> look(level, player, smallMount, -1.0, 0.25, 1.9);
             case 455 -> shot("9_mount_core_side");
-            case 460 -> {
+            case 458 -> look(level, player, smallMount.above(), -1.1, -0.35, 0.45);
+            case 472 -> shot("10_repeater_reverse");
+            case 474 -> report(level, "repeater " + (level.getBlockEntity(smallMount.above()) instanceof final RepeaterRingBlockEntity r
+                    ? "reversing=" + r.isReversing() + " speed=" + r.getSpeed() : "missing")
+                    + " shaft above=" + (level.getBlockEntity(smallMount.above(2)) instanceof final com.simibubi.create.content.kinetics.base.KineticBlockEntity k ? k.getSpeed() : 0));
+            case 480 -> {
                 report(level, "end");
                 // Ponder screens pause the game: the rest runs on client ticks
                 ponderTicks = 0;
@@ -133,9 +139,11 @@ public final class VisualCheck {
             case 860 -> shot("p4_rings_lower");
             case 1200 -> shot("p5_rings_upper");
             case 1210 -> ponder("aeroswashplate:swashplate_repeater_ring");
-            case 1560 -> shot("p6_coaxial_repeater");
-            case 1840 -> shot("p7_coaxial_differential");
-            case 1850 -> finished = true;
+            case 1510 -> shot("p6_coaxial_reverse");
+            case 1690 -> shot("p7_coaxial_mirror");
+            case 1780 -> shot("p8_coaxial_balance");
+            case 1920 -> shot("p9_coaxial_differential");
+            case 1930 -> finished = true;
             default -> {
             }
         }
@@ -224,7 +232,12 @@ public final class VisualCheck {
         smallMount = base.offset(5, 1, 4);
         level.setBlock(smallMount.below(), AllBlocks.CREATIVE_MOTOR.getDefaultState().setValue(DirectionalKineticBlock.FACING, Direction.UP), 3);
         level.setBlock(smallMount, AeroRegistry.ROTOR_MOUNT.get().defaultBlockState().setValue(SwivelBearingBlock.FACING, Direction.UP), 3);
-        level.setBlock(smallMount.above(), AllBlocks.SHAFT.getDefaultState().setValue(RotatedPillarKineticBlock.AXIS, Direction.Axis.Y), 3);
+        // a repeater ring with its reverse on: the shaft above it turns the other way
+        level.setBlock(smallMount.above(), AeroRegistry.REPEATER_RING.get().defaultBlockState().setValue(RotatedPillarKineticBlock.AXIS, Direction.Axis.Y), 3);
+        if (level.getBlockEntity(smallMount.above()) instanceof final RepeaterRingBlockEntity repeater) {
+            repeater.setReversing(true);
+        }
+        level.setBlock(smallMount.above(2), AllBlocks.SHAFT.getDefaultState().setValue(RotatedPillarKineticBlock.AXIS, Direction.Axis.Y), 3);
         for (final Direction side : Direction.Plane.HORIZONTAL) {
             level.setBlock(smallMount.relative(side), sail, 3);
         }

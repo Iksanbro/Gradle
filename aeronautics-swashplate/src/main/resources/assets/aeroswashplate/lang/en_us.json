@@ -74,6 +74,14 @@
   "aeroswashplate.repeater.source": "Repeats: %s",
   "aeroswashplate.repeater.no_source": "No ring to repeat within %s blocks down the shaft",
   "aeroswashplate.repeater.differential": "Differential pitch: %s (target %s)",
+  "aeroswashplate.repeater.reverse": "Shaft reverse",
+  "aeroswashplate.generic.reverse_off": "Off: both rotors turn the same way",
+  "aeroswashplate.generic.reverse_on": "On: the upper rotor turns the other way, mirrored",
+  "aeroswashplate.repeater.reversing": "Reverse: on (the rotor beyond turns the other way, mirrored)",
+  "aeroswashplate.repeater.not_reversing": "Reverse: off (without a gearbox both rotors turn the same way)",
+  "aeroswashplate.repeater.balancing": "Yaw balance: trim %s",
+  "aeroswashplate.repeater.not_balancing": "Yaw balance: needs rotors turning opposite ways",
+  "aeroswashplate.rotor.mirrored": "Mirrored rotor: reversed by the repeater ring",
   "aeroswashplate.frequency.side": "Frequency of the %s side",
   "aeroswashplate.frequency.collective": "Frequency: collective pitch",
   "aeroswashplate.frequency.plus": "Frequency: differential +",
@@ -94,8 +102,9 @@
   "aeroswashplate.ponder.swashplate_rings.text_5": "Redstone on any side of the upper ring, or its frequency, lifts the whole ring: more pitch for every blade, more thrust. It only moves while its shaft turns",
   "aeroswashplate.ponder.coaxial.header": "Coaxial rotors with a repeater ring",
   "aeroswashplate.ponder.coaxial.text_1": "A coaxial pair: the lower rotor is built as usual, with its lower and upper ring",
-  "aeroswashplate.ponder.coaxial.text_2": "A gearbox above it turns the rest of the shaft the other way",
-  "aeroswashplate.ponder.coaxial.text_3": "The Repeater Ring under the upper rotor repeats the tilt and height of the rings of the lower rotor. It finds them down the same shaft, up to 8 blocks away",
-  "aeroswashplate.ponder.coaxial.text_4": "The upper rotor turns the other way: put its connectors on its own leading edge, link them to the repeater, and give it the other thrust direction",
-  "aeroswashplate.ponder.coaxial.text_5": "Differential pitch: a plus signal (any side directly, or the frequency on the lower cap) raises the upper rotor and lowers the lower one; minus (the frequency on the upper cap) does the opposite. Their torques no longer cancel and the craft turns"
+  "aeroswashplate.ponder.coaxial.text_2": "The Repeater Ring goes right onto the lower Rotor Mount. It repeats the tilt and height of the rings of the lower rotor, which it finds down the same shaft, up to 8 blocks away",
+  "aeroswashplate.ponder.coaxial.text_3": "Switch its Reverse on (the setting in the middle of the lower cap): the shaft above it turns the other way, no gearbox needed",
+  "aeroswashplate.ponder.coaxial.text_4": "The upper rotor is now the mirror image of the lower one: build and link it exactly the same way. It turns the other way and still pushes the same way",
+  "aeroswashplate.ponder.coaxial.text_5": "Their torques cancel. While no differential is asked for, the ring keeps them balanced itself, like the gyro of a drone, so the craft does not turn",
+  "aeroswashplate.ponder.coaxial.text_6": "Differential pitch: a plus signal (any side directly, or the frequency on the lower cap) raises the upper rotor and lowers the lower one; minus (the frequency on the upper cap) does the opposite. Their torques no longer cancel and the craft turns"
 }

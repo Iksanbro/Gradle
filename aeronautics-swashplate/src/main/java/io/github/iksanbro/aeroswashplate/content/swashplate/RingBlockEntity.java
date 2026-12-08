@@ -1,7 +1,7 @@
 package io.github.iksanbro.aeroswashplate.content.swashplate;
 
-import com.simibubi.create.content.kinetics.base.KineticBlockEntity;
 import com.simibubi.create.content.kinetics.base.RotatedPillarKineticBlock;
+import com.simibubi.create.content.kinetics.transmission.SplitShaftBlockEntity;
 import dev.ryanhcode.sable.Sable;
 import dev.ryanhcode.sable.api.sublevel.SubLevelContainer;
 import dev.ryanhcode.sable.sublevel.SubLevel;
@@ -35,7 +35,7 @@ import java.util.function.BiPredicate;
  * A ring of the swashplate on the rotor shaft (the lower ring tilts, the upper ring moves up and down and turns with
  * the rotor). Pitch links from connectors attach to it: the joint at an azimuth on the ring is where a link ends.
  */
-public abstract class RingBlockEntity extends KineticBlockEntity implements LinkPoint, FrequencyInputs {
+public abstract class RingBlockEntity extends SplitShaftBlockEntity implements LinkPoint, FrequencyInputs {
     /**
      * Radius of the turning ring where pitch links attach [blocks]
      */
@@ -75,6 +75,17 @@ public abstract class RingBlockEntity extends KineticBlockEntity implements Link
         if (!this.registered || this.level != null && this.level.getGameTime() % 20 == 0) {
             this.register();
         }
+    }
+
+    /**
+     * The shaft runs straight through the ring. A repeater ring can reverse it, like a gearshift.
+     *
+     * @param face a face along the axis
+     * @return the speed of that half of the shaft relative to the half the rotation comes from
+     */
+    @Override
+    public float getRotationSpeedModifier(final Direction face) {
+        return 1.0f;
     }
 
     public Direction.Axis getAxis() {
@@ -335,6 +346,28 @@ public abstract class RingBlockEntity extends KineticBlockEntity implements Link
         final Level level = this.getLevel();
         final Vector3d local = this.ringPointLocal(azimuth, this.rotorTwist(render));
         return level == null ? local : LinkManager.toWorld(level, this.worldPosition, local, render);
+    }
+
+    /**
+     * The joint at {@code azimuth} on the turning ring, in the plot of the rotor of this ring's bearing, as it is
+     * with the rotor sitting exactly on its bearing. The rotor of a loaded bearing is pushed a little off its bearing
+     * and lags behind it while it turns; the blades follow the ring as if it were not.
+     *
+     * @param hubPos the block of the rotor plot that sits on the bearing (the hub)
+     * @return {@code null} without an assembled bearing
+     */
+    public @Nullable Vector3d ringPointInRotor(final double azimuth, final BlockPos hubPos) {
+        final SwivelPropellerBearingBlockEntity bearing = this.findBearing();
+        if (bearing == null || !bearing.isAssembled()) {
+            return null;
+        }
+        final double twist = this.rotorTwist(false);
+        final Vector3d point = this.ringPointLocal(azimuth, twist);
+        final BlockPos center = bearing.getBlockPos();
+        point.sub(center.getX() + 0.5, center.getY() + 0.5, center.getZ() + 0.5);
+        final Direction positive = Direction.fromAxisAndDirection(this.getAxis(), Direction.AxisDirection.POSITIVE);
+        new Quaterniond().rotateAxis(-twist, positive.getStepX(), positive.getStepY(), positive.getStepZ()).transform(point);
+        return point.add(hubPos.getX() + 0.5, hubPos.getY() + 0.5, hubPos.getZ() + 0.5);
     }
 
     /**

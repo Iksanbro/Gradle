@@ -296,6 +296,39 @@ public final class LinkageGameTests {
     }
 
     /**
+     * Breaking a ring takes every link to it along, also several links of one connector.
+     */
+    @GameTest(template = EMPTY, timeoutTicks = 100)
+    public static void breakingARingRemovesItsLinks(final GameTestHelper helper) {
+        final BlockPos ringPos = new BlockPos(4, 2, 4);
+        helper.setBlock(ringPos, AeroRegistry.SWASHPLATE.get().defaultBlockState().setValue(RotatedPillarKineticBlock.AXIS, Direction.Axis.Y));
+        helper.setBlock(ringPos.above(), AeroRegistry.UPPER_RING.get().defaultBlockState().setValue(RotatedPillarKineticBlock.AXIS, Direction.Axis.Y));
+        helper.setBlock(new BlockPos(6, 2, 4), Blocks.OAK_PLANKS);
+        helper.setBlock(new BlockPos(6, 3, 4), connector(Direction.UP));
+        helper.setBlock(new BlockPos(2, 2, 4), Blocks.OAK_PLANKS);
+        helper.setBlock(new BlockPos(2, 3, 4), connector(Direction.UP));
+        helper.startSequence()
+                .thenExecuteAfter(2, () -> {
+                    final LinkConnectorBlockEntity a = helper.getBlockEntity(new BlockPos(6, 3, 4));
+                    final LinkConnectorBlockEntity b = helper.getBlockEntity(new BlockPos(2, 3, 4));
+                    helper.assertTrue(LinkManager.connect(a, helper.getBlockEntity(ringPos)) == LinkManager.Result.OK, "a-lower");
+                    helper.assertTrue(LinkManager.connect(a, helper.getBlockEntity(ringPos.above())) == LinkManager.Result.OK, "a-upper");
+                    helper.assertTrue(LinkManager.connect(b, helper.getBlockEntity(ringPos.above())) == LinkManager.Result.OK, "b-upper");
+                    helper.getLevel().destroyBlock(helper.absolutePos(ringPos.above()), true);
+                })
+                .thenExecuteAfter(3, () -> {
+                    final LinkConnectorBlockEntity a = helper.getBlockEntity(new BlockPos(6, 3, 4));
+                    final LinkConnectorBlockEntity b = helper.getBlockEntity(new BlockPos(2, 3, 4));
+                    helper.assertTrue(a.getLinks().size() == 1 && b.getLinks().isEmpty(),
+                            "only the links to the lower ring should be left, got " + a.getLinks().size() + " / " + b.getLinks().size());
+                    final long links = helper.getEntities(EntityType.ITEM).stream().filter(e -> e.getItem().is(AeroRegistry.LINK_ITEM.get()))
+                            .mapToInt(e -> e.getItem().getCount()).sum();
+                    helper.assertTrue(links == 2, "two links should drop, got " + links);
+                })
+                .thenSucceed();
+    }
+
+    /**
      * The wrench takes a link off when the player looks at it; breaking a connector takes its links along.
      */
     @GameTest(template = EMPTY, timeoutTicks = 100)
@@ -704,11 +737,265 @@ public final class LinkageGameTests {
                             repeater.getDifferentialDegrees(), upper.getFollowerOffset(),
                             thrust[2], m1.getRotorThrust(), thrust[3], m2.getRotorThrust(), hinges(m1.getHub()));
                     AeroSwashplate.LOGGER.info("[gametest] coaxial (differential): {}", info);
-                    helper.assertTrue(Math.abs(repeater.getDifferentialDegrees() - 5.0) < 0.01, "the differential should be set, " + info);
+                    // on top of the trim the ring found itself to balance the torques
+                    helper.assertTrue(Math.abs(repeater.getDifferentialDegrees() - repeater.getTrimDegrees() - 5.0) < 0.01,
+                            "the differential should be set, trim " + repeater.getTrimDegrees() + ", " + info);
                     helper.assertTrue(m2.getRotorThrust() > thrust[3] * 1.05 && m1.getRotorThrust() < thrust[2] * 0.95,
                             "the upper rotor should get more and the lower one less, " + info);
                 })
                 .thenSucceed();
+    }
+
+    /**
+     * Two rotors built exactly alike on one shaft, the repeater directly on the lower rotor, no gearbox. Without the
+     * reverse both turn the same way and their drag torques add up: the body is turned. With the reverse the upper one
+     * turns the other way as a mirror image: it pushes the same way, the torques cancel, the collective acts on both
+     * alike and the differential unbalances them (yaw).
+     */
+    @GameTest(template = EMPTY, timeoutTicks = 600)
+    public static void repeaterReverseCancelsTheTorque(final GameTestHelper helper) {
+        final BlockPos lowerPos = new BlockPos(4, 1, 4);
+        final BlockPos upperPos = lowerPos.above();
+        final BlockPos mount1 = upperPos.above();
+        final BlockPos repeaterPos = mount1.above();
+        final BlockPos mount2 = repeaterPos.above();
+        helper.setBlock(lowerPos, AeroRegistry.SWASHPLATE.get().defaultBlockState().setValue(RotatedPillarKineticBlock.AXIS, Direction.Axis.Y));
+        helper.setBlock(upperPos, AeroRegistry.UPPER_RING.get().defaultBlockState().setValue(RotatedPillarKineticBlock.AXIS, Direction.Axis.Y));
+        helper.setBlock(mount1, AeroRegistry.ROTOR_MOUNT.get().defaultBlockState().setValue(SwivelBearingBlock.FACING, Direction.UP));
+        helper.setBlock(repeaterPos, AeroRegistry.REPEATER_RING.get().defaultBlockState().setValue(RotatedPillarKineticBlock.AXIS, Direction.Axis.Y));
+        helper.setBlock(mount2, AeroRegistry.ROTOR_MOUNT.get().defaultBlockState().setValue(SwivelBearingBlock.FACING, Direction.UP));
+        final io.github.iksanbro.aeroswashplate.content.swashplate.UpperRingBlockEntity upper = helper.getBlockEntity(upperPos);
+        final io.github.iksanbro.aeroswashplate.content.swashplate.RepeaterRingBlockEntity repeater = helper.getBlockEntity(repeaterPos);
+        // both rotors alike: connectors on the same edge of every blade, the leading one of the lower rotor
+        for (final Direction side : Direction.Plane.HORIZONTAL) {
+            for (int r = 1; r <= 2; r++) {
+                helper.setBlock(mount1.relative(side, r), sail());
+                helper.setBlock(mount2.relative(side, r), sail());
+            }
+            final BlockPos c1 = mount1.relative(side, 2).relative(side.getCounterClockWise());
+            final BlockPos c2 = mount2.relative(side, 2).relative(side.getCounterClockWise());
+            helper.setBlock(c1, connector(side.getCounterClockWise()));
+            helper.setBlock(c2, connector(side.getCounterClockWise()));
+            helper.assertTrue(LinkManager.connect(helper.getBlockEntity(c1), upper) == LinkManager.Result.OK, "link lower rotor");
+            helper.assertTrue(LinkManager.connect(helper.getBlockEntity(c2), repeater) == LinkManager.Result.OK, "link upper rotor");
+        }
+        final double[] thrust = new double[4];
+        final double[] torque = new double[2];
+
+        helper.startSequence()
+                .thenExecuteAfter(2, () -> addMotor(helper, lowerPos.below(), 32))
+                .thenExecuteAfter(60, () -> {
+                    final RotorMountBlockEntity m1 = helper.getBlockEntity(mount1);
+                    final RotorMountBlockEntity m2 = helper.getBlockEntity(mount2);
+                    final String info = coaxialInfo(m1, m2);
+                    AeroSwashplate.LOGGER.info("[gametest] reverse off: {}", info);
+                    helper.assertTrue(m1.isAssembled() && m2.isAssembled(), "both rotors should be assembled, " + info);
+                    helper.assertTrue(Math.abs(m1.getRotorRpm() - 32) < 3 && Math.abs(m2.getRotorRpm() - 32) < 3,
+                            "without the reverse both rotors turn the same way, " + info);
+                    helper.assertTrue(Math.abs(m1.getAxialTorque() + m2.getAxialTorque())
+                                    > 0.9 * (Math.abs(m1.getAxialTorque()) + Math.abs(m2.getAxialTorque())) && Math.abs(m1.getAxialTorque()) > 1.0,
+                            "turning the same way, the torques add up, " + info);
+                    repeater.setReversing(true);
+                })
+                .thenExecuteAfter(60, () -> {
+                    final RotorMountBlockEntity m1 = helper.getBlockEntity(mount1);
+                    final RotorMountBlockEntity m2 = helper.getBlockEntity(mount2);
+                    final String info = coaxialInfo(m1, m2);
+                    AeroSwashplate.LOGGER.info("[gametest] reverse on: {}", info);
+                    helper.assertTrue(m1.isAssembled() && m2.isAssembled(), "both rotors should stay assembled, " + info);
+                    helper.assertTrue(Math.abs(m1.getRotorRpm() - 32) < 3 && Math.abs(m2.getRotorRpm() + 32) < 3,
+                            "with the reverse the upper rotor turns the other way, " + info);
+                    helper.assertTrue(m2.isMirrored() && !m1.isMirrored(), "the upper rotor should be mirrored, " + info);
+                    helper.assertTrue(m1.getRotorThrust() > 50 && Math.abs(m2.getRotorThrust() - m1.getRotorThrust()) < 0.05 * m1.getRotorThrust(),
+                            "the mirrored rotor pushes like the other one, " + info);
+                    helper.assertTrue(Math.abs(m1.getAxialTorque() + m2.getAxialTorque()) < 0.05 * Math.abs(m1.getAxialTorque()),
+                            "the torques should cancel, " + info);
+                    thrust[0] = m1.getRotorThrust();
+                    thrust[1] = m2.getRotorThrust();
+                    helper.setBlock(upperPos.north(), Blocks.REDSTONE_BLOCK);
+                })
+                .thenExecuteAfter(40, () -> {
+                    final RotorMountBlockEntity m1 = helper.getBlockEntity(mount1);
+                    final RotorMountBlockEntity m2 = helper.getBlockEntity(mount2);
+                    final String info = String.format(Locale.ROOT, "thrust %.1f -> %.1f / %.1f -> %.1f, %s", thrust[0], m1.getRotorThrust(),
+                            thrust[1], m2.getRotorThrust(), coaxialInfo(m1, m2));
+                    AeroSwashplate.LOGGER.info("[gametest] reverse on, collective: {}", info);
+                    helper.assertTrue(m1.getRotorThrust() > thrust[0] * 1.2 && m2.getRotorThrust() > thrust[1] * 1.2,
+                            "the collective should raise the thrust of both rotors, " + info);
+                    helper.assertTrue(Math.abs(m1.getAxialTorque() + m2.getAxialTorque()) < 0.05 * Math.abs(m1.getAxialTorque()),
+                            "the torques should still cancel, " + info);
+                    thrust[2] = m1.getRotorThrust();
+                    thrust[3] = m2.getRotorThrust();
+                    helper.setBlock(repeaterPos.north(), Blocks.REDSTONE_BLOCK);
+                })
+                .thenExecuteAfter(40, () -> {
+                    final RotorMountBlockEntity m1 = helper.getBlockEntity(mount1);
+                    final RotorMountBlockEntity m2 = helper.getBlockEntity(mount2);
+                    final String info = String.format(Locale.ROOT, "thrust %.1f -> %.1f / %.1f -> %.1f, %s", thrust[2], m1.getRotorThrust(),
+                            thrust[3], m2.getRotorThrust(), coaxialInfo(m1, m2));
+                    AeroSwashplate.LOGGER.info("[gametest] reverse on, differential: {}", info);
+                    helper.assertTrue(m2.getRotorThrust() > thrust[3] * 1.05 && m1.getRotorThrust() < thrust[2] * 0.95,
+                            "the upper rotor should get more and the lower one less, " + info);
+                    helper.assertTrue(Math.abs(m1.getAxialTorque() + m2.getAxialTorque()) > 0.05 * Math.abs(m1.getAxialTorque()),
+                            "the differential should leave a torque to turn the body with, " + info);
+                })
+                .thenSucceed();
+    }
+
+    /**
+     * The whole coaxial craft on a free turntable (an unlocked swivel bearing): built like a flying craft with its
+     * motor inside, it is free to turn about the shaft. Two rotors turning the same way turn the body; with the
+     * repeater reversing the upper rotor it stays put.
+     */
+    @GameTest(template = EMPTY, timeoutTicks = 600)
+    public static void coaxialBodyTurnsWithoutReverse(final GameTestHelper helper) {
+        coaxialOnTurntable(helper, false);
+    }
+
+    @GameTest(template = EMPTY, timeoutTicks = 600)
+    public static void coaxialBodyStaysWithReverse(final GameTestHelper helper) {
+        coaxialOnTurntable(helper, true);
+    }
+
+    private static void coaxialOnTurntable(final GameTestHelper helper, final boolean reverse) {
+        final BlockPos turntablePos = new BlockPos(4, 1, 4);
+        final BlockPos motorPos = turntablePos.above();
+        final BlockPos lowerPos = motorPos.above();
+        final BlockPos upperPos = lowerPos.above();
+        final BlockPos mount1 = upperPos.above();
+        final BlockPos repeaterPos = mount1.above();
+        final BlockPos mount2 = repeaterPos.above();
+        helper.setBlock(turntablePos, dev.simulated_team.simulated.index.SimBlocks.SWIVEL_BEARING.getDefaultState()
+                .setValue(SwivelBearingBlock.FACING, Direction.UP));
+        // the body: a plate with the motor in its middle, the stack of rings and rotors on it
+        for (int dx = -1; dx <= 1; dx++) {
+            for (int dz = -1; dz <= 1; dz++) {
+                if (dx != 0 || dz != 0) {
+                    helper.setBlock(motorPos.offset(dx, 0, dz), Blocks.SMOOTH_STONE);
+                }
+            }
+        }
+        addMotor(helper, motorPos, 0);
+        helper.setBlock(lowerPos, AeroRegistry.SWASHPLATE.get().defaultBlockState().setValue(RotatedPillarKineticBlock.AXIS, Direction.Axis.Y));
+        helper.setBlock(upperPos, AeroRegistry.UPPER_RING.get().defaultBlockState().setValue(RotatedPillarKineticBlock.AXIS, Direction.Axis.Y));
+        helper.setBlock(mount1, AeroRegistry.ROTOR_MOUNT.get().defaultBlockState().setValue(SwivelBearingBlock.FACING, Direction.UP));
+        helper.setBlock(repeaterPos, AeroRegistry.REPEATER_RING.get().defaultBlockState().setValue(RotatedPillarKineticBlock.AXIS, Direction.Axis.Y));
+        helper.setBlock(mount2, AeroRegistry.ROTOR_MOUNT.get().defaultBlockState().setValue(SwivelBearingBlock.FACING, Direction.UP));
+        final io.github.iksanbro.aeroswashplate.content.swashplate.UpperRingBlockEntity upper = helper.getBlockEntity(upperPos);
+        final io.github.iksanbro.aeroswashplate.content.swashplate.RepeaterRingBlockEntity repeater = helper.getBlockEntity(repeaterPos);
+        repeater.setReversing(reverse);
+        for (final Direction side : Direction.Plane.HORIZONTAL) {
+            for (int r = 1; r <= 2; r++) {
+                helper.setBlock(mount1.relative(side, r), sail());
+                helper.setBlock(mount2.relative(side, r), sail());
+            }
+            final BlockPos c1 = mount1.relative(side, 2).relative(side.getCounterClockWise());
+            final BlockPos c2 = mount2.relative(side, 2).relative(side.getCounterClockWise());
+            helper.setBlock(c1, connector(side.getCounterClockWise()));
+            helper.setBlock(c2, connector(side.getCounterClockWise()));
+            helper.assertTrue(LinkManager.connect(helper.getBlockEntity(c1), upper) == LinkManager.Result.OK, "link lower rotor");
+            helper.assertTrue(LinkManager.connect(helper.getBlockEntity(c2), repeater) == LinkManager.Result.OK, "link upper rotor");
+        }
+        // glued like a craft: the plate, the column, and every blade on its own (blades must not stick together)
+        glue(helper, motorPos.offset(-1, 0, -1), motorPos.offset(1, 0, 1));
+        glue(helper, motorPos, mount2);
+        for (final Direction side : Direction.Plane.HORIZONTAL) {
+            for (final BlockPos mount : List.of(mount1, mount2)) {
+                glue(helper, mount, mount.relative(side, 2));
+                glue(helper, mount.relative(side, 2), mount.relative(side, 2).relative(side.getCounterClockWise()));
+            }
+        }
+        final dev.simulated_team.simulated.content.blocks.swivel_bearing.SwivelBearingBlockEntity turntable = helper.getBlockEntity(turntablePos);
+        // free to turn
+        turntable.getBehaviour(ScrollValueBehaviour.TYPE).setValue(3);
+        turntable.assembleNextTick = true;
+
+        final List<RotorMountBlockEntity> mounts = new ArrayList<>();
+        final double[] yaw = new double[3];
+        final boolean[] tracking = new boolean[1];
+        helper.onEachTick(() -> {
+            if (!tracking[0]) {
+                return;
+            }
+            final double now = bodyYaw(helper, turntable);
+            double delta = now - yaw[1];
+            delta -= Math.round(delta / 360.0) * 360.0;
+            yaw[0] += delta;
+            yaw[1] = now;
+        });
+
+        helper.startSequence()
+                .thenExecuteAfter(5, () -> {
+                    helper.assertTrue(turntable.isAssembled(), "the craft should be on the turntable");
+                    final dev.ryanhcode.sable.sublevel.ServerSubLevel body = (dev.ryanhcode.sable.sublevel.ServerSubLevel)
+                            dev.ryanhcode.sable.api.sublevel.SubLevelContainer.getContainer(helper.getLevel()).getSubLevel(turntable.getSubLevelID());
+                    SmartBlockEntity motor = null;
+                    for (final dev.ryanhcode.sable.sublevel.plot.PlotChunkHolder holder : body.getPlot().getLoadedChunks()) {
+                        for (final BlockEntity blockEntity : holder.getChunk().getBlockEntities().values()) {
+                            if (blockEntity instanceof final RotorMountBlockEntity mount) {
+                                mounts.add(mount);
+                            } else if (blockEntity instanceof final com.simibubi.create.content.kinetics.motor.CreativeMotorBlockEntity found) {
+                                motor = found;
+                            }
+                        }
+                    }
+                    mounts.sort(java.util.Comparator.comparingInt(m -> m.getBlockPos().getY()));
+                    helper.assertTrue(motor != null && mounts.size() == 2, "the motor and both rotor mounts should be on the body");
+                    motor.getBehaviour(ScrollValueBehaviour.TYPE).setValue(32);
+                    yaw[1] = bodyYaw(helper, turntable);
+                    tracking[0] = true;
+                })
+                .thenExecuteAfter(40, () -> yaw[2] = yaw[0])
+                .thenExecuteAfter(100, () -> {
+                    final RotorMountBlockEntity m1 = mounts.get(0);
+                    final RotorMountBlockEntity m2 = mounts.get(1);
+                    final double turned = yaw[0] - yaw[2];
+                    final String info = String.format(Locale.ROOT, "body turned %.1f° in 5 s (%.1f° since the start), %s",
+                            turned, yaw[0], coaxialInfo(m1, m2));
+                    AeroSwashplate.LOGGER.info("[gametest] turntable, reverse {}: {}", reverse ? "on" : "off", info);
+                    helper.assertTrue(m1.isAssembled() && m2.isAssembled(), "both rotors should be assembled, " + info);
+                    if (reverse) {
+                        helper.assertTrue(m1.getRotorThrust() > 50 && m2.getRotorThrust() > 50, "both rotors should push, " + info);
+                        // at most a small kick while the rotors spin up, then the body stays put
+                        helper.assertTrue(Math.abs(turned) < 2.0 && Math.abs(yaw[0]) < 15.0, "with the reverse the body should stay put, " + info);
+                    } else {
+                        // The body turns against the rotors (they turn about +Y), faster and faster: on a free turntable
+                        // until the rotors stand still in the air.
+                        helper.assertTrue(turned < -3.0, "two rotors turning the same way should turn the body against them, " + info);
+                    }
+                })
+                .thenSucceed();
+    }
+
+    /**
+     * Super glue over the box between two blocks (relative positions).
+     */
+    private static void glue(final GameTestHelper helper, final BlockPos a, final BlockPos b) {
+        final BlockPos from = helper.absolutePos(a);
+        final BlockPos to = helper.absolutePos(b);
+        helper.getLevel().addFreshEntity(new com.simibubi.create.content.contraptions.glue.SuperGlueEntity(helper.getLevel(),
+                new net.minecraft.world.phys.AABB(Math.min(from.getX(), to.getX()), Math.min(from.getY(), to.getY()), Math.min(from.getZ(), to.getZ()),
+                        Math.max(from.getX(), to.getX()) + 1, Math.max(from.getY(), to.getY()) + 1, Math.max(from.getZ(), to.getZ()) + 1).deflate(0.05)));
+    }
+
+    /**
+     * @return how far the craft on the turntable is turned about the vertical [deg]
+     */
+    private static double bodyYaw(final GameTestHelper helper,
+                                  final dev.simulated_team.simulated.content.blocks.swivel_bearing.SwivelBearingBlockEntity turntable) {
+        final dev.ryanhcode.sable.sublevel.SubLevel body =
+                dev.ryanhcode.sable.api.sublevel.SubLevelContainer.getContainer(helper.getLevel()).getSubLevel(turntable.getSubLevelID());
+        if (body == null) {
+            return 0.0;
+        }
+        final org.joml.Quaterniondc q = body.logicalPose().orientation();
+        return Math.toDegrees(2.0 * Math.atan2(q.y(), q.w()));
+    }
+
+    private static String coaxialInfo(final RotorMountBlockEntity m1, final RotorMountBlockEntity m2) {
+        return String.format(Locale.ROOT, "rpm %.1f / %.1f thrust %.1f / %.1f torque %.2f / %.2f (sum %.2f) mirrored %s / %s",
+                m1.getRotorRpm(), m2.getRotorRpm(), m1.getRotorThrust(), m2.getRotorThrust(),
+                m1.getAxialTorque(), m2.getAxialTorque(), m1.getAxialTorque() + m2.getAxialTorque(), m1.isMirrored(), m2.isMirrored());
     }
 
     /**

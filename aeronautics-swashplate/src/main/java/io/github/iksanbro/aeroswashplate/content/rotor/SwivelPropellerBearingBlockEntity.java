@@ -122,6 +122,9 @@ public class SwivelPropellerBearingBlockEntity extends SwivelBearingBlockEntity 
     // averaged tilting moment of the last tick, in the frame of the block the bearing sits on
     private final Vector3d tiltMoment = new Vector3d();
     private int stepElements;
+    // aerodynamic torque about the rotor axis (the drag the drive works against), summed over the sub-steps of a tick
+    private double axialTorqueSum;
+    private double axialTorque;
     private double thrustSum;
     private int thrustSamples;
     private double spinRateSum;
@@ -180,6 +183,23 @@ public class SwivelPropellerBearingBlockEntity extends SwivelBearingBlockEntity 
     }
 
     /**
+     * @return whether this rotor is the mirror image of the other rotor of a coaxial pair: the repeater ring under it
+     * reverses the shaft, so the rotor pushes with the other handedness than the one set on it
+     */
+    public boolean isMirrored() {
+        final RepeaterRingBlockEntity repeater = this.getRepeaterRing();
+        return repeater != null && repeater.isReversing();
+    }
+
+    /**
+     * @return +1 or -1: the handedness the rotor really pushes with
+     */
+    private int handednessSign(@Nullable final RingStack rings) {
+        final boolean mirrored = rings != null && rings.repeater() != null && rings.repeater().isReversing();
+        return mirrored ? -this.handedness.get().sign : this.handedness.get().sign;
+    }
+
+    /**
      * The upper rotor of a coaxial pair turns the other way: it needs the other handedness to push the same way.
      */
     public void setThrustHandedness(final ThrustHandedness value) {
@@ -212,6 +232,8 @@ public class SwivelPropellerBearingBlockEntity extends SwivelBearingBlockEntity 
             this.hasLastRelative = false;
             this.poseSpinValid = false;
             this.momentSum.zero();
+            this.axialTorqueSum = 0.0;
+            this.axialTorque = 0.0;
             this.tiltMoment.zero();
             this.forceSum.zero();
             this.thrustVector.zero();
@@ -253,6 +275,8 @@ public class SwivelPropellerBearingBlockEntity extends SwivelBearingBlockEntity 
         }
         this.momentSum.zero();
         this.forceSum.zero();
+        this.axialTorque = this.thrustSamples > 0 ? this.axialTorqueSum / this.thrustSamples : 0.0;
+        this.axialTorqueSum = 0.0;
         final double rate = this.poseSpinValid ? this.poseSpinRate
                 : this.spinRateSamples > 0 ? this.spinRateSum / this.spinRateSamples : 0.0;
         this.thrustSum = 0.0;
@@ -442,11 +466,11 @@ public class SwivelPropellerBearingBlockEntity extends SwivelBearingBlockEntity 
             this.spinSign = this.cogSpinSign();
         }
 
-        final int sign = this.effectiveSpinSign() * this.handedness.get().sign;
+        final RingStack rings = this.getRings();
+        final int sign = this.effectiveSpinSign() * this.handednessSign(rings);
         this.thrustRef.set(this.axis).mul(sign);
         this.updateDisk(body, sign, timeStep);
 
-        final RingStack rings = this.getRings();
         SwashplateState swash = rings != null ? rings.state() : null;
         if (swash != null && swash.isNeutral()) {
             swash = null;
@@ -476,6 +500,7 @@ public class SwivelPropellerBearingBlockEntity extends SwivelBearingBlockEntity 
         this.thrustSamples++;
         this.forceSum.add(this.stepForce);
         // only the part that tilts the rotor disk, not the drag torque about the axis
+        this.axialTorqueSum += this.stepMoment.dot(this.axis);
         this.stepMoment.fma(-this.stepMoment.dot(this.axis), this.axis);
         this.momentSum.add(this.stepMoment);
     }
@@ -808,6 +833,15 @@ public class SwivelPropellerBearingBlockEntity extends SwivelBearingBlockEntity 
     }
 
     /**
+     * @return aerodynamic torque on the rotor about the bearing facing, averaged over the last tick. The drive holds
+     * the rotor against it and passes it on to the block the bearing sits on: the two rotors of a coaxial pair cancel
+     * when they are equal and opposite. Server side.
+     */
+    public double getAxialTorque() {
+        return this.axialTorque;
+    }
+
+    /**
      * @return magnitude of the tilting moment of the last tick. Server side.
      */
     public double getTiltMoment() {
@@ -916,6 +950,10 @@ public class SwivelPropellerBearingBlockEntity extends SwivelBearingBlockEntity 
         tooltip.add(Component.literal("     ").append(Component.translatable(AeroSwashplate.MOD_ID
                         + (rings != null ? ".rotor.swashplate_linked" : ".rotor.no_swashplate"))
                 .withStyle(rings != null ? ChatFormatting.GRAY : ChatFormatting.DARK_GRAY)));
+        if (rings != null && rings.repeater() != null && rings.repeater().isReversing()) {
+            tooltip.add(Component.literal("     ").append(Component.translatable(AeroSwashplate.MOD_ID + ".rotor.mirrored")
+                    .withStyle(ChatFormatting.GRAY)));
+        }
         return true;
     }
 
