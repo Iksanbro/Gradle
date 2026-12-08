@@ -107,12 +107,36 @@ public final class VisualCheck {
             case 455 -> shot("9_mount_core_side");
             case 460 -> {
                 report(level, "end");
-                finished = true;
+                // Ponder screens pause the game: the rest runs on client ticks
+                ponderTicks = 0;
             }
             default -> {
                 if (t > 160 && t % 40 == 0) {
                     report(level, "t=" + t);
                 }
+            }
+        }
+    }
+
+    private static int ponderTicks = -1;
+
+    private static void ponderTimeline() {
+        if (ponderTicks < 0) {
+            return;
+        }
+        switch (ponderTicks++) {
+            case 1 -> ponder("aeroswashplate:link_connector");
+            case 140 -> shot("p1_mount_intro");
+            case 390 -> shot("p2_mount_links");
+            case 690 -> shot("p3_mount_turning");
+            case 700 -> ponder("aeroswashplate:swashplate");
+            case 860 -> shot("p4_rings_lower");
+            case 1200 -> shot("p5_rings_upper");
+            case 1210 -> ponder("aeroswashplate:swashplate_repeater_ring");
+            case 1560 -> shot("p6_coaxial_repeater");
+            case 1840 -> shot("p7_coaxial_differential");
+            case 1850 -> finished = true;
+            default -> {
             }
         }
     }
@@ -124,6 +148,7 @@ public final class VisualCheck {
         }
         final Minecraft minecraft = Minecraft.getInstance();
         minecraft.options.hideGui = true;
+        ponderTimeline();
         final String shot = pendingShot;
         if (shot != null) {
             pendingShot = null;
@@ -134,6 +159,14 @@ public final class VisualCheck {
             AeroSwashplate.LOGGER.info("[visual] done");
             minecraft.stop();
         }
+    }
+
+    private static void ponder(final String item) {
+        final Minecraft minecraft = Minecraft.getInstance();
+        AeroSwashplate.LOGGER.info("[visual] ponder {}", item);
+        minecraft.execute(() -> minecraft.setScreen(net.createmod.ponder.foundation.ui.PonderUI.of(
+                new net.minecraft.world.item.ItemStack(net.minecraft.core.registries.BuiltInRegistries.ITEM.get(
+                        net.minecraft.resources.ResourceLocation.parse(item))))));
     }
 
     private static void shot(final String name) {

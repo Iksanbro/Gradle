@@ -53,9 +53,11 @@ public class RotorMountHubBlockEntity extends CompactRotorHubBlockEntity {
     private static final double MAX_ANGLE = Math.toRadians(80.0);
     private static final double MIN_INERTIA = 10.0;
     /**
-     * The blades are held harder than by a swivel bearing: the link moves them all the time while the rotor turns
+     * The blades are held much harder than by a swivel bearing: the link moves them all the time while the rotor
+     * turns, and something on a turning blade pushes back with a steady torque, so a softer servo stops about a
+     * degree short of small changes of pitch
      */
-    private static final double SERVO_GAIN = 4.0;
+    private static final double SERVO_GAIN = 20.0;
 
     private final List<BladeHinge> hinges = new ArrayList<>();
 

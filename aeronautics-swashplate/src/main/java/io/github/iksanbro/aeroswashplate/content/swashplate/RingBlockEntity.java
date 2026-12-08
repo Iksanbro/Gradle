@@ -51,7 +51,14 @@ public abstract class RingBlockEntity extends KineticBlockEntity implements Link
             (state, direction) -> state.hasProperty(RotatedPillarKineticBlock.AXIS)
                     && direction.getAxis() != state.getValue(RotatedPillarKineticBlock.AXIS);
 
+    /**
+     * How long an offset from a repeater ring stays without being renewed [ticks]
+     */
+    private static final long FOLLOWER_TIMEOUT = 4;
+
     private UUID ringId = UUID.randomUUID();
+    private double followerOffset;
+    private long followerOffsetTime = Long.MIN_VALUE;
     /**
      * the id this ring had before it found out it was a copy (a schematic) and took a new one
      */
@@ -171,7 +178,7 @@ public abstract class RingBlockEntity extends KineticBlockEntity implements Link
                 final BlockEntity blockEntity = level.getBlockEntity(this.worldPosition.relative(towards, distance));
                 if (blockEntity instanceof final SwivelPropellerBearingBlockEntity bearing) {
                     final RingStack rings = bearing.getRings();
-                    if (rings != null && (rings.upper() == this || rings.lower() == this)) {
+                    if (rings != null && rings.contains(this)) {
                         return bearing;
                     }
                 }
@@ -254,9 +261,58 @@ public abstract class RingBlockEntity extends KineticBlockEntity implements Link
     }
 
     /**
+     * How far the ring is moved towards the rotor at a direction (negative: away from the rotor) [blocks], without
+     * the offset a repeater ring puts on it
+     */
+    public abstract double baseLift(Vector3dc directionInBlockFrame);
+
+    /**
      * How far the ring is moved towards the rotor at a direction (negative: away from the rotor) [blocks]
      */
-    public abstract double ringLift(Vector3dc directionInBlockFrame);
+    public final double ringLift(final Vector3dc directionInBlockFrame) {
+        return this.baseLift(directionInBlockFrame) + RING_ARM * Math.toRadians(this.getFollowerOffset());
+    }
+
+    /**
+     * @return the pitch this ring gives the blades of its rotor without sails on pitch links (virtual pitch), without
+     * the offset of a repeater ring
+     */
+    public abstract SwashplateState basePitchState();
+
+    /**
+     * @return the pitch this ring gives the blades of its rotor (virtual pitch)
+     */
+    public final SwashplateState pitchState() {
+        return basePitchState().plusCollective(this.getFollowerOffset());
+    }
+
+    /**
+     * @return the cyclic phase angle that applies to this ring [deg]
+     */
+    public double phaseDegrees() {
+        return 0.0;
+    }
+
+    /**
+     * A repeater ring of the other rotor of a coaxial pair shifts this ring (its source) by the opposite of its own
+     * differential. It renews this every tick.
+     *
+     * @param degrees collective pitch, positive moves the ring towards its rotor
+     */
+    public void setFollowerOffset(final double degrees) {
+        this.followerOffset = degrees;
+        this.followerOffsetTime = this.level != null ? this.level.getGameTime() : 0;
+    }
+
+    /**
+     * @return the offset from a repeater ring [deg], 0 when no repeater follows this ring
+     */
+    public double getFollowerOffset() {
+        if (this.level == null || this.level.getGameTime() - this.followerOffsetTime > FOLLOWER_TIMEOUT) {
+            return 0.0;
+        }
+        return this.followerOffset;
+    }
 
     /**
      * @param azimuth where on the turning ring [rad], measured about the positive axis at rotor twist 0

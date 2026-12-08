@@ -21,6 +21,7 @@ import io.github.iksanbro.aeroswashplate.AeroSwashplate;
 import io.github.iksanbro.aeroswashplate.content.mount.BladeHinge;
 import io.github.iksanbro.aeroswashplate.content.mount.RotorMountHubBlockEntity;
 import io.github.iksanbro.aeroswashplate.content.pitch.BladePitchBearingBlockEntity;
+import io.github.iksanbro.aeroswashplate.content.swashplate.RepeaterRingBlockEntity;
 import io.github.iksanbro.aeroswashplate.content.swashplate.RingStack;
 import io.github.iksanbro.aeroswashplate.content.swashplate.SwashplateBlockEntity;
 import io.github.iksanbro.aeroswashplate.content.swashplate.UpperRingBlockEntity;
@@ -172,6 +173,17 @@ public class SwivelPropellerBearingBlockEntity extends SwivelBearingBlockEntity 
                 Component.translatable(AeroSwashplate.MOD_ID + ".scroll_option.thrust_direction"), this,
                 new ThrustDirectionSlot(), THRUST_DIRECTION_TYPE, "ThrustDirection");
         behaviours.add(this.handedness);
+    }
+
+    public ThrustHandedness getThrustHandedness() {
+        return this.handedness.get();
+    }
+
+    /**
+     * The upper rotor of a coaxial pair turns the other way: it needs the other handedness to push the same way.
+     */
+    public void setThrustHandedness(final ThrustHandedness value) {
+        this.handedness.setValue(value.ordinal());
     }
 
     // ------------------------------------------------------------------------------------------------------------
@@ -847,6 +859,14 @@ public class SwivelPropellerBearingBlockEntity extends SwivelBearingBlockEntity 
     public @Nullable SwashplateBlockEntity getSwashplate() {
         final RingStack rings = this.getRings();
         return rings != null ? rings.lower() : null;
+    }
+
+    /**
+     * @return the repeater ring (upper rotor of a coaxial pair)
+     */
+    public @Nullable RepeaterRingBlockEntity getRepeaterRing() {
+        final RingStack rings = this.getRings();
+        return rings != null ? rings.repeater() : null;
     }
 
     /**

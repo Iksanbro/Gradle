@@ -50,6 +50,8 @@ public final class AeroSwashplate {
                     () -> AeroConfig.stress(AeroConfig.COMPACT_BEARING_STRESS, 8.0));
             BlockStressValues.IMPACTS.register(AeroRegistry.UPPER_RING.get(),
                     () -> AeroConfig.stress(AeroConfig.UPPER_RING_STRESS, 2.0));
+            BlockStressValues.IMPACTS.register(AeroRegistry.REPEATER_RING.get(),
+                    () -> AeroConfig.stress(AeroConfig.UPPER_RING_STRESS, 2.0));
             BlockStressValues.IMPACTS.register(AeroRegistry.BLADE_PITCH_BEARING.get(),
                     () -> AeroConfig.stress(AeroConfig.PITCH_BEARING_STRESS, 2.0));
         });

@@ -92,6 +92,13 @@ public record SwashplateState(double collectiveDeg, Vector3dc cyclicDeg) {
         return this.collectiveDeg + this.cyclicDeg.dot(directionInPlateFrame);
     }
 
+    /**
+     * @return this state with more collective pitch
+     */
+    public SwashplateState plusCollective(final double degrees) {
+        return degrees == 0.0 ? this : new SwashplateState(this.collectiveDeg + degrees, new Vector3d(this.cyclicDeg));
+    }
+
     public boolean isNeutral() {
         return this.collectiveDeg == 0.0 && this.cyclicDeg.lengthSquared() == 0.0;
     }

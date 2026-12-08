@@ -75,7 +75,8 @@ public class UpperRingBlockEntity extends RingBlockEntity {
         behaviours.add(this.mode);
 
         this.link = new RingLinkBehaviour(this, LINK_TYPE, "Link",
-                new RingFaceSlot(2, 5, 0.35f, null), new RingFaceSlot(2, 11, 0.35f, null), this::setWireless);
+                new RingFaceSlot(2, 5, 0.35f, null), new RingFaceSlot(2, 11, 0.35f, null), this::setWireless)
+                .titled(Component.translatable(AeroSwashplate.MOD_ID + ".frequency.collective"));
         behaviours.add(this.link);
     }
 
@@ -91,6 +92,10 @@ public class UpperRingBlockEntity extends RingBlockEntity {
         return List.of(this.link);
     }
 
+    public void setPitchRange(final int degrees) {
+        this.pitchRange.setValue(degrees);
+    }
+
     public RingLinkBehaviour getLink() {
         return this.link;
     }
@@ -99,7 +104,8 @@ public class UpperRingBlockEntity extends RingBlockEntity {
     public void tick() {
         super.tick();
         final Level level = this.getLevel();
-        if (level == null || level.isClientSide) {
+        // (in a Ponder scene the client level is all there is)
+        if (level == null || level.isClientSide && !this.isVirtual()) {
             return;
         }
         this.target = this.mode.get().map(this.getSignal()) * this.pitchRange.getValue();
@@ -175,10 +181,22 @@ public class UpperRingBlockEntity extends RingBlockEntity {
      * Raised towards the rotor by the collective, and tilted like the lower ring under it.
      */
     @Override
-    public double ringLift(final Vector3dc directionInBlockFrame) {
+    public double baseLift(final Vector3dc directionInBlockFrame) {
         final SwashplateBlockEntity lower = this.getLowerRing();
         final double tilt = lower != null ? lower.ringLift(directionInBlockFrame) : 0.0;
         return RING_ARM * Math.toRadians(this.collective) + tilt;
+    }
+
+    @Override
+    public SwashplateState basePitchState() {
+        final SwashplateBlockEntity lower = this.getLowerRing();
+        return (lower != null ? lower.pitchState() : SwashplateState.NEUTRAL).plusCollective(this.collective);
+    }
+
+    @Override
+    public double phaseDegrees() {
+        final SwashplateBlockEntity lower = this.getLowerRing();
+        return lower != null ? lower.getPhaseDegrees() : 0.0;
     }
 
     @Override

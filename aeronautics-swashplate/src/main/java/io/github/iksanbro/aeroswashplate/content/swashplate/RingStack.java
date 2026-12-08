@@ -5,16 +5,14 @@ import net.minecraft.core.Direction;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import org.jetbrains.annotations.Nullable;
-import org.joml.Vector3d;
 
 /**
- * The rings on the shaft next to a rotor bearing: the upper ring right next to the bearing, the lower ring next to it
- * (or right next to the bearing without an upper ring).
+ * The rings on the shaft next to a rotor bearing.
  *
- * @param upper the upper ring (collective), if any
- * @param lower the lower ring (cyclic), if any
+ * @param first       the ring right next to the bearing: an upper ring, a repeater ring or a lower ring
+ * @param lowerBehind the lower ring behind an upper ring, if any
  */
-public record RingStack(@Nullable UpperRingBlockEntity upper, @Nullable SwashplateBlockEntity lower) {
+public record RingStack(RingBlockEntity first, @Nullable SwashplateBlockEntity lowerBehind) {
 
     /**
      * @param from the bearing
@@ -22,30 +20,45 @@ public record RingStack(@Nullable UpperRingBlockEntity upper, @Nullable Swashpla
      */
     public static @Nullable RingStack find(final Level level, final BlockPos from, final Direction away) {
         final BlockEntity first = level.getBlockEntity(from.relative(away));
-        if (first instanceof final UpperRingBlockEntity upper && upper.getAxis() == away.getAxis()) {
-            final BlockEntity second = level.getBlockEntity(from.relative(away, 2));
-            final SwashplateBlockEntity lower = second instanceof final SwashplateBlockEntity ring && ring.getAxis() == away.getAxis()
-                    ? ring : null;
-            return new RingStack(upper, lower);
+        if (!(first instanceof final RingBlockEntity ring) || ring.getAxis() != away.getAxis()) {
+            return null;
         }
-        if (first instanceof final SwashplateBlockEntity lower && lower.getAxis() == away.getAxis()) {
-            return new RingStack(null, lower);
+        SwashplateBlockEntity behind = null;
+        if (ring instanceof UpperRingBlockEntity
+                && level.getBlockEntity(from.relative(away, 2)) instanceof final SwashplateBlockEntity lower
+                && lower.getAxis() == away.getAxis()) {
+            behind = lower;
         }
-        return null;
+        return new RingStack(ring, behind);
+    }
+
+    public @Nullable UpperRingBlockEntity upper() {
+        return this.first instanceof final UpperRingBlockEntity upper ? upper : null;
+    }
+
+    public @Nullable RepeaterRingBlockEntity repeater() {
+        return this.first instanceof final RepeaterRingBlockEntity repeater ? repeater : null;
     }
 
     /**
-     * @return the pitch both rings together give (the lower ring tilts, the upper ring adds its collective)
+     * @return the lower ring (servos, cyclic pitch) of this stack
+     */
+    public @Nullable SwashplateBlockEntity lower() {
+        return this.first instanceof final SwashplateBlockEntity lower ? lower : this.lowerBehind;
+    }
+
+    public boolean contains(final RingBlockEntity ring) {
+        return this.first == ring || this.lowerBehind == ring;
+    }
+
+    /**
+     * @return the pitch the rings give the blades of the rotor
      */
     public SwashplateState state() {
-        final SwashplateState base = this.lower != null ? this.lower.getState() : SwashplateState.NEUTRAL;
-        if (this.upper == null) {
-            return base;
-        }
-        return new SwashplateState(base.collectiveDeg() + this.upper.getCollectiveDegrees(), new Vector3d(base.cyclicDeg()));
+        return this.first.pitchState();
     }
 
     public double phaseDegrees() {
-        return this.lower != null ? this.lower.getPhaseDegrees() : 0.0;
+        return this.first.phaseDegrees();
     }
 }

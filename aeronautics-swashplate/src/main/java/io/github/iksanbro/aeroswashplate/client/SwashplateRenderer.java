@@ -65,7 +65,9 @@ public class SwashplateRenderer<T extends RingBlockEntity> implements BlockEntit
 
         final Direction towards = ring.towardsRotor();
         final Vector3d t = new Vector3d(towards.getStepX(), towards.getStepY(), towards.getStepZ());
-        final double twist = ring.findBearing() != null ? ring.rotorTwist(true)
+        // with an assembled rotor the ring turns with it, otherwise with its shaft
+        final var bearing = ring.findBearing();
+        final double twist = bearing != null && bearing.isAssembled() ? ring.rotorTwist(true)
                 : KineticBlockEntityRenderer.getAngleForBe(ring, ring.getBlockPos(), ring.getAxis());
 
         final boolean turning;

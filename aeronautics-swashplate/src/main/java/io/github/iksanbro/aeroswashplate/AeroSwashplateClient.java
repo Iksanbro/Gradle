@@ -12,6 +12,8 @@ import net.neoforged.fml.common.Mod;
 import net.neoforged.fml.event.lifecycle.FMLClientSetupEvent;
 import io.github.iksanbro.aeroswashplate.client.FrequencySlotHover;
 import io.github.iksanbro.aeroswashplate.client.LinkRenderer;
+import io.github.iksanbro.aeroswashplate.client.ponder.AeroPonderPlugin;
+import net.createmod.ponder.foundation.PonderIndex;
 import io.github.iksanbro.aeroswashplate.client.SwashplateRenderer;
 import net.neoforged.neoforge.client.event.EntityRenderersEvent;
 import net.neoforged.neoforge.common.NeoForge;
@@ -24,6 +26,7 @@ public final class AeroSwashplateClient {
         modBus.addListener(AeroSwashplateClient::clientSetup);
         NeoForge.EVENT_BUS.addListener(LinkRenderer::onRenderLevel);
         NeoForge.EVENT_BUS.addListener(FrequencySlotHover::onClientTick);
+        PonderIndex.addPlugin(new AeroPonderPlugin());
     }
 
     private static void registerRenderers(final EntityRenderersEvent.RegisterRenderers event) {
@@ -32,6 +35,7 @@ public final class AeroSwashplateClient {
         event.registerBlockEntityRenderer(AeroRegistry.BLADE_PITCH_BEARING_BE.get(), SwivelBearingRenderer::new);
         event.registerBlockEntityRenderer(AeroRegistry.SWASHPLATE_BE.get(), SwashplateRenderer::new);
         event.registerBlockEntityRenderer(AeroRegistry.UPPER_RING_BE.get(), SwashplateRenderer::new);
+        event.registerBlockEntityRenderer(AeroRegistry.REPEATER_RING_BE.get(), SwashplateRenderer::new);
     }
 
     @SuppressWarnings("deprecation")
@@ -53,12 +57,17 @@ public final class AeroSwashplateClient {
                     .factory(SingleAxisRotatingVisual::shaft)
                     .skipVanillaRender(be -> false)
                     .apply();
+            SimpleBlockEntityVisualizer.builder(AeroRegistry.REPEATER_RING_BE.get())
+                    .factory(SingleAxisRotatingVisual::shaft)
+                    .skipVanillaRender(be -> false)
+                    .apply();
 
             ItemBlockRenderTypes.setRenderLayer(AeroRegistry.SWIVEL_PROPELLER_BEARING.get(), RenderType.cutoutMipped());
             ItemBlockRenderTypes.setRenderLayer(AeroRegistry.COMPACT_ROTOR_BEARING.get(), RenderType.cutoutMipped());
             ItemBlockRenderTypes.setRenderLayer(AeroRegistry.BLADE_PITCH_BEARING.get(), RenderType.cutoutMipped());
             ItemBlockRenderTypes.setRenderLayer(AeroRegistry.SWASHPLATE.get(), RenderType.cutoutMipped());
             ItemBlockRenderTypes.setRenderLayer(AeroRegistry.UPPER_RING.get(), RenderType.cutoutMipped());
+            ItemBlockRenderTypes.setRenderLayer(AeroRegistry.REPEATER_RING.get(), RenderType.cutoutMipped());
             ItemBlockRenderTypes.setRenderLayer(AeroRegistry.ROTOR_MOUNT.get(), RenderType.cutoutMipped());
             ItemBlockRenderTypes.setRenderLayer(AeroRegistry.ROTOR_MOUNT_HUB.get(), RenderType.cutoutMipped());
             ItemBlockRenderTypes.setRenderLayer(AeroRegistry.LINK_CONNECTOR.get(), RenderType.cutoutMipped());

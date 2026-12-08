@@ -64,7 +64,8 @@ public final class FrequencySlotHover {
                 Outliner.getInstance().showOutline(Pair.of(first, pos), box.transform(slot)).highlightFace(face);
                 if (isHovered) {
                     final List<MutableComponent> tip = new ArrayList<>();
-                    tip.add(label.copy());
+                    tip.add(link.title().copy());
+                    tip.add(label.copy().withStyle(net.minecraft.ChatFormatting.GRAY));
                     tip.add(Component.translatable(empty ? "create.logistics.filter.click_to_set" : "create.logistics.filter.click_to_replace"));
                     CreateClient.VALUE_SETTINGS_HANDLER.showHoverTip(tip);
                 }

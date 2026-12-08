@@ -7,6 +7,7 @@ import com.simibubi.create.foundation.blockEntity.behaviour.BehaviourType;
 import net.createmod.catnip.data.Couple;
 import net.minecraft.core.HolderLookup;
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.network.chat.Component;
 import net.minecraft.world.item.ItemStack;
 import org.apache.commons.lang3.tuple.Pair;
 
@@ -25,6 +26,7 @@ public class RingLinkBehaviour extends LinkBehaviour {
     private final IntConsumer callback;
     private final RingFaceSlot first;
     private final RingFaceSlot second;
+    private Component title;
 
     public RingLinkBehaviour(final SmartBlockEntity blockEntity, final BehaviourType<?> type, final String key,
                              final RingFaceSlot first, final RingFaceSlot second, final IntConsumer callback) {
@@ -34,6 +36,18 @@ public class RingLinkBehaviour extends LinkBehaviour {
         this.callback = callback;
         this.first = first;
         this.second = second;
+    }
+
+    /**
+     * @param newTitle what the frequency is for, shown when the slots are looked at
+     */
+    public RingLinkBehaviour titled(final Component newTitle) {
+        this.title = newTitle;
+        return this;
+    }
+
+    public Component title() {
+        return this.title != null ? this.title : Component.translatable("create.logistics.frequency");
     }
 
     public RingFaceSlot slot(final boolean firstSlot) {

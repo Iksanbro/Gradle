@@ -8,6 +8,7 @@
     "aeroswashplate:rotor_mount",
     "aeroswashplate:rotor_mount_hub",
     "aeroswashplate:link_connector",
-    "aeroswashplate:swashplate_upper_ring"
+    "aeroswashplate:swashplate_upper_ring",
+    "aeroswashplate:swashplate_repeater_ring"
   ]
 }

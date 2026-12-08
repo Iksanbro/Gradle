@@ -443,6 +443,27 @@ public final class LinkageGameTests {
                     }
                     helper.assertTrue(Math.abs(min) > 2.0 && Math.signum(min) == Math.signum(max) && max - min < 1.0,
                             "every blade should get the same pitch, " + info);
+                    upper.setPitchRange(7);
+                })
+                .thenExecuteAfter(40, () -> {
+                    // a small change is followed too
+                    final RotorMountHubBlockEntity hub = ((RotorMountBlockEntity) helper.getBlockEntity(mountPos)).getHub();
+                    final String info = String.format(Locale.ROOT, "collective=%.2f%s", upper.getCollectiveDegrees(), hinges(hub));
+                    AeroSwashplate.LOGGER.info("[gametest] upperRingPitchesEveryBlade (range 7): {}", info);
+                    for (final BladeHinge hinge : hub.getHinges()) {
+                        helper.assertTrue(Math.abs(Math.toDegrees(hub.measuredAngle(hinge) - hinge.angle())) < 1.0,
+                                "the blades should follow a small change, " + info);
+                    }
+                    upper.setPitchRange(10);
+                    helper.setBlock(upperPos.north(), Blocks.AIR);
+                })
+                .thenExecuteAfter(40, () -> {
+                    final RotorMountHubBlockEntity hub = ((RotorMountBlockEntity) helper.getBlockEntity(mountPos)).getHub();
+                    final String info = String.format(Locale.ROOT, "collective=%.2f%s", upper.getCollectiveDegrees(), hinges(hub));
+                    AeroSwashplate.LOGGER.info("[gametest] upperRingPitchesEveryBlade (lowered again): {}", info);
+                    for (final BladeHinge hinge : hub.getHinges()) {
+                        helper.assertTrue(Math.abs(Math.toDegrees(hub.measuredAngle(hinge))) < 1.0, "the blades should come back, " + info);
+                    }
                     helper.setBlock(lowerPos.north(), Blocks.REDSTONE_BLOCK);
                 })
                 .thenExecuteAfter(20, () -> {
@@ -603,6 +624,89 @@ public final class LinkageGameTests {
                     final var shape = helper.getBlockState(mountPos).getCollisionShape(helper.getLevel(), helper.absolutePos(mountPos));
                     helper.assertTrue(Math.abs(shape.bounds().minX - 3 / 16.0) < 1.0e-6 && Math.abs(shape.bounds().maxX - 13 / 16.0) < 1.0e-6
                             && shape.bounds().minY == 0.0 && shape.bounds().maxY == 1.0, "the core should stay, " + shape.bounds());
+                })
+                .thenSucceed();
+    }
+
+    /**
+     * Coaxial: lower ring, upper ring, lower rotor mount, a gearbox (turns the rest the other way), repeater ring,
+     * upper rotor mount. The rotors turn in opposite directions; the upper ring changes the pitch of both rotors;
+     * the differential on the repeater gives the upper rotor more thrust and the lower one less.
+     */
+    @GameTest(template = EMPTY, timeoutTicks = 600)
+    public static void coaxialRotorsWithRepeaterRing(final GameTestHelper helper) {
+        final BlockPos lowerPos = new BlockPos(4, 1, 4);
+        final BlockPos upperPos = lowerPos.above();
+        final BlockPos mount1 = upperPos.above();
+        final BlockPos gearbox = mount1.above();
+        final BlockPos repeaterPos = gearbox.above();
+        final BlockPos mount2 = repeaterPos.above();
+        helper.setBlock(lowerPos, AeroRegistry.SWASHPLATE.get().defaultBlockState().setValue(RotatedPillarKineticBlock.AXIS, Direction.Axis.Y));
+        helper.setBlock(upperPos, AeroRegistry.UPPER_RING.get().defaultBlockState().setValue(RotatedPillarKineticBlock.AXIS, Direction.Axis.Y));
+        helper.setBlock(mount1, AeroRegistry.ROTOR_MOUNT.get().defaultBlockState().setValue(SwivelBearingBlock.FACING, Direction.UP));
+        helper.setBlock(gearbox, AllBlocks.GEARBOX.getDefaultState().setValue(RotatedPillarKineticBlock.AXIS, Direction.Axis.X));
+        helper.setBlock(repeaterPos, AeroRegistry.REPEATER_RING.get().defaultBlockState().setValue(RotatedPillarKineticBlock.AXIS, Direction.Axis.Y));
+        helper.setBlock(mount2, AeroRegistry.ROTOR_MOUNT.get().defaultBlockState().setValue(SwivelBearingBlock.FACING, Direction.UP));
+        final io.github.iksanbro.aeroswashplate.content.swashplate.UpperRingBlockEntity upper = helper.getBlockEntity(upperPos);
+        final io.github.iksanbro.aeroswashplate.content.swashplate.RepeaterRingBlockEntity repeater = helper.getBlockEntity(repeaterPos);
+        // blades with a connector on the leading edge: the lower rotor turns right-handed about +Y, the upper one the other way
+        for (final Direction side : Direction.Plane.HORIZONTAL) {
+            for (int r = 1; r <= 2; r++) {
+                helper.setBlock(mount1.relative(side, r), sail());
+                helper.setBlock(mount2.relative(side, r), sail());
+            }
+            final BlockPos c1 = mount1.relative(side, 2).relative(side.getCounterClockWise());
+            final BlockPos c2 = mount2.relative(side, 2).relative(side.getClockWise());
+            helper.setBlock(c1, connector(side.getCounterClockWise()));
+            helper.setBlock(c2, connector(side.getClockWise()));
+            helper.assertTrue(LinkManager.connect(helper.getBlockEntity(c1), upper) == LinkManager.Result.OK, "link lower rotor");
+            helper.assertTrue(LinkManager.connect(helper.getBlockEntity(c2), repeater) == LinkManager.Result.OK, "link upper rotor");
+        }
+        final double[] thrust = new double[4];
+        // turning the other way, the upper rotor needs the other thrust direction to push down like the lower one
+        final RotorMountBlockEntity upperMount = helper.getBlockEntity(mount2);
+        upperMount.setThrustHandedness(io.github.iksanbro.aeroswashplate.content.rotor.ThrustHandedness.LEFT_HANDED);
+
+        helper.startSequence()
+                .thenExecuteAfter(2, () -> addMotor(helper, lowerPos.below(), 32))
+                .thenExecuteAfter(60, () -> {
+                    final RotorMountBlockEntity m1 = helper.getBlockEntity(mount1);
+                    final RotorMountBlockEntity m2 = helper.getBlockEntity(mount2);
+                    final String info = String.format(Locale.ROOT, "rpm %.1f / %.1f thrust %.1f / %.1f source=%s rings2=%s",
+                            m1.getRotorRpm(), m2.getRotorRpm(), m1.getRotorThrust(), m2.getRotorThrust(), repeater.findSource(),
+                            m2.getRings() != null ? m2.getRings().first() : null);
+                    AeroSwashplate.LOGGER.info("[gametest] coaxial (neutral): {}", info);
+                    helper.assertTrue(m1.isAssembled() && m2.isAssembled(), "both rotors should be assembled, " + info);
+                    helper.assertTrue(Math.abs(m1.getRotorRpm() - 32) < 3 && Math.abs(m2.getRotorRpm() + 32) < 3,
+                            "the rotors should turn in opposite directions, " + info);
+                    helper.assertTrue(repeater.findSource() == upper && m2.getRepeaterRing() == repeater,
+                            "the repeater should repeat the upper ring of the lower rotor, " + info);
+                    thrust[0] = m1.getRotorThrust();
+                    thrust[1] = m2.getRotorThrust();
+                    helper.setBlock(upperPos.north(), Blocks.REDSTONE_BLOCK);
+                })
+                .thenExecuteAfter(40, () -> {
+                    final RotorMountBlockEntity m1 = helper.getBlockEntity(mount1);
+                    final RotorMountBlockEntity m2 = helper.getBlockEntity(mount2);
+                    final String info = String.format(Locale.ROOT, "thrust %.1f -> %.1f / %.1f -> %.1f%s |%s", thrust[0], m1.getRotorThrust(),
+                            thrust[1], m2.getRotorThrust(), hinges(m1.getHub()), hinges(m2.getHub()));
+                    AeroSwashplate.LOGGER.info("[gametest] coaxial (collective): {}", info);
+                    helper.assertTrue(m1.getRotorThrust() > thrust[0] * 1.2 && m2.getRotorThrust() > thrust[1] * 1.2,
+                            "raising the upper ring should raise the thrust of both rotors, " + info);
+                    thrust[2] = m1.getRotorThrust();
+                    thrust[3] = m2.getRotorThrust();
+                    helper.setBlock(repeaterPos.north(), Blocks.REDSTONE_BLOCK);
+                })
+                .thenExecuteAfter(40, () -> {
+                    final RotorMountBlockEntity m1 = helper.getBlockEntity(mount1);
+                    final RotorMountBlockEntity m2 = helper.getBlockEntity(mount2);
+                    final String info = String.format(Locale.ROOT, "differential=%.2f offset=%.2f thrust %.1f -> %.1f / %.1f -> %.1f%s",
+                            repeater.getDifferentialDegrees(), upper.getFollowerOffset(),
+                            thrust[2], m1.getRotorThrust(), thrust[3], m2.getRotorThrust(), hinges(m1.getHub()));
+                    AeroSwashplate.LOGGER.info("[gametest] coaxial (differential): {}", info);
+                    helper.assertTrue(Math.abs(repeater.getDifferentialDegrees() - 5.0) < 0.01, "the differential should be set, " + info);
+                    helper.assertTrue(m2.getRotorThrust() > thrust[3] * 1.05 && m1.getRotorThrust() < thrust[2] * 0.95,
+                            "the upper rotor should get more and the lower one less, " + info);
                 })
                 .thenSucceed();
     }

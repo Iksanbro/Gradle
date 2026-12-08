@@ -99,7 +99,9 @@ public class SwashplateBlockEntity extends RingBlockEntity {
         for (final Direction side : Direction.values()) {
             final RingLinkBehaviour link = new RingLinkBehaviour(this, LINK_TYPES.get(side), "Link" + capitalize(side.getName()),
                     new RingFaceSlot(2, 5, 0.35f, side), new RingFaceSlot(2, 11, 0.35f, side),
-                    strength -> this.setWireless(side, strength));
+                    strength -> this.setWireless(side, strength))
+                    .titled(Component.translatable(AeroSwashplate.MOD_ID + ".frequency.side",
+                            Component.translatable(AeroSwashplate.MOD_ID + ".direction." + side.getName())));
             this.links.put(side, link);
             behaviours.add(link);
         }
@@ -179,8 +181,18 @@ public class SwashplateBlockEntity extends RingBlockEntity {
      * A side with more pitch moves away from the rotor: the ring leans towards the powered side.
      */
     @Override
-    public double ringLift(final Vector3dc directionInBlockFrame) {
+    public double baseLift(final Vector3dc directionInBlockFrame) {
         return -RING_ARM * Math.toRadians(this.getState().pitchAt(directionInBlockFrame));
+    }
+
+    @Override
+    public SwashplateState basePitchState() {
+        return this.getState();
+    }
+
+    @Override
+    public double phaseDegrees() {
+        return this.getPhaseDegrees();
     }
 
     @Override
