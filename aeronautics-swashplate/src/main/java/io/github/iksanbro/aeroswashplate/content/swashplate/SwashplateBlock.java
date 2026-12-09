@@ -15,7 +15,7 @@ public class SwashplateBlock extends AbstractRingBlock<SwashplateBlockEntity> {
     /**
      * the casing at the end away from the rotor, the sleeve round the shaft up to the end facing the rotor, where the ring is
      */
-    private static final VoxelShape SHAPE = Shapes.or(Block.box(0, 0, 0, 16, 8, 16), Block.box(5.5, 8, 5.5, 10.5, 16, 10.5));
+    private static final VoxelShape SHAPE = Shapes.or(Block.box(0, 0, 0, 16, 6, 16), Block.box(5.5, 6, 5.5, 10.5, 16, 10.5));
 
     public SwashplateBlock(final Properties properties) {
         super(properties, SHAPE);

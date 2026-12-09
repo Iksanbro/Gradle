@@ -62,6 +62,7 @@ public final class VisualCheck {
     private static BlockPos smallMount;
     private static BlockPos horizontalMount;
     private static BlockPos coaxialRepeater;
+    private static BlockPos pairTilt;
 
     private VisualCheck() {
     }
@@ -119,7 +120,19 @@ public final class VisualCheck {
             case 506 -> shot("12_horizontal_rings_closeup");
             case 508 -> look(level, player, coaxialRepeater.below(), 1.9, 0.1, 1.3);
             case 522 -> shot("13_tie_rods");
-            case 526 -> {
+            case 528 -> look(level, player, pairTilt, 1.5, 0.7, 1.1);
+            case 542 -> shot("14_pair_rest");
+            case 543 -> level.setBlock(pairTilt.above().east(), Blocks.REDSTONE_BLOCK.defaultBlockState(), 3);
+            case 580 -> shot("15_pair_up");
+            case 581 -> {
+                if (level.getBlockEntity(pairTilt.above()) instanceof final UpperRingBlockEntity pairThrust) {
+                    pairThrust.setPitchRange(-45);
+                }
+            }
+            case 640 -> shot("16_pair_down");
+            case 641 -> level.setBlock(pairTilt.north(), Blocks.REDSTONE_BLOCK.defaultBlockState(), 3);
+            case 670 -> shot("17_pair_down_tilted");
+            case 672 -> {
                 report(level, "end");
                 // Ponder screens pause the game: the rest runs on client ticks
                 ponderTicks = 0;
@@ -296,6 +309,19 @@ public final class VisualCheck {
             coaxialMotor.getBehaviour(ScrollValueBehaviour.TYPE).setValue(6);
         }
         level.setBlock(coaxialRepeater.below(2).west(), Blocks.REDSTONE_BLOCK.defaultBlockState(), 3);
+
+        // a tilt ring with a thrust ring on it and a long travel: the two rings must move as one, across the joint
+        pairTilt = base.offset(-6, 0, -6);
+        level.setBlock(pairTilt.below(), AllBlocks.CREATIVE_MOTOR.getDefaultState().setValue(DirectionalKineticBlock.FACING, Direction.UP), 3);
+        level.setBlock(pairTilt, AeroRegistry.SWASHPLATE.get().defaultBlockState().setValue(RotatedPillarKineticBlock.AXIS, Direction.Axis.Y), 3);
+        level.setBlock(pairTilt.above(), AeroRegistry.UPPER_RING.get().defaultBlockState().setValue(RotatedPillarKineticBlock.AXIS, Direction.Axis.Y), 3);
+        level.setBlock(pairTilt.above(2), AllBlocks.SHAFT.getDefaultState().setValue(RotatedPillarKineticBlock.AXIS, Direction.Axis.Y), 3);
+        if (level.getBlockEntity(pairTilt.below()) instanceof final SmartBlockEntity pairMotor) {
+            pairMotor.getBehaviour(ScrollValueBehaviour.TYPE).setValue(32);
+        }
+        if (level.getBlockEntity(pairTilt.above()) instanceof final UpperRingBlockEntity pairThrust) {
+            pairThrust.setPitchRange(45);
+        }
 
         // two connectors on two blocks, linked to each other
         connectorPair = base.offset(-4, 0, -3);

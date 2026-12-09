@@ -98,24 +98,24 @@ public class RepeaterRingBlockEntity extends RingBlockEntity {
 
         this.range = new KeyedScrollValueBehaviour(
                 Component.translatable(AeroSwashplate.MOD_ID + ".repeater.range"), this,
-                new RingFaceSlot(14, 8, 0.3f, null), RANGE_TYPE, "DifferentialRange");
+                new RingFaceSlot(14.5, 8, 0.24f, null), RANGE_TYPE, "DifferentialRange");
         this.range.between(-45, 45);
         this.range.value = 5;
         this.range.withFormatter(v -> v + "°");
         behaviours.add(this.range);
 
         this.plus = new RingLinkBehaviour(this, PLUS_TYPE, "LinkPlus",
-                new RingFaceSlot(2, 3.5, 0.3f, null), new RingFaceSlot(2, 12.5, 0.3f, null), s -> this.setWireless(0, s))
+                new RingFaceSlot(1.5, 3.5, 0.24f, null), new RingFaceSlot(1.5, 12.5, 0.24f, null), s -> this.setWireless(0, s))
                 .titled(Component.translatable(AeroSwashplate.MOD_ID + ".frequency.plus"));
         behaviours.add(this.plus);
         this.minus = new RingLinkBehaviour(this, MINUS_TYPE, "LinkMinus",
-                new RingFaceSlot(14, 3.5, 0.3f, null), new RingFaceSlot(14, 12.5, 0.3f, null), s -> this.setWireless(1, s))
+                new RingFaceSlot(14.5, 3.5, 0.24f, null), new RingFaceSlot(14.5, 12.5, 0.24f, null), s -> this.setWireless(1, s))
                 .titled(Component.translatable(AeroSwashplate.MOD_ID + ".frequency.minus"));
         behaviours.add(this.minus);
 
         this.reverse = new KeyedScrollOptionBehaviour<>(ReverseMode.class,
                 Component.translatable(AeroSwashplate.MOD_ID + ".repeater.reverse"), this,
-                new RingFaceSlot(2, 8, 0.3f, null), REVERSE_TYPE, "Reverse");
+                new RingFaceSlot(1.5, 8, 0.24f, null), REVERSE_TYPE, "Reverse");
         this.reverse.withCallback(v -> this.onReverseChanged());
         behaviours.add(this.reverse);
     }

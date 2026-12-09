@@ -33,18 +33,27 @@ def write(path, data):
 # the tilt ring: casing at the bottom (away from the rotor), the sleeve up to the top, where its ring meets the thrust ring
 tilt = body({'casing': 'create:block/brass_casing', 'opening': 'create:block/brass_gearbox', 'sleeve': 'create:block/brass_block',
              'particle': 'create:block/brass_casing'}, [
-    box([0, 0, 0], [16, 8, 16], '#casing', '#casing', '#opening', cull_down='down', uv_side=[0, 8, 16, 16]),
-    box([5.5, 8, 5.5], [10.5, 16, 10.5], '#sleeve', '#sleeve', '#sleeve', cull_up='up'),
+    box([0, 0, 0], [16, 6, 16], '#casing', '#casing', '#opening', cull_down='down', uv_side=[0, 10, 16, 16]),
+    box([5.5, 6, 5.5], [10.5, 16, 10.5], '#sleeve', '#sleeve', '#sleeve', cull_up='up'),
 ])
 write('models/block/swashplate/body.json', tilt)
 
 # the thrust ring: casing at the top (towards the rotor), the sleeve down to the bottom, where its ring rides on the tilt ring
 thrust = body({'casing': 'create:block/copper_casing', 'opening': 'create:block/brass_gearbox', 'sleeve': 'create:block/industrial_iron_block',
                'particle': 'create:block/copper_casing'}, [
-    box([0, 8, 0], [16, 16, 16], '#casing', '#opening', '#casing', cull_up='up', uv_side=[0, 0, 16, 8]),
-    box([5.5, 0, 5.5], [10.5, 8, 10.5], '#sleeve', '#sleeve', '#sleeve', cull_down='down'),
+    box([0, 10, 0], [16, 16, 16], '#casing', '#opening', '#casing', cull_up='up', uv_side=[0, 0, 16, 6]),
+    box([5.5, 0, 5.5], [10.5, 10, 10.5], '#sleeve', '#sleeve', '#sleeve', cull_down='down'),
 ])
 write('models/block/swashplate_upper_ring/body.json', thrust)
+
+# the repeater: thin caps on both ends, its two rings between them
+repeater = body({'casing': 'create:block/railway_casing', 'opening': 'create:block/brass_gearbox', 'sleeve': 'create:block/industrial_iron_block',
+                 'particle': 'create:block/railway_casing'}, [
+    box([0, 0, 0], [16, 3, 16], '#casing', '#casing', '#opening', cull_down='down', uv_side=[0, 13, 16, 16]),
+    box([0, 13, 0], [16, 16, 16], '#casing', '#opening', '#casing', cull_up='up', uv_side=[0, 0, 16, 3]),
+    box([5.5, 3, 5.5], [10.5, 13, 10.5], '#sleeve', '#sleeve', '#sleeve'),
+])
+write('models/block/swashplate_repeater_ring/body.json', repeater)
 
 # item rings: where the turning ring sits
 def ring_item(textures, y0, ball_y0):

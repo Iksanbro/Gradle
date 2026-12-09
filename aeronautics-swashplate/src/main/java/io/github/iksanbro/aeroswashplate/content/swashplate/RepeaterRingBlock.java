@@ -14,8 +14,8 @@ public class RepeaterRingBlock extends AbstractRingBlock<RepeaterRingBlockEntity
     /**
      * a casing at both ends, the two rings between them
      */
-    private static final VoxelShape SHAPE = Shapes.or(Block.box(0, 0, 0, 16, 4, 16), Block.box(0, 12, 0, 16, 16, 16),
-            Block.box(5.5, 4, 5.5, 10.5, 12, 10.5));
+    private static final VoxelShape SHAPE = Shapes.or(Block.box(0, 0, 0, 16, 3, 16), Block.box(0, 13, 0, 16, 16, 16),
+            Block.box(5.5, 3, 5.5, 10.5, 13, 10.5));
 
     public RepeaterRingBlock(final Properties properties) {
         super(properties, SHAPE);

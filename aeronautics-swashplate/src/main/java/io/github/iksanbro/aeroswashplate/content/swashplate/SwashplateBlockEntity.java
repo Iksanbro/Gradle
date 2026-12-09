@@ -73,7 +73,7 @@ public class SwashplateBlockEntity extends RingBlockEntity {
         // on the casing (the end away from the rotor): frequencies in the row at the end, settings in the row above them
         this.pitchRange = new KeyedScrollValueBehaviour(
                 Component.translatable(AeroSwashplate.MOD_ID + ".swashplate.pitch_range"), this,
-                new RingFaceSlot(6, 3.5, 0.3f, null), RANGE_TYPE, "PitchRange");
+                new RingFaceSlot(4.4, 3.5, 0.26f, null), RANGE_TYPE, "PitchRange");
         // negative: the ring and the pitch go the other way
         this.pitchRange.between(-45, 45);
         this.pitchRange.value = 10;
@@ -82,12 +82,12 @@ public class SwashplateBlockEntity extends RingBlockEntity {
 
         this.mixing = new KeyedScrollOptionBehaviour<>(MixingMode.class,
                 Component.translatable(AeroSwashplate.MOD_ID + ".swashplate.mixing"), this,
-                new RingFaceSlot(6, 8, 0.3f, null), MIXING_TYPE, "Mixing");
+                new RingFaceSlot(4.4, 8, 0.26f, null), MIXING_TYPE, "Mixing");
         behaviours.add(this.mixing);
 
         this.phase = new KeyedScrollValueBehaviour(
                 Component.translatable(AeroSwashplate.MOD_ID + ".swashplate.phase"), this,
-                new RingFaceSlot(6, 12.5, 0.3f, null), PHASE_TYPE, "Phase");
+                new RingFaceSlot(4.4, 12.5, 0.26f, null), PHASE_TYPE, "Phase");
         this.phase.between(-180, 180);
         this.phase.value = 0;
         this.phase.withFormatter(v -> v + "°");
@@ -98,7 +98,7 @@ public class SwashplateBlockEntity extends RingBlockEntity {
         this.links = new EnumMap<>(Direction.class);
         for (final Direction side : Direction.values()) {
             final RingLinkBehaviour link = new RingLinkBehaviour(this, LINK_TYPES.get(side), "Link" + capitalize(side.getName()),
-                    new RingFaceSlot(2, 5, 0.35f, side), new RingFaceSlot(2, 11, 0.35f, side),
+                    new RingFaceSlot(1.6, 5, 0.28f, side), new RingFaceSlot(1.6, 11, 0.28f, side),
                     strength -> this.setWireless(side, strength))
                     .titled(Component.translatable(AeroSwashplate.MOD_ID + ".frequency.side",
                             Component.translatable(AeroSwashplate.MOD_ID + ".direction." + side.getName())));

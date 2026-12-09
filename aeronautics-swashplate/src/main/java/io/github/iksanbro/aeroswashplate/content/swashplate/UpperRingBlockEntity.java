@@ -63,7 +63,7 @@ public class UpperRingBlockEntity extends RingBlockEntity {
 
         this.pitchRange = new KeyedScrollValueBehaviour(
                 Component.translatable(AeroSwashplate.MOD_ID + ".upper_ring.pitch_range"), this,
-                new RingFaceSlot(14, 5, 0.3f, null), RANGE_TYPE, "PitchRange");
+                new RingFaceSlot(14.4, 5, 0.26f, null), RANGE_TYPE, "PitchRange");
         this.pitchRange.between(-45, 45);
         this.pitchRange.value = 10;
         this.pitchRange.withFormatter(v -> v + "°");
@@ -71,11 +71,11 @@ public class UpperRingBlockEntity extends RingBlockEntity {
 
         this.mode = new KeyedScrollOptionBehaviour<>(RangeMode.class,
                 Component.translatable(AeroSwashplate.MOD_ID + ".upper_ring.mode"), this,
-                new RingFaceSlot(14, 11, 0.3f, null), MODE_TYPE, "RangeMode");
+                new RingFaceSlot(14.4, 11, 0.26f, null), MODE_TYPE, "RangeMode");
         behaviours.add(this.mode);
 
         this.link = new RingLinkBehaviour(this, LINK_TYPE, "Link",
-                new RingFaceSlot(10, 5, 0.35f, null), new RingFaceSlot(10, 11, 0.35f, null), this::setWireless)
+                new RingFaceSlot(11.6, 5, 0.28f, null), new RingFaceSlot(11.6, 11, 0.28f, null), this::setWireless)
                 .titled(Component.translatable(AeroSwashplate.MOD_ID + ".frequency.collective"));
         behaviours.add(this.link);
     }
