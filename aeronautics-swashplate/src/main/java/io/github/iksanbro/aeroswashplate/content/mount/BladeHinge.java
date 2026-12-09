@@ -38,6 +38,11 @@ public final class BladeHinge {
     @Nullable LinkConnectorBlockEntity driver;
     @Nullable Link driverLink;
     boolean driven;
+    /**
+     * +1 if the connector that drives the blade sits on its leading edge (raising the ring raises the pitch), -1 on its
+     * trailing edge, 0 if unknown (not turning, or no link)
+     */
+    byte edge;
 
     BladeHinge(final Direction side, final UUID blade, final Vector3d rotorAnchor, final Vector3d bladeAnchor, final BlockPos bladeHome) {
         this.side = side;
@@ -66,6 +71,13 @@ public final class BladeHinge {
         return this.driven;
     }
 
+    /**
+     * @return +1: the link sits on the leading edge of the blade, -1: on the trailing edge, 0: unknown
+     */
+    public int edge() {
+        return this.edge;
+    }
+
     void removeHandle() {
         if (this.handle != null) {
             if (this.handle.isValid()) {
@@ -88,6 +100,7 @@ public final class BladeHinge {
         tag.put("Home", NbtUtils.writeBlockPos(this.bladeHome));
         tag.putDouble("Angle", this.angle);
         tag.putBoolean("Driven", this.driven);
+        tag.putByte("Edge", this.edge);
         return tag;
     }
 
@@ -102,6 +115,7 @@ public final class BladeHinge {
                 NbtUtils.readBlockPos(tag, "Home").orElse(BlockPos.ZERO));
         hinge.angle = tag.getDouble("Angle");
         hinge.driven = tag.getBoolean("Driven");
+        hinge.edge = tag.getByte("Edge");
         return hinge;
     }
 }

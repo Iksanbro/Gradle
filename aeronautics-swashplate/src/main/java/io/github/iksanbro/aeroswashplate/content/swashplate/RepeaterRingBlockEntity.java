@@ -32,17 +32,19 @@ import java.util.Locale;
 /**
  * Repeater ring: the swashplate of the second rotor of a coaxial pair. It sits under the upper rotor and repeats the
  * rings of the lower rotor (the first ring further down the same shaft, through the lower rotor mount, and through a
- * gearbox if one turns the upper rotor the other way instead of this ring's reverse), like the rods that carry the tilt
- * and height of the lower swashplate up to the upper one in a real coaxial head.
+ * gearbox if one turns the upper rotor the other way instead of this ring's reverse). As in a real coaxial head
+ * (Kamov), three rods parallel to the shaft tie its inner ring to the turning ring of the lower rotor: they turn with
+ * the lower rotor and keep this ring parallel to the source, at the same height and tilt. Its outer ring turns with
+ * its own rotor.
  * <p>
  * Differential pitch (yaw): its signals move this ring up and the source ring down by the same amount, so one rotor
  * gets more pitch and the other less; the thrust stays about the same and the torques of the two rotors no longer
  * cancel. The "plus" signal comes from any side face directly or from the frequency on the lower cap, the "minus"
  * signal from the frequency on the upper cap. Like the upper ring, it is moved by its shaft.
  * <p>
- * Reverse: the shaft beyond this ring turns the other way (no gearbox needed), and the rotor there becomes a mirror
- * image of the other one: it pushes the same way although it turns the other way, and this ring moves opposite to
- * its source, so blades built and linked exactly like those of the other rotor get the same pitch.
+ * Reverse: the shaft beyond this ring turns the other way (no gearbox needed), and the rotor there gets mirrored
+ * blades: it pushes the same way although it turns the other way. Its connectors go on its own leading edge, the
+ * mirror image of the other rotor, like the pitch horns of a real coaxial head.
  * <p>
  * Yaw balance: two rotors are never exactly alike (links, blades, how they were spun up), and what is left of their
  * torques slowly turns the craft. While the rotors turn opposite ways and no differential is asked for, the ring
@@ -323,9 +325,8 @@ public class RepeaterRingBlockEntity extends RingBlockEntity {
     public double baseLift(final Vector3dc directionInBlockFrame) {
         final RingBlockEntity source = this.findSource();
         final double copied = source != null ? source.baseLift(directionInBlockFrame) : 0.0;
-        final double lift = copied + RING_ARM * Math.toRadians(this.differential / 2.0);
-        // reversed, the leading edge of the blades is the other one: the ring moves the other way
-        return this.isReversing() ? -lift : lift;
+        // the tie rods keep this ring parallel to its source; the differential moves the two apart
+        return copied + RING_ARM * Math.toRadians(this.differential / 2.0);
     }
 
     @Override

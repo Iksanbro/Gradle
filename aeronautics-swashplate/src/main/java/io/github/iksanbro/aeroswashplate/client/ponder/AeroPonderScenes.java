@@ -203,7 +203,7 @@ public final class AeroPonderScenes {
         scene.world().showSection(util.select().position(repeater), Direction.DOWN);
         scene.idle(10);
         scene.overlay().showText(110)
-                .text("The Repeater Ring goes right onto the lower Rotor Mount. It repeats the tilt and height of the rings of the lower rotor, which it finds down the same shaft, up to 8 blocks away")
+                .text("The Repeater Ring goes right onto the lower Rotor Mount. As in a real coaxial head, three rods tie it to the turning ring of the lower rotor: it stays parallel to it, at the same height and tilt (up to 8 blocks down the shaft)")
                 .pointAt(util.vector().blockSurface(repeater, Direction.WEST))
                 .placeNearTarget()
                 .attachKeyFrame();
@@ -220,13 +220,13 @@ public final class AeroPonderScenes {
 
         scene.world().showSection(util.select().position(mount2), Direction.DOWN);
         final ElementLink<WorldSectionElement> rotor2 = scene.world().showIndependentSection(
-                blades(util, mount2, 2).add(connectors(util, mount2, 2, true)), Direction.DOWN);
+                blades(util, mount2, 2).add(connectors(util, mount2, 2, false)), Direction.DOWN);
         scene.world().configureCenterOfRotation(rotor2, util.vector().centerOf(mount2));
         scene.idle(15);
         showLinks(scene, util, mount1, 2, true, upper, 120);
-        showLinks(scene, util, mount2, 2, true, repeater, 120);
+        showLinks(scene, util, mount2, 2, false, repeater, 120);
         scene.overlay().showText(110)
-                .text("The upper rotor is now the mirror image of the lower one: build and link it exactly the same way. It turns the other way and still pushes the same way")
+                .text("The upper rotor turns the other way and gets mirrored blades, so it pushes the same way. Put its connectors on its own leading edge, the mirror image of the lower rotor, like the pitch horns of a real coaxial head")
                 .pointAt(util.vector().topOf(mount2.east(2)))
                 .placeNearTarget()
                 .attachKeyFrame();

@@ -8,6 +8,7 @@ import net.createmod.catnip.math.VoxelShaper;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.context.BlockPlaceContext;
 import net.minecraft.world.level.BlockGetter;
 import net.minecraft.world.level.Level;
@@ -22,10 +23,14 @@ import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.StateDefinition;
 import net.minecraft.world.level.block.state.properties.BlockStateProperties;
 import net.minecraft.world.level.block.state.properties.DirectionProperty;
+import net.minecraft.world.level.storage.loot.LootParams;
+import net.minecraft.world.level.storage.loot.parameters.LootContextParams;
+import net.minecraft.world.phys.Vec3;
 import net.minecraft.world.phys.shapes.CollisionContext;
 import net.minecraft.world.phys.shapes.Shapes;
 import net.minecraft.world.phys.shapes.VoxelShape;
 
+import java.util.List;
 
 /**
  * A small ball joint mount on the face of a block (on the edge of a sail, for example) that pitch links attach to.
@@ -60,7 +65,9 @@ public class LinkConnectorBlock extends Block implements IBE<LinkConnectorBlockE
     @Override
     protected BlockState updateShape(final BlockState state, final Direction direction, final BlockState neighbour,
                                      final LevelAccessor level, final BlockPos pos, final BlockPos neighbourPos) {
-        if (direction == state.getValue(FACING).getOpposite() && !state.canSurvive(level, pos)) {
+        // a connector being moved into or out of a sub-level stays until the move clears its old place: breaking it
+        // now would drop it while its copy (with the links) lives on
+        if (direction == state.getValue(FACING).getOpposite() && !state.canSurvive(level, pos) && !MovingBlocks.isMoving(level, pos)) {
             return Blocks.AIR.defaultBlockState();
         }
         return state;
@@ -82,6 +89,20 @@ public class LinkConnectorBlock extends Block implements IBE<LinkConnectorBlockE
             this.withBlockEntityDo(level, pos, LinkConnectorBlockEntity::onBroken);
         }
         IBE.onRemove(state, level, pos, newState);
+    }
+
+    /**
+     * A connector that has just been copied into or out of a sub-level drops nothing at its old place. Sable clears the
+     * old places one by one; once the last block with mass of a sub-level is gone, it destroys what is left (this
+     * connector, which has no mass) with drops, while the copy with the links lives on.
+     */
+    @Override
+    protected List<ItemStack> getDrops(final BlockState state, final LootParams.Builder params) {
+        final Vec3 origin = params.getOptionalParameter(LootContextParams.ORIGIN);
+        if (origin != null && MovingBlocks.isMoving(params.getLevel(), BlockPos.containing(origin))) {
+            return List.of();
+        }
+        return super.getDrops(state, params);
     }
 
     @Override
@@ -111,6 +132,8 @@ public class LinkConnectorBlock extends Block implements IBE<LinkConnectorBlockE
     public void beforeMove(final ServerLevel oldLevel, final ServerLevel newLevel, final BlockState state,
                            final BlockPos oldPos, final BlockPos newPos) {
         MovingBlocks.start(oldLevel, oldPos);
+        // the copy may arrive before the block it hangs on
+        MovingBlocks.arriving(newLevel, newPos);
     }
 
     @Override

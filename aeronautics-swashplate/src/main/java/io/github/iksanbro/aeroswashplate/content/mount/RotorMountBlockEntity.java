@@ -98,6 +98,10 @@ public class RotorMountBlockEntity extends CompactRotorBearingBlockEntity {
             tooltip.add(Component.literal("     ").append(Component.translatable(AeroSwashplate.MOD_ID + ".mount.blade",
                     Component.translatable(AeroSwashplate.MOD_ID + ".direction." + hinge.side().getName()), state)
                     .withStyle(ChatFormatting.GRAY)));
+            if (hinge.isDriven() && hinge.edge() < 0) {
+                tooltip.add(Component.literal("       ").append(Component.translatable(AeroSwashplate.MOD_ID + ".mount.trailing_edge")
+                        .withStyle(ChatFormatting.GOLD)));
+            }
         }
         return true;
     }

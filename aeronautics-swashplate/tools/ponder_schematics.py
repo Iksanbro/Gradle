@@ -93,13 +93,13 @@ ring(s, 2, 3, 2, 'swashplate_upper_ring')
 s.set(2, 4, 2, 'aeroswashplate:rotor_mount', facing='up', assembled='false', powered='false')
 s.save('swashplate_rings')
 
-# 3) coaxial rotors: the repeater ring reverses the shaft, both rotors are built alike
+# 3) coaxial rotors: the repeater ring reverses the shaft, the upper rotor is the mirror image of the lower one
 s = Schematic(7, 8, 7)
 motor(s, 3, 1, 3)
 ring(s, 3, 2, 3, 'swashplate')
 ring(s, 3, 3, 3, 'swashplate_upper_ring')
 rotor(s, 3, 4, 3, 2, ccw)
 ring(s, 3, 5, 3, 'swashplate_repeater_ring')
-rotor(s, 3, 6, 3, 2, ccw)
+rotor(s, 3, 6, 3, 2, cw)
 s.save('coaxial')
 print('written to', OUT)

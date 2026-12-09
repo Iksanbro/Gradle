@@ -57,6 +57,7 @@
   "aeroswashplate.mount.blade": "%s: %s",
   "aeroswashplate.mount.blade_free": "turns freely",
   "aeroswashplate.mount.blade_linked": "held by a pitch link at %s°",
+  "aeroswashplate.mount.trailing_edge": "linked on the trailing edge: raising the ring lowers the pitch of this blade",
   "aeroswashplate.connector.links": "Pitch links: %s",
   "block.aeroswashplate.swashplate_upper_ring": "Swashplate Upper Ring",
   "aeroswashplate.upper_ring.pitch_range": "Pitch at Signal 15",
@@ -102,9 +103,9 @@
   "aeroswashplate.ponder.swashplate_rings.text_5": "Redstone on any side of the upper ring, or its frequency, lifts the whole ring: more pitch for every blade, more thrust. It only moves while its shaft turns",
   "aeroswashplate.ponder.coaxial.header": "Coaxial rotors with a repeater ring",
   "aeroswashplate.ponder.coaxial.text_1": "A coaxial pair: the lower rotor is built as usual, with its lower and upper ring",
-  "aeroswashplate.ponder.coaxial.text_2": "The Repeater Ring goes right onto the lower Rotor Mount. It repeats the tilt and height of the rings of the lower rotor, which it finds down the same shaft, up to 8 blocks away",
+  "aeroswashplate.ponder.coaxial.text_2": "The Repeater Ring goes right onto the lower Rotor Mount. As in a real coaxial head, three rods tie it to the turning ring of the lower rotor: it stays parallel to it, at the same height and tilt (up to 8 blocks down the shaft)",
   "aeroswashplate.ponder.coaxial.text_3": "Switch its Reverse on (the setting in the middle of the lower cap): the shaft above it turns the other way, no gearbox needed",
-  "aeroswashplate.ponder.coaxial.text_4": "The upper rotor is now the mirror image of the lower one: build and link it exactly the same way. It turns the other way and still pushes the same way",
+  "aeroswashplate.ponder.coaxial.text_4": "The upper rotor turns the other way and gets mirrored blades, so it pushes the same way. Put its connectors on its own leading edge, the mirror image of the lower rotor, like the pitch horns of a real coaxial head",
   "aeroswashplate.ponder.coaxial.text_5": "Their torques cancel. While no differential is asked for, the ring keeps them balanced itself, like the gyro of a drone, so the craft does not turn",
   "aeroswashplate.ponder.coaxial.text_6": "Differential pitch: a plus signal (any side directly, or the frequency on the lower cap) raises the upper rotor and lowers the lower one; minus (the frequency on the upper cap) does the opposite. Their torques no longer cancel and the craft turns"
 }

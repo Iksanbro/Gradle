@@ -11,12 +11,14 @@ import dev.ryanhcode.sable.sublevel.ServerSubLevel;
 import dev.ryanhcode.sable.sublevel.SubLevel;
 import dev.ryanhcode.sable.sublevel.plot.PlotChunkHolder;
 import dev.simulated_team.simulated.config.server.physics.SimPhysics;
+import dev.simulated_team.simulated.content.blocks.swivel_bearing.link_block.SwivelBearingPlateBlock;
 import dev.simulated_team.simulated.service.SimConfigService;
 import io.github.iksanbro.aeroswashplate.content.compact.CompactRotorHubBlockEntity;
 import io.github.iksanbro.aeroswashplate.content.linkage.HingeKinematics;
 import io.github.iksanbro.aeroswashplate.content.linkage.Link;
 import io.github.iksanbro.aeroswashplate.content.linkage.LinkConnectorBlockEntity;
 import io.github.iksanbro.aeroswashplate.content.linkage.LinkManager;
+import io.github.iksanbro.aeroswashplate.content.rotor.RotorRegistry;
 import io.github.iksanbro.aeroswashplate.content.rotor.SwivelPropellerBearingBlockEntity;
 import io.github.iksanbro.aeroswashplate.content.swashplate.RingBlockEntity;
 import net.minecraft.core.BlockPos;
@@ -225,6 +227,26 @@ public class RotorMountHubBlockEntity extends CompactRotorHubBlockEntity {
         return target != null ? rotorPose.transformPositionInverse(target) : null;
     }
 
+    /**
+     * @param c0 the linked connector with the blade at angle 0, in the frame of the rotor
+     * @return +1 if the connector is on the edge of the blade that leads while the rotor turns, -1 if it trails, 0 if the
+     * rotor does not turn
+     */
+    private byte edgeOf(final BladeHinge hinge, final Vector3d c0) {
+        final ServerSubLevel rotor = this.rotor();
+        final SwivelPropellerBearingBlockEntity bearing = rotor != null && this.getLevel() != null
+                ? RotorRegistry.findByRotor(this.getLevel(), rotor.getUniqueId()) : null;
+        if (bearing == null || Math.abs(bearing.getRotorRpm()) < 1.0
+                || !this.getBlockState().hasProperty(SwivelBearingPlateBlock.FACING)) {
+            return 0;
+        }
+        final Direction facing = this.getBlockState().getValue(SwivelBearingPlateBlock.FACING);
+        // the way the blade moves: right-handed about the facing at positive rpm
+        final Vector3d motion = normal(facing).cross(normal(hinge.side)).mul(Math.signum(bearing.getRotorRpm()));
+        final double offset = new Vector3d(c0).sub(hinge.rotorAnchor).dot(motion);
+        return (byte) (offset > 0.05 ? 1 : offset < -0.05 ? -1 : 0);
+    }
+
     private boolean isRotorOf(final SwivelPropellerBearingBlockEntity bearing) {
         final ServerSubLevel rotor = this.rotor();
         return rotor != null && rotor.getUniqueId().equals(bearing.getSubLevelID());
@@ -261,6 +283,7 @@ public class RotorMountHubBlockEntity extends CompactRotorHubBlockEntity {
                 if (target != null) {
                     // the connector as it would be with the blade at angle 0, in the frame of the rotor
                     final Vector3d c0 = driver.anchorLocal().sub(hinge.bladeAnchor).add(hinge.rotorAnchor);
+                    hinge.edge = this.edgeOf(hinge, c0);
                     double angle = HingeKinematics.solve(hinge.rotorAnchor, normal, c0, target, link.length(), hinge.angle);
                     angle = Math.max(-MAX_ANGLE, Math.min(MAX_ANGLE, angle));
                     hinge.angle = angle;
@@ -273,6 +296,7 @@ public class RotorMountHubBlockEntity extends CompactRotorHubBlockEntity {
             }
             if (!driven) {
                 handle.setMotor(RotaryConstraintHandle.DEFAULT_AXIS, 0.0, 0.0, friction, false, 0.0);
+                hinge.edge = 0;
             }
             hinge.driven = driven;
         }

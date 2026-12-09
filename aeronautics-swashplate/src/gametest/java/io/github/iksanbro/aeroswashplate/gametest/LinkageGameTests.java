@@ -19,6 +19,7 @@ import io.github.iksanbro.aeroswashplate.content.linkage.LinkRegistry;
 import io.github.iksanbro.aeroswashplate.content.mount.BladeHinge;
 import io.github.iksanbro.aeroswashplate.content.mount.RotorMountBlockEntity;
 import io.github.iksanbro.aeroswashplate.content.mount.RotorMountHubBlockEntity;
+import io.github.iksanbro.aeroswashplate.content.swashplate.RingBlockEntity;
 import io.github.iksanbro.aeroswashplate.content.swashplate.SwashplateBlockEntity;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
@@ -747,10 +748,11 @@ public final class LinkageGameTests {
     }
 
     /**
-     * Two rotors built exactly alike on one shaft, the repeater directly on the lower rotor, no gearbox. Without the
-     * reverse both turn the same way and their drag torques add up: the body is turned. With the reverse the upper one
-     * turns the other way as a mirror image: it pushes the same way, the torques cancel, the collective acts on both
-     * alike and the differential unbalances them (yaw).
+     * Two rotors on one shaft, the repeater directly on the lower rotor, no gearbox; the upper rotor is the mirror image
+     * of the lower one (connectors on its own leading edge). Without the reverse both turn the same way and their drag
+     * torques add up: the body is turned. With the reverse the upper one turns the other way: it pushes the same way,
+     * the torques cancel, the repeater stays parallel to the ring under the lower rotor (tie rods), the collective acts
+     * on both alike and the differential unbalances them (yaw).
      */
     @GameTest(template = EMPTY, timeoutTicks = 600)
     public static void repeaterReverseCancelsTheTorque(final GameTestHelper helper) {
@@ -766,16 +768,16 @@ public final class LinkageGameTests {
         helper.setBlock(mount2, AeroRegistry.ROTOR_MOUNT.get().defaultBlockState().setValue(SwivelBearingBlock.FACING, Direction.UP));
         final io.github.iksanbro.aeroswashplate.content.swashplate.UpperRingBlockEntity upper = helper.getBlockEntity(upperPos);
         final io.github.iksanbro.aeroswashplate.content.swashplate.RepeaterRingBlockEntity repeater = helper.getBlockEntity(repeaterPos);
-        // both rotors alike: connectors on the same edge of every blade, the leading one of the lower rotor
+        // mirror images: connectors on the leading edge of each rotor (the upper one turns the other way)
         for (final Direction side : Direction.Plane.HORIZONTAL) {
             for (int r = 1; r <= 2; r++) {
                 helper.setBlock(mount1.relative(side, r), sail());
                 helper.setBlock(mount2.relative(side, r), sail());
             }
             final BlockPos c1 = mount1.relative(side, 2).relative(side.getCounterClockWise());
-            final BlockPos c2 = mount2.relative(side, 2).relative(side.getCounterClockWise());
+            final BlockPos c2 = mount2.relative(side, 2).relative(side.getClockWise());
             helper.setBlock(c1, connector(side.getCounterClockWise()));
-            helper.setBlock(c2, connector(side.getCounterClockWise()));
+            helper.setBlock(c2, connector(side.getClockWise()));
             helper.assertTrue(LinkManager.connect(helper.getBlockEntity(c1), upper) == LinkManager.Result.OK, "link lower rotor");
             helper.assertTrue(LinkManager.connect(helper.getBlockEntity(c2), repeater) == LinkManager.Result.OK, "link upper rotor");
         }
@@ -824,6 +826,15 @@ public final class LinkageGameTests {
                             "the collective should raise the thrust of both rotors, " + info);
                     helper.assertTrue(Math.abs(m1.getAxialTorque() + m2.getAxialTorque()) < 0.05 * Math.abs(m1.getAxialTorque()),
                             "the torques should still cancel, " + info);
+                    // the tie rods keep the repeater parallel to the ring of the lower rotor (apart from the trim)
+                    final org.joml.Vector3d side = new org.joml.Vector3d(1, 0, 0);
+                    final double expected = upper.ringLift(side) - RingBlockEntity.RING_ARM * Math.toRadians(upper.getFollowerOffset())
+                            + RingBlockEntity.RING_ARM * Math.toRadians(repeater.getDifferentialDegrees() / 2.0);
+                    helper.assertTrue(upper.ringLift(side) > 0.05 && Math.abs(repeater.ringLift(side) - expected) < 1.0e-6,
+                            "the repeater should rise with the ring of the lower rotor, " + repeater.ringLift(side) + " / " + upper.ringLift(side));
+                    for (final BladeHinge hinge : m2.getHub().getHinges()) {
+                        helper.assertTrue(hinge.edge() > 0, "the upper rotor should be linked on its leading edge, " + hinge.side());
+                    }
                     thrust[2] = m1.getRotorThrust();
                     thrust[3] = m2.getRotorThrust();
                     helper.setBlock(repeaterPos.north(), Blocks.REDSTONE_BLOCK);
@@ -840,6 +851,214 @@ public final class LinkageGameTests {
                             "the differential should leave a torque to turn the body with, " + info);
                 })
                 .thenSucceed();
+    }
+
+    /**
+     * A ring is placed along the face clicked on (like the rotor mount), sneaking takes the looking direction, and a
+     * wrench turns it.
+     */
+    @GameTest(template = EMPTY, timeoutTicks = 40)
+    public static void ringsArePlacedAlongTheClickedFace(final GameTestHelper helper) {
+        final net.minecraft.world.entity.player.Player player = helper.makeMockPlayer(net.minecraft.world.level.GameType.SURVIVAL);
+        final BlockPos support = helper.absolutePos(new BlockPos(4, 2, 4));
+        helper.setBlock(new BlockPos(4, 2, 4), Blocks.STONE);
+        for (final net.minecraft.world.level.block.Block block : List.of(AeroRegistry.SWASHPLATE.get(), AeroRegistry.UPPER_RING.get(),
+                AeroRegistry.REPEATER_RING.get())) {
+            final net.minecraft.world.item.ItemStack stack = new net.minecraft.world.item.ItemStack(block);
+            player.setItemInHand(net.minecraft.world.InteractionHand.MAIN_HAND, stack);
+            for (final Direction face : Direction.values()) {
+                final net.minecraft.world.phys.BlockHitResult hit = new net.minecraft.world.phys.BlockHitResult(
+                        net.minecraft.world.phys.Vec3.atCenterOf(support).add(net.minecraft.world.phys.Vec3.atLowerCornerOf(face.getNormal()).scale(0.5)),
+                        face, support, false);
+                final net.minecraft.world.item.context.BlockPlaceContext context = new net.minecraft.world.item.context.BlockPlaceContext(
+                        player, net.minecraft.world.InteractionHand.MAIN_HAND, stack, hit);
+                final BlockState state = block.getStateForPlacement(context);
+                helper.assertTrue(state != null && state.getValue(RotatedPillarKineticBlock.AXIS) == face.getAxis(),
+                        block.getDescriptionId() + " clicked on " + face + " should get the axis " + face.getAxis() + ", got " + state);
+            }
+        }
+        // the wrench turns a ring about the face it is used on
+        final BlockState vertical = AeroRegistry.SWASHPLATE.get().defaultBlockState().setValue(RotatedPillarKineticBlock.AXIS, Direction.Axis.Y);
+        final BlockState turned = ((com.simibubi.create.content.equipment.wrench.IWrenchable) AeroRegistry.SWASHPLATE.get())
+                .getRotatedBlockState(vertical, Direction.NORTH);
+        helper.assertTrue(turned.getValue(RotatedPillarKineticBlock.AXIS) != Direction.Axis.Y, "the wrench should lay the ring on its side, got " + turned);
+        helper.succeed();
+    }
+
+    /**
+     * The same rings lying on their side: a rotor on a horizontal shaft (a pusher or a tail rotor). The upper ring
+     * raises the pitch of every blade and the thrust, the lower ring tilts it.
+     */
+    @GameTest(template = EMPTY, timeoutTicks = 400)
+    public static void horizontalRingsWork(final GameTestHelper helper) {
+        final BlockPos lowerPos = new BlockPos(2, 4, 4);
+        final BlockPos upperPos = lowerPos.east();
+        final BlockPos mountPos = upperPos.east();
+        helper.setBlock(lowerPos, AeroRegistry.SWASHPLATE.get().defaultBlockState().setValue(RotatedPillarKineticBlock.AXIS, Direction.Axis.X));
+        helper.setBlock(upperPos, AeroRegistry.UPPER_RING.get().defaultBlockState().setValue(RotatedPillarKineticBlock.AXIS, Direction.Axis.X));
+        helper.setBlock(mountPos, AeroRegistry.ROTOR_MOUNT.get().defaultBlockState().setValue(SwivelBearingBlock.FACING, Direction.EAST));
+        final io.github.iksanbro.aeroswashplate.content.swashplate.UpperRingBlockEntity upper = helper.getBlockEntity(upperPos);
+        for (final Direction side : new Direction[]{Direction.NORTH, Direction.SOUTH, Direction.UP, Direction.DOWN}) {
+            for (int r = 1; r <= 2; r++) {
+                helper.setBlock(mountPos.relative(side, r), AllBlocks.SAIL.getDefaultState().setValue(SailBlock.FACING, Direction.EAST));
+            }
+            // the leading edge: the blades turn right-handed about +X
+            final org.joml.Vector3d motion = new org.joml.Vector3d(1, 0, 0).cross(side.getStepX(), side.getStepY(), side.getStepZ());
+            final Direction edge = Direction.getNearest(motion.x, motion.y, motion.z);
+            final BlockPos connector = mountPos.relative(side, 2).relative(edge);
+            helper.setBlock(connector, connector(edge));
+            helper.assertTrue(LinkManager.connect(helper.getBlockEntity(connector), upper) == LinkManager.Result.OK, "linking " + side);
+        }
+        final double[] thrust = new double[2];
+
+        helper.startSequence()
+                .thenExecuteAfter(2, () -> {
+                    helper.setBlock(lowerPos.west(), AllBlocks.CREATIVE_MOTOR.getDefaultState().setValue(DirectionalKineticBlock.FACING, Direction.EAST));
+                    final SmartBlockEntity motor = helper.getBlockEntity(lowerPos.west());
+                    motor.getBehaviour(ScrollValueBehaviour.TYPE).setValue(32);
+                })
+                .thenExecuteAfter(60, () -> {
+                    final RotorMountBlockEntity mount = helper.getBlockEntity(mountPos);
+                    final String info = String.format(Locale.ROOT, "rpm %.1f thrust %.1f hinges %s", mount.getRotorRpm(), mount.getRotorThrust(),
+                            mount.getHub() != null ? hinges(mount.getHub()) : "-");
+                    AeroSwashplate.LOGGER.info("[gametest] horizontal (neutral): {}", info);
+                    helper.assertTrue(mount.isAssembled() && mount.getHub() != null && mount.getHub().getHinges().size() == 4,
+                            "the mount should be assembled with four blades, " + info);
+                    helper.assertTrue(mount.getUpperRing() == upper && mount.getSwashplate() != null && upper.findBearing() == mount,
+                            "the mount should find both rings on its shaft, " + info);
+                    helper.assertTrue(Math.abs(mount.getRotorRpm() - 32) < 3, "the rotor should turn, " + info);
+                    thrust[0] = mount.getRotorThrust();
+                    helper.setBlock(upperPos.north(), Blocks.REDSTONE_BLOCK);
+                })
+                .thenExecuteAfter(40, () -> {
+                    final RotorMountBlockEntity mount = helper.getBlockEntity(mountPos);
+                    final String info = String.format(Locale.ROOT, "collective %.1f thrust %.1f -> %.1f%s", upper.getCollectiveDegrees(),
+                            thrust[0], mount.getRotorThrust(), hinges(mount.getHub()));
+                    AeroSwashplate.LOGGER.info("[gametest] horizontal (collective): {}", info);
+                    helper.assertTrue(mount.getRotorThrust() > thrust[0] * 1.2, "the upper ring should raise the thrust, " + info);
+                    double min = Double.POSITIVE_INFINITY;
+                    double max = Double.NEGATIVE_INFINITY;
+                    for (final BladeHinge hinge : mount.getHub().getHinges()) {
+                        min = Math.min(min, Math.toDegrees(hinge.angle()));
+                        max = Math.max(max, Math.toDegrees(hinge.angle()));
+                    }
+                    helper.assertTrue(Math.abs(min) > 2.0 && Math.signum(min) == Math.signum(max) && max - min < 1.0,
+                            "every blade should get the same pitch, " + info);
+                    thrust[1] = mount.getRotorThrust();
+                    helper.setBlock(upperPos.north(), Blocks.AIR);
+                    helper.setBlock(lowerPos.north(), Blocks.REDSTONE_BLOCK);
+                })
+                .thenExecuteAfter(40, () -> {
+                    final RotorMountBlockEntity mount = helper.getBlockEntity(mountPos);
+                    final String info = String.format(Locale.ROOT, "cyclic %.1f° side %s thrust tilt %.1f° %s%s", mount.getCyclicPitchDegrees(),
+                            mount.getCyclicSide(), mount.getThrustTiltDegrees(), mount.getThrustTiltSide(), hinges(mount.getHub()));
+                    AeroSwashplate.LOGGER.info("[gametest] horizontal (cyclic): {}", info);
+                    helper.assertTrue(mount.getCyclicPitchDegrees() > 2.0, "the lower ring should give cyclic pitch, " + info);
+                    helper.assertTrue(mount.getCyclicSide() != null && mount.getCyclicSide().getAxis() != Direction.Axis.X,
+                            "the cyclic pitch should lie across the shaft, " + info);
+                })
+                .thenSucceed();
+    }
+
+    /**
+     * Assembling and disassembling a craft (with a Simulated swivel bearing) and its rotor mount keeps the links and
+     * drops no link items: blocks in a sub-level live in its plot, far away, so the plots are searched as well.
+     */
+    @GameTest(template = EMPTY, timeoutTicks = 400)
+    public static void assemblyDropsNoLinkItems(final GameTestHelper helper) {
+        final BlockPos bearingPos = new BlockPos(4, 1, 4);
+        final BlockPos motorPos = bearingPos.above();
+        final BlockPos lowerPos = motorPos.above();
+        final BlockPos upperPos = lowerPos.above();
+        final BlockPos mountPos = upperPos.above();
+        helper.setBlock(bearingPos, dev.simulated_team.simulated.index.SimBlocks.SWIVEL_BEARING.getDefaultState()
+                .setValue(SwivelBearingBlock.FACING, Direction.UP));
+        addMotor(helper, motorPos, 0);
+        helper.setBlock(lowerPos, AeroRegistry.SWASHPLATE.get().defaultBlockState().setValue(RotatedPillarKineticBlock.AXIS, Direction.Axis.Y));
+        helper.setBlock(upperPos, AeroRegistry.UPPER_RING.get().defaultBlockState().setValue(RotatedPillarKineticBlock.AXIS, Direction.Axis.Y));
+        helper.setBlock(mountPos, AeroRegistry.ROTOR_MOUNT.get().defaultBlockState().setValue(SwivelBearingBlock.FACING, Direction.UP));
+        final io.github.iksanbro.aeroswashplate.content.swashplate.UpperRingBlockEntity upper = helper.getBlockEntity(upperPos);
+        glue(helper, motorPos, mountPos);
+        for (final Direction side : Direction.Plane.HORIZONTAL) {
+            for (int r = 1; r <= 2; r++) {
+                helper.setBlock(mountPos.relative(side, r), sail());
+            }
+            final BlockPos c = mountPos.relative(side, 2).relative(side.getCounterClockWise());
+            helper.setBlock(c, connector(side.getCounterClockWise()));
+            helper.assertTrue(LinkManager.connect(helper.getBlockEntity(c), upper) == LinkManager.Result.OK, "link");
+            glue(helper, mountPos, mountPos.relative(side, 2));
+        }
+        final dev.simulated_team.simulated.content.blocks.swivel_bearing.SwivelBearingBlockEntity bearing = helper.getBlockEntity(bearingPos);
+        final java.util.UUID ringId = upper.linkPointId();
+        final List<RotorMountBlockEntity> mount = new ArrayList<>();
+
+        helper.startSequence()
+                .thenExecuteAfter(2, () -> bearing.assembleNextTick = true)
+                .thenExecuteAfter(5, () -> {
+                    helper.assertTrue(bearing.isAssembled(), "the craft should be assembled");
+                    assertNoLinkItems(helper, "assembling the craft");
+                    SmartBlockEntity motor = null;
+                    final dev.ryanhcode.sable.sublevel.ServerSubLevel body = (dev.ryanhcode.sable.sublevel.ServerSubLevel)
+                            dev.ryanhcode.sable.api.sublevel.SubLevelContainer.getContainer(helper.getLevel()).getSubLevel(bearing.getSubLevelID());
+                    for (final dev.ryanhcode.sable.sublevel.plot.PlotChunkHolder holder : body.getPlot().getLoadedChunks()) {
+                        for (final BlockEntity blockEntity : holder.getChunk().getBlockEntities().values()) {
+                            if (blockEntity instanceof final RotorMountBlockEntity found) {
+                                mount.add(found);
+                            } else if (blockEntity instanceof final com.simibubi.create.content.kinetics.motor.CreativeMotorBlockEntity found) {
+                                motor = found;
+                            }
+                        }
+                    }
+                    helper.assertTrue(motor != null && mount.size() == 1, "the motor and the mount should be on the craft");
+                    helper.assertTrue(linkCount(helper, ringId) == 4, "the links should be kept, " + linkCount(helper, ringId));
+                    motor.getBehaviour(ScrollValueBehaviour.TYPE).setValue(16);
+                })
+                .thenExecuteAfter(20, () -> {
+                    helper.assertTrue(mount.get(0).isAssembled(), "the rotor mount should be assembled");
+                    assertNoLinkItems(helper, "assembling the rotor mount");
+                    helper.assertTrue(linkCount(helper, ringId) == 4, "the links should be kept, " + linkCount(helper, ringId));
+                    mount.get(0).assembleNextTick = true;
+                })
+                .thenExecuteAfter(10, () -> {
+                    helper.assertTrue(!mount.get(0).isAssembled(), "the rotor mount should be disassembled");
+                    assertNoLinkItems(helper, "disassembling the rotor mount");
+                    helper.assertTrue(linkCount(helper, ringId) == 4, "the links should be kept, " + linkCount(helper, ringId));
+                    bearing.assembleNextTick = true;
+                })
+                .thenExecuteAfter(10, () -> {
+                    helper.assertTrue(!bearing.isAssembled(), "the craft should be disassembled");
+                    assertNoLinkItems(helper, "disassembling the craft");
+                    helper.assertTrue(linkCount(helper, ringId) == 4, "the links should be kept, " + linkCount(helper, ringId));
+                })
+                .thenSucceed();
+    }
+
+    private static void assertNoLinkItems(final GameTestHelper helper, final String when) {
+        // around this test, or in the plots of the sub-levels far away (other tests drop links on purpose)
+        final net.minecraft.world.phys.AABB around = helper.getBounds().inflate(8.0);
+        final List<? extends ItemEntity> items = helper.getLevel().getEntities(EntityType.ITEM, e ->
+                (e.getItem().is(AeroRegistry.LINK_ITEM.get()) || e.getItem().is(AeroRegistry.LINK_CONNECTOR.get().asItem()))
+                        && (around.contains(e.position()) || Math.abs(e.getX()) > 1.0e6 || Math.abs(e.getZ()) > 1.0e6));
+        final StringBuilder where = new StringBuilder();
+        for (final ItemEntity item : items) {
+            where.append(' ').append(item.getItem()).append('@').append(item.blockPosition().toShortString());
+        }
+        helper.assertTrue(items.isEmpty(), when + " should drop no link items, dropped" + where);
+    }
+
+    /**
+     * @return the links of the loaded connectors of the level that end on the given ring
+     */
+    private static int linkCount(final GameTestHelper helper, final java.util.UUID ring) {
+        int links = 0;
+        for (final LinkConnectorBlockEntity connector : LinkRegistry.connectors(helper.getLevel())) {
+            for (final Link link : connector.getLinks()) {
+                if (link.other().id().equals(ring)) {
+                    links++;
+                }
+            }
+        }
+        return links;
     }
 
     /**
@@ -890,9 +1109,9 @@ public final class LinkageGameTests {
                 helper.setBlock(mount2.relative(side, r), sail());
             }
             final BlockPos c1 = mount1.relative(side, 2).relative(side.getCounterClockWise());
-            final BlockPos c2 = mount2.relative(side, 2).relative(side.getCounterClockWise());
+            final BlockPos c2 = mount2.relative(side, 2).relative(reverse ? side.getClockWise() : side.getCounterClockWise());
             helper.setBlock(c1, connector(side.getCounterClockWise()));
-            helper.setBlock(c2, connector(side.getCounterClockWise()));
+            helper.setBlock(c2, connector(reverse ? side.getClockWise() : side.getCounterClockWise()));
             helper.assertTrue(LinkManager.connect(helper.getBlockEntity(c1), upper) == LinkManager.Result.OK, "link lower rotor");
             helper.assertTrue(LinkManager.connect(helper.getBlockEntity(c2), repeater) == LinkManager.Result.OK, "link upper rotor");
         }
@@ -902,7 +1121,8 @@ public final class LinkageGameTests {
         for (final Direction side : Direction.Plane.HORIZONTAL) {
             for (final BlockPos mount : List.of(mount1, mount2)) {
                 glue(helper, mount, mount.relative(side, 2));
-                glue(helper, mount.relative(side, 2), mount.relative(side, 2).relative(side.getCounterClockWise()));
+                final Direction edge = reverse && mount.equals(mount2) ? side.getClockWise() : side.getCounterClockWise();
+                glue(helper, mount.relative(side, 2), mount.relative(side, 2).relative(edge));
             }
         }
         final dev.simulated_team.simulated.content.blocks.swivel_bearing.SwivelBearingBlockEntity turntable = helper.getBlockEntity(turntablePos);

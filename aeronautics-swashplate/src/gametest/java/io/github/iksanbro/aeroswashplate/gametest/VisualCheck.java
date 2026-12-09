@@ -60,6 +60,8 @@ public final class VisualCheck {
     private static BlockPos mount;
     private static BlockPos connectorPair;
     private static BlockPos smallMount;
+    private static BlockPos horizontalMount;
+    private static BlockPos coaxialRepeater;
 
     private VisualCheck() {
     }
@@ -111,7 +113,13 @@ public final class VisualCheck {
             case 474 -> report(level, "repeater " + (level.getBlockEntity(smallMount.above()) instanceof final RepeaterRingBlockEntity r
                     ? "reversing=" + r.isReversing() + " speed=" + r.getSpeed() : "missing")
                     + " shaft above=" + (level.getBlockEntity(smallMount.above(2)) instanceof final com.simibubi.create.content.kinetics.base.KineticBlockEntity k ? k.getSpeed() : 0));
-            case 480 -> {
+            case 476 -> look(level, player, horizontalMount.west(), 1.2, 1.6, 3.6);
+            case 490 -> shot("11_horizontal_rings");
+            case 492 -> look(level, player, horizontalMount.west(), -0.6, 0.5, 1.8);
+            case 506 -> shot("12_horizontal_rings_closeup");
+            case 508 -> look(level, player, coaxialRepeater.below(), 1.9, 0.1, 1.3);
+            case 522 -> shot("13_tie_rods");
+            case 526 -> {
                 report(level, "end");
                 // Ponder screens pause the game: the rest runs on client ticks
                 ponderTicks = 0;
@@ -244,6 +252,50 @@ public final class VisualCheck {
         if (level.getBlockEntity(smallMount.below()) instanceof final SmartBlockEntity small) {
             small.getBehaviour(ScrollValueBehaviour.TYPE).setValue(8);
         }
+
+        // the rings on their side: a horizontal shaft driving a rotor mount that faces east
+        horizontalMount = base.offset(-4, 3, 5);
+        level.setBlock(horizontalMount.west(3), AllBlocks.CREATIVE_MOTOR.getDefaultState().setValue(DirectionalKineticBlock.FACING, Direction.EAST), 3);
+        level.setBlock(horizontalMount.west(2), AeroRegistry.SWASHPLATE.get().defaultBlockState().setValue(RotatedPillarKineticBlock.AXIS, Direction.Axis.X), 3);
+        level.setBlock(horizontalMount.west(), AeroRegistry.UPPER_RING.get().defaultBlockState().setValue(RotatedPillarKineticBlock.AXIS, Direction.Axis.X), 3);
+        level.setBlock(horizontalMount, AeroRegistry.ROTOR_MOUNT.get().defaultBlockState().setValue(SwivelBearingBlock.FACING, Direction.EAST), 3);
+        final BlockState sideSail = AllBlocks.SAIL.getDefaultState().setValue(SailBlock.FACING, Direction.EAST);
+        for (final Direction side : new Direction[]{Direction.NORTH, Direction.SOUTH, Direction.UP, Direction.DOWN}) {
+            for (int r = 1; r <= 2; r++) {
+                level.setBlock(horizontalMount.relative(side, r), sideSail, 3);
+            }
+            final org.joml.Vector3d motion = new org.joml.Vector3d(1, 0, 0).cross(side.getStepX(), side.getStepY(), side.getStepZ());
+            final Direction edge = Direction.getNearest(motion.x, motion.y, motion.z);
+            final BlockPos connector = horizontalMount.relative(side, 2).relative(edge);
+            level.setBlock(connector, AeroRegistry.LINK_CONNECTOR.get().defaultBlockState().setValue(LinkConnectorBlock.FACING, edge), 3);
+            if (level.getBlockEntity(connector) instanceof final LinkConnectorBlockEntity be
+                    && level.getBlockEntity(horizontalMount.west()) instanceof final UpperRingBlockEntity ringBe) {
+                LinkManager.connect(be, ringBe);
+            }
+        }
+        if (level.getBlockEntity(horizontalMount.west(3)) instanceof final SmartBlockEntity horizontalMotor) {
+            horizontalMotor.getBehaviour(ScrollValueBehaviour.TYPE).setValue(8);
+        }
+        level.setBlock(horizontalMount.west().north(), Blocks.REDSTONE_BLOCK.defaultBlockState(), 3);
+
+        // a coaxial stack: the tie rods from the upper ring of the lower rotor to the repeater ring of the upper one
+        coaxialRepeater = base.offset(6, 4, -5);
+        level.setBlock(coaxialRepeater.below(4), AllBlocks.CREATIVE_MOTOR.getDefaultState().setValue(DirectionalKineticBlock.FACING, Direction.UP), 3);
+        level.setBlock(coaxialRepeater.below(3), AeroRegistry.SWASHPLATE.get().defaultBlockState().setValue(RotatedPillarKineticBlock.AXIS, Direction.Axis.Y), 3);
+        level.setBlock(coaxialRepeater.below(2), AeroRegistry.UPPER_RING.get().defaultBlockState().setValue(RotatedPillarKineticBlock.AXIS, Direction.Axis.Y), 3);
+        level.setBlock(coaxialRepeater.below(), AeroRegistry.ROTOR_MOUNT.get().defaultBlockState().setValue(SwivelBearingBlock.FACING, Direction.UP), 3);
+        level.setBlock(coaxialRepeater, AeroRegistry.REPEATER_RING.get().defaultBlockState().setValue(RotatedPillarKineticBlock.AXIS, Direction.Axis.Y), 3);
+        level.setBlock(coaxialRepeater.above(), AllBlocks.SHAFT.getDefaultState().setValue(RotatedPillarKineticBlock.AXIS, Direction.Axis.Y), 3);
+        for (final Direction side : Direction.Plane.HORIZONTAL) {
+            level.setBlock(coaxialRepeater.below().relative(side), sail, 3);
+        }
+        if (level.getBlockEntity(coaxialRepeater) instanceof final RepeaterRingBlockEntity coaxial) {
+            coaxial.setReversing(true);
+        }
+        if (level.getBlockEntity(coaxialRepeater.below(4)) instanceof final SmartBlockEntity coaxialMotor) {
+            coaxialMotor.getBehaviour(ScrollValueBehaviour.TYPE).setValue(6);
+        }
+        level.setBlock(coaxialRepeater.below(2).west(), Blocks.REDSTONE_BLOCK.defaultBlockState(), 3);
 
         // two connectors on two blocks, linked to each other
         connectorPair = base.offset(-4, 0, -3);
