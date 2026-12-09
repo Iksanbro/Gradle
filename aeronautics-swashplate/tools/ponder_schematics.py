@@ -64,7 +64,7 @@ def rotor(s, x, y, z, length, edge):
     for side in HORIZONTAL:
         dx, dz = STEP[side]
         for r in range(1, length + 1):
-            s.set(x + dx * r, y, z + dz * r, 'create:white_sail', facing='up', waterlogged='false')
+            s.set(x + dx * r, y, z + dz * r, 'simulated:white_symmetric_sail', axis='y')
         e = edge(side)
         ex, ez = STEP[e]
         s.set(x + dx * length + ex, y, z + dz * length + ez, 'aeroswashplate:link_connector', facing=e)
@@ -94,13 +94,16 @@ ring(s, 2, 3, 2, 'swashplate_upper_ring')
 s.set(2, 4, 2, 'aeroswashplate:rotor_mount', facing='up', assembled='false', powered='false')
 s.save('swashplate_rings')
 
-# 3) coaxial rotors: the repeater ring reverses the shaft, the upper rotor is the mirror image of the lower one
-s = Schematic(7, 8, 7)
+# 3) coaxial rotors: the repeater ring reverses the shaft, the upper rotor is the mirror image of the lower one; two
+#    shafts keep the rotors four blocks apart
+s = Schematic(7, 10, 7)
 motor(s, 3, 1, 3)
 ring(s, 3, 2, 3, 'swashplate')
 ring(s, 3, 3, 3, 'swashplate_upper_ring')
 rotor(s, 3, 4, 3, 2, ccw)
-ring(s, 3, 5, 3, 'swashplate_repeater_ring')
-rotor(s, 3, 6, 3, 2, cw)
+s.set(3, 5, 3, 'create:shaft', axis='y', waterlogged='false')
+s.set(3, 6, 3, 'create:shaft', axis='y', waterlogged='false')
+ring(s, 3, 7, 3, 'swashplate_repeater_ring')
+rotor(s, 3, 8, 3, 2, cw)
 s.save('coaxial')
 print('written to', OUT)

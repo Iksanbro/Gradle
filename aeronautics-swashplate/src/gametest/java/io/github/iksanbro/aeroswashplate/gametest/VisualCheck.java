@@ -1,7 +1,6 @@
 package io.github.iksanbro.aeroswashplate.gametest;
 
 import com.simibubi.create.AllBlocks;
-import com.simibubi.create.content.contraptions.bearing.SailBlock;
 import com.simibubi.create.content.kinetics.base.DirectionalKineticBlock;
 import com.simibubi.create.content.kinetics.base.KineticBlockEntity;
 import com.simibubi.create.content.kinetics.base.RotatedPillarKineticBlock;
@@ -221,7 +220,8 @@ public final class VisualCheck {
         level.setBlock(ring, AeroRegistry.SWASHPLATE.get().defaultBlockState().setValue(RotatedPillarKineticBlock.AXIS, Direction.Axis.Y), 3);
         level.setBlock(upper, AeroRegistry.UPPER_RING.get().defaultBlockState().setValue(RotatedPillarKineticBlock.AXIS, Direction.Axis.Y), 3);
         level.setBlock(mount, AeroRegistry.ROTOR_MOUNT.get().defaultBlockState().setValue(SwivelBearingBlock.FACING, Direction.UP), 3);
-        final BlockState sail = AllBlocks.SAIL.getDefaultState().setValue(SailBlock.FACING, Direction.UP);
+        final BlockState sail = dev.simulated_team.simulated.index.SimBlocks.WHITE_SYMMETRIC_SAIL.getDefaultState()
+                .setValue(net.minecraft.world.level.block.RotatedPillarBlock.AXIS, Direction.Axis.Y);
         final List<LinkConnectorBlockEntity> connectors = new ArrayList<>();
         for (final Direction side : Direction.Plane.HORIZONTAL) {
             for (int r = 1; r <= 3; r++) {
@@ -272,7 +272,8 @@ public final class VisualCheck {
         level.setBlock(horizontalMount.west(2), AeroRegistry.SWASHPLATE.get().defaultBlockState().setValue(RotatedPillarKineticBlock.AXIS, Direction.Axis.X), 3);
         level.setBlock(horizontalMount.west(), AeroRegistry.UPPER_RING.get().defaultBlockState().setValue(RotatedPillarKineticBlock.AXIS, Direction.Axis.X), 3);
         level.setBlock(horizontalMount, AeroRegistry.ROTOR_MOUNT.get().defaultBlockState().setValue(SwivelBearingBlock.FACING, Direction.EAST), 3);
-        final BlockState sideSail = AllBlocks.SAIL.getDefaultState().setValue(SailBlock.FACING, Direction.EAST);
+        final BlockState sideSail = dev.simulated_team.simulated.index.SimBlocks.WHITE_SYMMETRIC_SAIL.getDefaultState()
+                .setValue(net.minecraft.world.level.block.RotatedPillarBlock.AXIS, Direction.Axis.X);
         for (final Direction side : new Direction[]{Direction.NORTH, Direction.SOUTH, Direction.UP, Direction.DOWN}) {
             for (int r = 1; r <= 2; r++) {
                 level.setBlock(horizontalMount.relative(side, r), sideSail, 3);

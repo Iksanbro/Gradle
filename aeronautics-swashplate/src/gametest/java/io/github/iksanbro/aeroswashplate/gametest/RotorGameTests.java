@@ -1,7 +1,6 @@
 package io.github.iksanbro.aeroswashplate.gametest;
 
 import com.simibubi.create.AllBlocks;
-import com.simibubi.create.content.contraptions.bearing.SailBlock;
 import com.simibubi.create.content.contraptions.glue.SuperGlueEntity;
 import com.simibubi.create.content.kinetics.base.DirectionalKineticBlock;
 import com.simibubi.create.content.kinetics.base.KineticBlockEntity;
@@ -86,6 +85,8 @@ public final class RotorGameTests {
                 .thenExecuteAfter(5, () -> {
                     final SwivelPropellerBearingBlockEntity be = helper.getBlockEntity(bearing);
                     helper.assertTrue(be.isAssembled() && be.getSubLevelID() != null, "rotor should be assembled");
+                    // symmetric sails push only with pitch: set like a fixed-pitch propeller
+                    be.setSailPitch(10);
                     // drive the bearing cogwheel only now: Simulated would otherwise assemble the drive into the rotor
                     addDrive(helper, bearing, 64);
                 })
@@ -249,7 +250,7 @@ public final class RotorGameTests {
                 .thenExecuteAfter(100, () -> {
                     final SwivelPropellerBearingBlockEntity be = helper.getBlockEntity(bearing);
                     neutral[0] = be.getRotorThrust();
-                    helper.assertTrue(neutral[0] > 50, "rotor should make thrust without collective, " + neutral[0]);
+                    helper.assertTrue(Math.abs(neutral[0]) < 5, "flat symmetric sails should make no thrust without pitch, " + neutral[0]);
 
                     // full collective (pitch range 10 degrees) from a single redstone block
                     final SwashplateBlockEntity swashplate = helper.getBlockEntity(swashplatePos);
@@ -268,7 +269,7 @@ public final class RotorGameTests {
 
                     final double raised = be.getRotorThrust();
                     AeroSwashplate.LOGGER.info("[gametest] collectivePitchRaisesThrust: neutral={} raised={}", neutral[0], raised);
-                    helper.assertTrue(raised > neutral[0] * 1.3,
+                    helper.assertTrue(raised > 50,
                             String.format(Locale.ROOT, "collective should raise the thrust, %.1f -> %.1f", neutral[0], raised));
                 })
                 .thenSucceed();
@@ -286,6 +287,7 @@ public final class RotorGameTests {
         helper.setBlock(swashplatePos, AeroRegistry.SWASHPLATE.get().defaultBlockState()
                 .setValue(RotatedPillarKineticBlock.AXIS, Direction.Axis.Y));
         buildRotor(helper, bearing);
+        ((SwivelPropellerBearingBlockEntity) helper.getBlockEntity(bearing)).setSailPitch(10);
 
         helper.startSequence()
                 // the rotor turns clockwise seen from below, so with the default thrust direction it pulls upwards
@@ -322,6 +324,7 @@ public final class RotorGameTests {
         helper.setBlock(bearing, AeroRegistry.COMPACT_ROTOR_BEARING.get().defaultBlockState()
                 .setValue(SwivelBearingBlock.FACING, Direction.UP));
         helper.setBlock(shaftAbove, AllBlocks.SHAFT.getDefaultState().setValue(RotatedPillarKineticBlock.AXIS, Direction.Axis.Y));
+        ((CompactRotorBearingBlockEntity) helper.getBlockEntity(bearing)).setSailPitch(10);
 
         // sails on two sides; a shaft (axis along the blade) and a sail on the east; a blade pitch bearing facing out
         // and its sail on the west
@@ -387,6 +390,7 @@ public final class RotorGameTests {
                 .setValue(RotatedPillarKineticBlock.AXIS, Direction.Axis.Y));
         helper.setBlock(bearing, AeroRegistry.COMPACT_ROTOR_BEARING.get().defaultBlockState()
                 .setValue(SwivelBearingBlock.FACING, Direction.UP));
+        ((CompactRotorBearingBlockEntity) helper.getBlockEntity(bearing)).setSailPitch(10);
         for (final Direction side : Direction.Plane.HORIZONTAL) {
             for (int r = 1; r <= 2; r++) {
                 helper.setBlock(bearing.relative(side, r), sail());
@@ -417,7 +421,7 @@ public final class RotorGameTests {
                     helper.assertTrue(!be.isAssembled(), "the rotor should be disassembled");
                     for (final Direction side : Direction.Plane.HORIZONTAL) {
                         for (int r = 1; r <= 2; r++) {
-                            helper.assertBlockPresent(AllBlocks.SAIL.get(), bearing.relative(side, r));
+                            helper.assertBlockPresent(dev.simulated_team.simulated.index.SimBlocks.WHITE_SYMMETRIC_SAIL.get(), bearing.relative(side, r));
                         }
                     }
                 })
@@ -480,7 +484,7 @@ public final class RotorGameTests {
                     final List<ItemEntity> items = helper.getEntities(EntityType.ITEM);
                     final long ours = items.stream().filter(e -> e.getItem().is(AeroRegistry.COMPACT_ROTOR_BEARING_ITEM.get())).count();
                     final long others = items.stream().filter(e -> !e.getItem().is(AeroRegistry.COMPACT_ROTOR_BEARING_ITEM.get())
-                            && !e.getItem().is(AllBlocks.SAIL.get().asItem())).count();
+                            && !e.getItem().is(dev.simulated_team.simulated.index.SimBlocks.WHITE_SYMMETRIC_SAIL.get().asItem())).count();
                     helper.assertTrue(ours == 1 && others == 0, "exactly one compact bearing should drop, got " + ours + " and " + others + " others");
                 })
                 .thenSucceed();
@@ -510,8 +514,12 @@ public final class RotorGameTests {
 
     // --------------------------------------------------------------------------------------------------------------
 
+    /**
+     * A symmetric sail lying flat (its normal up): the only sail that works as a blade
+     */
     private static BlockState sail() {
-        return AllBlocks.SAIL.getDefaultState().setValue(SailBlock.FACING, Direction.UP);
+        return dev.simulated_team.simulated.index.SimBlocks.WHITE_SYMMETRIC_SAIL.getDefaultState()
+                .setValue(net.minecraft.world.level.block.RotatedPillarBlock.AXIS, Direction.Axis.Y);
     }
 
     /**

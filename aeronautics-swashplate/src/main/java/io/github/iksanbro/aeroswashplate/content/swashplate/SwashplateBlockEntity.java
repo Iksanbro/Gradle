@@ -139,10 +139,14 @@ public class SwashplateBlockEntity extends RingBlockEntity {
             this.state = SwashplateState.NEUTRAL;
             return;
         }
+        // just loaded: the signals it was saved with, until the redstone links are back
+        final boolean hold = !level.isClientSide && this.isSettling();
         int i = 0;
         for (final Direction direction : this.sides()) {
-            final int direct = level.getSignal(this.worldPosition.relative(direction), direction);
-            this.signals[i] = Math.max(direct, this.wireless[direction.ordinal()]);
+            if (!hold) {
+                final int direct = level.getSignal(this.worldPosition.relative(direction), direction);
+                this.signals[i] = Math.max(direct, this.wireless[direction.ordinal()]);
+            }
             this.directions[i] = new Vector3d(direction.getStepX(), direction.getStepY(), direction.getStepZ());
             i++;
         }
@@ -273,6 +277,7 @@ public class SwashplateBlockEntity extends RingBlockEntity {
     @Override
     protected void write(final CompoundTag tag, final HolderLookup.Provider registries, final boolean clientPacket) {
         super.write(tag, registries, clientPacket);
+        tag.putIntArray("Signals", this.signals);
         if (clientPacket) {
             tag.putIntArray("Wireless", this.wireless);
         }
@@ -281,6 +286,10 @@ public class SwashplateBlockEntity extends RingBlockEntity {
     @Override
     protected void read(final CompoundTag tag, final HolderLookup.Provider registries, final boolean clientPacket) {
         super.read(tag, registries, clientPacket);
+        if (tag.contains("Signals")) {
+            final int[] read = tag.getIntArray("Signals");
+            System.arraycopy(read, 0, this.signals, 0, Math.min(read.length, this.signals.length));
+        }
         if (clientPacket && tag.contains("Wireless")) {
             final int[] read = tag.getIntArray("Wireless");
             System.arraycopy(read, 0, this.wireless, 0, Math.min(read.length, this.wireless.length));

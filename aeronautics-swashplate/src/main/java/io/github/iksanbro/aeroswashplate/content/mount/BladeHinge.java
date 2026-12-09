@@ -1,5 +1,6 @@
 package io.github.iksanbro.aeroswashplate.content.mount;
 
+import dev.ryanhcode.sable.api.physics.constraint.PhysicsConstraintHandle;
 import dev.ryanhcode.sable.api.physics.constraint.RotaryConstraintHandle;
 import io.github.iksanbro.aeroswashplate.content.linkage.Link;
 import io.github.iksanbro.aeroswashplate.content.linkage.LinkConnectorBlockEntity;
@@ -34,10 +35,20 @@ public final class BladeHinge {
 
     // runtime
     @Nullable RotaryConstraintHandle handle;
+    /**
+     * A constraint that locks nothing between the blade and the craft the rotor is mounted on: it only keeps the two
+     * from touching (the blocks next to a ring that feed it redstone sit right under the blades)
+     */
+    @Nullable PhysicsConstraintHandle craftHandle;
+    @Nullable UUID craft;
     double angle;
     @Nullable LinkConnectorBlockEntity driver;
     @Nullable Link driverLink;
     boolean driven;
+    /**
+     * How far past the angle of the link the servo aims, to make up for what pushes on the blade [rad]
+     */
+    double bias;
     /**
      * +1 if the connector that drives the blade sits on its leading edge (raising the ring raises the pitch), -1 on its
      * trailing edge, 0 if unknown (not turning, or no link)
@@ -85,6 +96,17 @@ public final class BladeHinge {
             }
             this.handle = null;
         }
+        this.removeCraftHandle();
+    }
+
+    void removeCraftHandle() {
+        if (this.craftHandle != null) {
+            if (this.craftHandle.isValid()) {
+                this.craftHandle.remove();
+            }
+            this.craftHandle = null;
+        }
+        this.craft = null;
     }
 
     CompoundTag save() {

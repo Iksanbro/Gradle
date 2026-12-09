@@ -28,6 +28,7 @@ import io.github.iksanbro.aeroswashplate.content.compact.CompactRotorBearingBloc
 import io.github.iksanbro.aeroswashplate.mixin.SimAssemblyHelperInvoker;
 import io.github.iksanbro.aeroswashplate.mixin.SwivelBearingBlockEntityAccessor;
 import it.unimi.dsi.fastutil.objects.ObjectArrayList;
+import com.simibubi.create.foundation.blockEntity.behaviour.BlockEntityBehaviour;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.server.level.ServerLevel;
@@ -62,6 +63,13 @@ public class RotorMountBlockEntity extends CompactRotorBearingBlockEntity {
         super(type, pos, state);
     }
 
+    @Override
+    public void addBehaviours(final List<BlockEntityBehaviour> behaviours) {
+        super.addBehaviours(behaviours);
+        // the blades get their pitch from their links: there are no sails on the hub that a sail pitch could turn
+        behaviours.remove(this.sailPitchBehaviour());
+    }
+
     /**
      * @return the hub of the assembled rotor, if it is loaded
      */
@@ -73,11 +81,18 @@ public class RotorMountBlockEntity extends CompactRotorBearingBlockEntity {
     }
 
     @Override
+    protected double bladePitchCorrection(final java.util.UUID blade, final dev.ryanhcode.sable.sublevel.ServerSubLevel rotor,
+                                          final org.joml.Vector3d axisOut) {
+        final RotorMountHubBlockEntity hub = this.getHub();
+        return hub != null ? hub.pitchCorrection(blade, rotor, axisOut) : 0.0;
+    }
+
+    @Override
     protected void applyAerodynamics(final double timeStep) {
         super.applyAerodynamics(timeStep);
         final RotorMountHubBlockEntity hub = this.getHub();
         if (hub != null) {
-            hub.updateHinges();
+            hub.updateHinges(timeStep);
         }
     }
 

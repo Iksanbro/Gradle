@@ -10,7 +10,6 @@ public final class AeroConfig {
     public static final ModConfigSpec SPEC;
 
     public static final ModConfigSpec.DoubleValue LIFT_PER_SPEED;
-    public static final ModConfigSpec.DoubleValue BASE_PITCH;
     public static final ModConfigSpec.DoubleValue PROFILE_DRAG;
     public static final ModConfigSpec.DoubleValue INDUCED_DRAG;
     public static final ModConfigSpec.DoubleValue IN_PLANE_FACTOR;
@@ -25,20 +24,15 @@ public final class AeroConfig {
     static {
         final ModConfigSpec.Builder builder = new ModConfigSpec.Builder();
 
-        builder.comment("Blade element aerodynamics of rotors built on a Swivel Propeller Bearing").push("rotor");
+        builder.comment("Blade element aerodynamics of rotors. Only symmetric sails (Simulated) are blades: a symmetric",
+                "profile makes no lift without pitch and pushes the other way with negative pitch (reverse thrust).").push("rotor");
         LIFT_PER_SPEED = builder
-                .comment("Force produced by one sail at the base pitch, per m/s of its speed through the air, in air of sea level.",
-                        "Thinner air (Sable's air pressure, taken at the craft) scales it down.",
+                .comment("Force produced by one sail at 10 degrees angle of attack, per m/s of its speed through the air, in air of",
+                        "sea level. Thinner air (Sable's air pressure, taken at the craft) scales it down.",
                         "The default makes a rotor roughly as strong as an Aeronautics propeller bearing of the same size.")
                 .defineInRange("lift_per_speed", 3.8, 0.0, 1000.0);
-        BASE_PITCH = builder
-                .comment("Virtual pitch [degrees] of a sail lying flat in the rotor disk.",
-                        "Create sails are built flat, so this is what makes a flat rotor push air like a propeller.",
-                        "Physical blade pitch (rotated sails) and swashplate pitch are added on top of it.",
-                        "Set to 0 for fully physical blades: then only blades that are really rotated make thrust.")
-                .defineInRange("base_pitch", 10.0, -45.0, 45.0);
         PROFILE_DRAG = builder
-                .comment("Drag of a sail at zero angle of attack, relative to the lift at base pitch.")
+                .comment("Drag of a sail at zero angle of attack, relative to its lift at 10 degrees.")
                 .defineInRange("profile_drag", 0.02, 0.0, 10.0);
         INDUCED_DRAG = builder
                 .comment("Additional drag, multiplied by sin^2 of the angle of attack.")
@@ -87,11 +81,10 @@ public final class AeroConfig {
      */
     public static BladeElementModel.Params bladeParams() {
         if (!SPEC.isLoaded()) {
-            return new BladeElementModel.Params(3.8, Math.toRadians(10.0), 0.02, 1.0, 1.0);
+            return new BladeElementModel.Params(3.8, 0.02, 1.0, 1.0);
         }
         return new BladeElementModel.Params(
                 LIFT_PER_SPEED.get(),
-                Math.toRadians(BASE_PITCH.get()),
                 PROFILE_DRAG.get(),
                 INDUCED_DRAG.get(),
                 IN_PLANE_FACTOR.get()

@@ -96,6 +96,10 @@ public class UpperRingBlockEntity extends RingBlockEntity {
         this.pitchRange.setValue(degrees);
     }
 
+    public void setRangeMode(final RangeMode value) {
+        this.mode.setValue(value.ordinal());
+    }
+
     public RingLinkBehaviour getLink() {
         return this.link;
     }
@@ -110,7 +114,7 @@ public class UpperRingBlockEntity extends RingBlockEntity {
         }
         this.target = this.mode.get().map(this.getSignal()) * this.pitchRange.getValue();
         final double rate = Math.abs(this.getSpeed()) * RATE_PER_RPM;
-        if (rate > 0.0) {
+        if (rate > 0.0 && !this.isSettling()) {
             final double difference = this.target - this.collective;
             this.collective += Math.max(-rate, Math.min(rate, difference));
         }
@@ -261,9 +265,15 @@ public class UpperRingBlockEntity extends RingBlockEntity {
          */
         UP(AllIcons.I_PRIORITY_HIGH, "up"),
         /**
-         * 0 lowers it by the full pitch, 7.5 is where it was built, 15 raises it by the full pitch
+         * 0 lowers it by the full pitch (reverse thrust), 7 is where it was built (no thrust), 15 raises it by the full
+         * pitch
          */
         BOTH(AllIcons.I_TOOL_MOVE_Y, "both");
+
+        /**
+         * Signal at which {@link #BOTH} leaves the ring where it was built
+         */
+        public static final int MIDDLE = 7;
 
         private final AllIcons icon;
         private final String translationKey;
@@ -277,8 +287,12 @@ public class UpperRingBlockEntity extends RingBlockEntity {
          * @return the part of the pitch range for a signal, -1..1
          */
         public double map(final int signal) {
-            final double fraction = Math.max(0, Math.min(15, signal)) / 15.0;
-            return this == UP ? fraction : 2.0 * fraction - 1.0;
+            final int clamped = Math.max(0, Math.min(15, signal));
+            if (this == UP) {
+                return clamped / 15.0;
+            }
+            // a redstone signal has no middle between 7 and 8: 7 is exactly where the ring was built
+            return clamped <= MIDDLE ? (clamped - MIDDLE) / (double) MIDDLE : (clamped - MIDDLE) / (double) (15 - MIDDLE);
         }
 
         @Override

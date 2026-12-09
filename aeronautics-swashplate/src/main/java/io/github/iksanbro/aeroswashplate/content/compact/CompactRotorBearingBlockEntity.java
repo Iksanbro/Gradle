@@ -26,6 +26,8 @@ import io.github.iksanbro.aeroswashplate.mixin.SimAssemblyHelperInvoker;
 import io.github.iksanbro.aeroswashplate.mixin.SwivelBearingBlockEntityAccessor;
 import it.unimi.dsi.fastutil.objects.ObjectArrayList;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.HolderLookup;
+import net.minecraft.nbt.CompoundTag;
 import net.minecraft.core.Direction;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerLevel;
@@ -59,6 +61,16 @@ import java.util.List;
  * place of the bearing itself, exactly like Simulated does it.
  */
 public class CompactRotorBearingBlockEntity extends SwivelPropellerBearingBlockEntity {
+    /**
+     * How fast the rotor follows a change of the shaft speed: from standstill to the speed of the shaft in about this
+     * many ticks. A rotor that jumped to full speed in one tick would be yanked by its stiff servo, and the physics would
+     * not do that alike for the two rotors of a coaxial pair: the craft would get a kick. Real rotors spin up gently.
+     */
+    private static final double SPIN_UP_TICKS = 20.0;
+    /**
+     * Speed the rotor is driven at now [RPM], following the shaft
+     */
+    private double rotorSpeed;
 
     public CompactRotorBearingBlockEntity(final BlockEntityType<?> type, final BlockPos pos, final BlockState state) {
         super(type, pos, state);
@@ -85,7 +97,11 @@ public class CompactRotorBearingBlockEntity extends SwivelPropellerBearingBlockE
         super.tick();
 
         final Level level = this.getLevel();
-        if (level == null || level.isClientSide || !this.isAssembled()) {
+        if (level == null || level.isClientSide) {
+            return;
+        }
+        if (!this.isAssembled()) {
+            this.rotorSpeed = 0.0;
             return;
         }
         final SubLevelPhysicsSystem system = SubLevelPhysicsSystem.get(level);
@@ -95,14 +111,17 @@ public class CompactRotorBearingBlockEntity extends SwivelPropellerBearingBlockE
 
         // Not limited like the cogwheel of a swivel bearing: the rotor keeps up with any shaft speed of Create
         final SwivelBearingBlockEntityAccessor self = (SwivelBearingBlockEntityAccessor) this;
-        final float speed = this.getSpeed();
-        if (speed == 0.0f) {
+        final float shaft = this.getSpeed();
+        final double change = Math.max(1.0, Math.abs(shaft) / SPIN_UP_TICKS);
+        this.rotorSpeed += Math.max(-change, Math.min(change, shaft - this.rotorSpeed));
+        final double speed = this.rotorSpeed;
+        if (speed == 0.0) {
             return;
         }
 
         // the rotor turns with the shaft: right-handed about the positive axis for positive speed, like Create renders it
         final Direction facing = this.getBlockState().getValue(SwivelBearingBlock.FACING);
-        final double step = convertToAngular(speed) * facing.getAxisDirection().getStep();
+        final double step = convertToAngular((float) speed) * facing.getAxisDirection().getStep();
         self.aeroswashplate$setTargetAngle((self.aeroswashplate$getTargetAngle() + step) % 360.0);
         this.wakeUp(level);
     }
@@ -243,5 +262,22 @@ public class CompactRotorBearingBlockEntity extends SwivelPropellerBearingBlockE
     protected Direction[] ringDirections() {
         final Direction facing = this.getBlockState().getValue(SwivelBearingBlock.FACING);
         return new Direction[]{facing.getOpposite(), facing};
+    }
+
+    @Override
+    protected void write(final CompoundTag tag, final HolderLookup.Provider registries, final boolean clientPacket) {
+        super.write(tag, registries, clientPacket);
+        if (!clientPacket) {
+            tag.putDouble("RotorSpeed", this.rotorSpeed);
+        }
+    }
+
+    @Override
+    protected void read(final CompoundTag tag, final HolderLookup.Provider registries, final boolean clientPacket) {
+        super.read(tag, registries, clientPacket);
+        if (!clientPacket) {
+            // a rotor loaded at speed keeps that speed
+            this.rotorSpeed = tag.getDouble("RotorSpeed");
+        }
     }
 }

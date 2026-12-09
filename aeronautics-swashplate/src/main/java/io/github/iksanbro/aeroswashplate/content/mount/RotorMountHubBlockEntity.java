@@ -2,6 +2,8 @@ package io.github.iksanbro.aeroswashplate.content.mount;
 
 import dev.ryanhcode.sable.Sable;
 import dev.ryanhcode.sable.api.physics.PhysicsPipeline;
+import dev.ryanhcode.sable.api.physics.constraint.FreeConstraintConfiguration;
+import dev.ryanhcode.sable.api.physics.constraint.FreeConstraintHandle;
 import dev.ryanhcode.sable.api.physics.constraint.RotaryConstraintConfiguration;
 import dev.ryanhcode.sable.api.physics.constraint.RotaryConstraintHandle;
 import dev.ryanhcode.sable.api.sublevel.ServerSubLevelContainer;
@@ -56,6 +58,16 @@ public class RotorMountHubBlockEntity extends CompactRotorHubBlockEntity {
      */
     private static final double MAX_ANGLE = Math.toRadians(80.0);
     private static final double MIN_INERTIA = 10.0;
+    /**
+     * How far the ring is moved, in thought, to find which way a link turns its blade [blocks]
+     */
+    private static final double SIGN_PROBE = 0.01;
+    /**
+     * How fast the servo of a blade takes up what it misses [1/s], and the most it aims past [rad]
+     */
+    private static final double RIGID_GAIN = 5.0;
+    private static final double MAX_BIAS = Math.toRadians(10.0);
+
     /**
      * The blades are held much harder than by a swivel bearing: the link moves them all the time while the rotor
      * turns, and something on a turning blade pushes back with a steady torque, so a softer servo stops about a
@@ -149,7 +161,11 @@ public class RotorMountHubBlockEntity extends CompactRotorHubBlockEntity {
             return;
         }
         final PhysicsPipeline pipeline = container.physicsSystem().getPipeline();
+        final SwivelPropellerBearingBlockEntity bearing = RotorRegistry.findByRotor(level, rotor.getUniqueId());
+        final ServerSubLevel craft = bearing != null && Sable.HELPER.getContaining(bearing) instanceof final ServerSubLevel found
+                && !found.isRemoved() && found != rotor ? found : null;
         for (final BladeHinge hinge : this.hinges) {
+            this.ensureCraftHandle(pipeline, level, hinge, craft, bearing);
             if (hinge.handle != null && hinge.handle.isValid()) {
                 continue;
             }
@@ -165,6 +181,30 @@ public class RotorMountHubBlockEntity extends CompactRotorHubBlockEntity {
                 handle.setContactsEnabled(false);
                 hinge.handle = handle;
             }
+        }
+    }
+
+    /**
+     * Keeps a blade from touching the craft its rotor is mounted on, see {@link BladeHinge#craftHandle}.
+     */
+    private static void ensureCraftHandle(final PhysicsPipeline pipeline, final ServerLevel level, final BladeHinge hinge,
+                                          @Nullable final ServerSubLevel craft, @Nullable final SwivelPropellerBearingBlockEntity bearing) {
+        final UUID craftId = craft != null ? craft.getUniqueId() : null;
+        if (hinge.craftHandle != null && hinge.craftHandle.isValid() && java.util.Objects.equals(craftId, hinge.craft)) {
+            return;
+        }
+        hinge.removeCraftHandle();
+        final ServerSubLevel blade = subLevel(level, hinge.blade);
+        if (craft == null || bearing == null || blade == null) {
+            return;
+        }
+        final BlockPos at = bearing.getBlockPos();
+        final FreeConstraintHandle handle = pipeline.addConstraint(craft, blade, new FreeConstraintConfiguration(
+                new Vector3d(at.getX() + 0.5, at.getY() + 0.5, at.getZ() + 0.5), new Vector3d(hinge.bladeAnchor), new Quaterniond()));
+        if (handle != null) {
+            handle.setContactsEnabled(false);
+            hinge.craftHandle = handle;
+            hinge.craft = craftId;
         }
     }
 
@@ -209,18 +249,11 @@ public class RotorMountHubBlockEntity extends CompactRotorHubBlockEntity {
      * rotor that is pushed off its bearing (that offset would give the two rotors of a coaxial pair different pitch).
      */
     private @Nullable Vector3d targetInRotor(final LinkConnectorBlockEntity driver, final Link link, final Pose3d rotorPose) {
-        if (driver.resolve(link) instanceof final RingBlockEntity ring) {
-            final SwivelPropellerBearingBlockEntity bearing = ring.findBearing();
-            if (bearing != null && this.isRotorOf(bearing)) {
-                double azimuth = link.other().azimuth();
-                if (Double.isNaN(azimuth)) {
-                    final Vector3d anchor = LinkManager.connectorWorld(driver, false);
-                    azimuth = anchor != null ? ring.azimuthTowards(anchor) : 0.0;
-                }
-                final Vector3d target = ring.ringPointInRotor(azimuth, this.getBlockPos());
-                if (target != null) {
-                    return target;
-                }
+        final RingBlockEntity ring = this.ringOfThisRotor(driver, link);
+        if (ring != null) {
+            final Vector3d target = ring.ringPointInRotor(azimuthOf(driver, link, ring), this.getBlockPos());
+            if (target != null) {
+                return target;
             }
         }
         final Vector3d target = LinkManager.otherEndWorld(driver, link, false);
@@ -247,6 +280,31 @@ public class RotorMountHubBlockEntity extends CompactRotorHubBlockEntity {
         return (byte) (offset > 0.05 ? 1 : offset < -0.05 ? -1 : 0);
     }
 
+    /**
+     * @return the ring the link of a blade ends on, if it is a ring on the shaft of this rotor
+     */
+    private @Nullable RingBlockEntity ringOfThisRotor(final LinkConnectorBlockEntity driver, final Link link) {
+        if (driver.resolve(link) instanceof final RingBlockEntity ring) {
+            final SwivelPropellerBearingBlockEntity bearing = ring.findBearing();
+            if (bearing != null && this.isRotorOf(bearing)) {
+                return ring;
+            }
+        }
+        return null;
+    }
+
+    /**
+     * @return where on the turning ring the link ends [rad]
+     */
+    private static double azimuthOf(final LinkConnectorBlockEntity driver, final Link link, final RingBlockEntity ring) {
+        final double azimuth = link.other().azimuth();
+        if (!Double.isNaN(azimuth)) {
+            return azimuth;
+        }
+        final Vector3d anchor = LinkManager.connectorWorld(driver, false);
+        return anchor != null ? ring.azimuthTowards(anchor) : 0.0;
+    }
+
     private boolean isRotorOf(final SwivelPropellerBearingBlockEntity bearing) {
         final ServerSubLevel rotor = this.rotor();
         return rotor != null && rotor.getUniqueId().equals(bearing.getSubLevelID());
@@ -255,7 +313,7 @@ public class RotorMountHubBlockEntity extends CompactRotorHubBlockEntity {
     /**
      * Sets the bearing servos for this physics sub-step: every linked blade turns to where its link puts it.
      */
-    void updateHinges() {
+    void updateHinges(final double timeStep) {
         final Level level = this.getLevel();
         final ServerSubLevel rotor = this.rotor();
         if (level == null || rotor == null || this.hinges.isEmpty()) {
@@ -283,12 +341,40 @@ public class RotorMountHubBlockEntity extends CompactRotorHubBlockEntity {
                 if (target != null) {
                     // the connector as it would be with the blade at angle 0, in the frame of the rotor
                     final Vector3d c0 = driver.anchorLocal().sub(hinge.bladeAnchor).add(hinge.rotorAnchor);
-                    hinge.edge = this.edgeOf(hinge, c0);
-                    double angle = HingeKinematics.solve(hinge.rotorAnchor, normal, c0, target, link.length(), hinge.angle);
+                    // known only while the rotor turns: the last one is kept while it stands (and after loading)
+                    final byte edge = this.edgeOf(hinge, c0);
+                    if (edge != 0) {
+                        hinge.edge = edge;
+                    }
+                    final RingBlockEntity ring = this.ringOfThisRotor(driver, link);
+                    double angle;
+                    if (ring != null) {
+                        // A link to the ring of this rotor gives the blade exactly the pitch of the ring where the link
+                        // ends (one degree of blade pitch per degree of the ring, zero with the ring where it was built),
+                        // whatever the length and slant of the link and whichever edge it is on: every rotor follows its
+                        // ring alike, the two rotors of a coaxial pair get the same pitch. Which way the blade turns
+                        // when the ring rises comes from the link.
+                        final Vector3d towards = normal(ring.towardsRotor());
+                        final double up = HingeKinematics.solve(hinge.rotorAnchor, normal, c0,
+                                new Vector3d(target).fma(SIGN_PROBE, towards), link.length(), hinge.angle);
+                        final double down = HingeKinematics.solve(hinge.rotorAnchor, normal, c0,
+                                new Vector3d(target).fma(-SIGN_PROBE, towards), link.length(), hinge.angle);
+                        final double sign = Math.abs(up - down) < 1.0e-9 ? 0.0 : Math.signum(up - down);
+                        angle = sign * ring.liftAt(azimuthOf(driver, link, ring)) / RingBlockEntity.RING_ARM;
+                    } else {
+                        angle = HingeKinematics.solve(hinge.rotorAnchor, normal, c0, target, link.length(), hinge.angle);
+                    }
                     angle = Math.max(-MAX_ANGLE, Math.min(MAX_ANGLE, angle));
                     hinge.angle = angle;
+                    // A pitch link is a rigid rod: the blade stands at the angle of the link. The bearing servo is a
+                    // stiff spring, and what pushes on a turning blade would leave it a little short (by a different
+                    // amount on every rotor); the servo aims past by what it misses, until the blade is there.
+                    final double measured = this.measuredAngle(hinge);
+                    if (!Double.isNaN(measured)) {
+                        hinge.bias = Math.max(-MAX_BIAS, Math.min(MAX_BIAS, hinge.bias + RIGID_GAIN * timeStep * (angle - measured)));
+                    }
                     final double scale = this.inertiaScale(rotor, subLevel(level, hinge.blade), normal);
-                    handle.setMotor(RotaryConstraintHandle.DEFAULT_AXIS, MOTOR_SIGN * angle,
+                    handle.setMotor(RotaryConstraintHandle.DEFAULT_AXIS, MOTOR_SIGN * (angle + hinge.bias),
                             SERVO_GAIN * stiffness * scale, SERVO_GAIN * damping * scale, false, 0.0);
                     handle.setContactsEnabled(false);
                     driven = true;
@@ -297,6 +383,7 @@ public class RotorMountHubBlockEntity extends CompactRotorHubBlockEntity {
             if (!driven) {
                 handle.setMotor(RotaryConstraintHandle.DEFAULT_AXIS, 0.0, 0.0, friction, false, 0.0);
                 hinge.edge = 0;
+                hinge.bias = 0.0;
             }
             hinge.driven = driven;
         }
@@ -340,6 +427,27 @@ public class RotorMountHubBlockEntity extends CompactRotorHubBlockEntity {
         final Vector3d normal = normal(hinge.side);
         final double along = relative.x * normal.x + relative.y * normal.y + relative.z * normal.z;
         return 2.0 * Math.atan2(along, relative.w);
+    }
+
+    /**
+     * @param axisOut set to the axis of the blade's bearing, in world space
+     * @return how far a blade held by a link is from the angle of the link [rad], 0 for a free blade
+     */
+    double pitchCorrection(final UUID blade, final SubLevel rotor, final Vector3d axisOut) {
+        for (final BladeHinge hinge : this.hinges) {
+            if (hinge.blade.equals(blade)) {
+                if (!hinge.driven) {
+                    return 0.0;
+                }
+                final double measured = this.measuredAngle(hinge);
+                if (Double.isNaN(measured)) {
+                    return 0.0;
+                }
+                rotor.logicalPose().transformNormal(axisOut.set(normal(hinge.side)));
+                return HingeKinematics.closest(hinge.angle - measured, 0.0);
+            }
+        }
+        return 0.0;
     }
 
     static Vector3d normal(final Direction side) {

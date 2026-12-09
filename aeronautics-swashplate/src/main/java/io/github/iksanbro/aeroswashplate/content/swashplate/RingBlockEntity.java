@@ -56,6 +56,13 @@ public abstract class RingBlockEntity extends SplitShaftBlockEntity implements L
      * How long an offset from a repeater ring stays without being renewed [ticks]
      */
     private static final long FOLLOWER_TIMEOUT = 4;
+    /**
+     * Ticks a ring loaded from disk holds where it was saved: right after a chunk is loaded (or the world is joined
+     * again) the shaft, the redstone links and the rotor are not all back yet, and a ring that followed them at once
+     * would move the blades away from where they were left
+     */
+    private static final int SETTLE_TICKS = 20;
+    private int settleTicks;
 
     private UUID ringId = UUID.randomUUID();
     private double followerOffset;
@@ -73,12 +80,22 @@ public abstract class RingBlockEntity extends SplitShaftBlockEntity implements L
     @Override
     public void tick() {
         super.tick();
+        if (this.settleTicks > 0 && this.level != null && !this.level.isClientSide) {
+            this.settleTicks--;
+        }
         if (!this.registered || this.level != null && this.level.getGameTime() % 20 == 0) {
             this.register();
         }
-        if (this.level != null && !this.level.isClientSide && this.level.getGameTime() % 10 == 0) {
+        if (this.level != null && !this.level.isClientSide && this.level.getGameTime() % 10 == 0 && !this.isSettling()) {
             this.faceTheRotor();
         }
+    }
+
+    /**
+     * @return whether the ring was just loaded from disk and holds where it was saved, see {@link #SETTLE_TICKS}
+     */
+    protected boolean isSettling() {
+        return this.settleTicks > 0;
     }
 
     /**
@@ -325,6 +342,15 @@ public abstract class RingBlockEntity extends SplitShaftBlockEntity implements L
     }
 
     /**
+     * @param azimuth where on the turning ring [rad], measured about the positive axis at rotor twist 0
+     * @return how far the ring is moved towards the rotor there, as the rotor stands now [blocks]: a link that ends
+     * there gives its blade {@code lift / RING_ARM} radians of pitch
+     */
+    public double liftAt(final double azimuth) {
+        return this.ringLift(this.ringDirection(azimuth + this.rotorTwist(false)));
+    }
+
+    /**
      * @return the cyclic phase angle that applies to this ring [deg]
      */
     public double phaseDegrees() {
@@ -444,6 +470,9 @@ public abstract class RingBlockEntity extends SplitShaftBlockEntity implements L
     @Override
     protected void read(final CompoundTag tag, final HolderLookup.Provider registries, final boolean clientPacket) {
         super.read(tag, registries, clientPacket);
+        if (!clientPacket) {
+            this.settleTicks = SETTLE_TICKS;
+        }
         if (tag.hasUUID("RingId")) {
             final UUID read = tag.getUUID("RingId");
             if (!read.equals(this.ringId) && this.level != null && this.registered) {

@@ -26,11 +26,15 @@ import io.github.iksanbro.aeroswashplate.content.swashplate.RingStack;
 import io.github.iksanbro.aeroswashplate.content.swashplate.SwashplateBlockEntity;
 import io.github.iksanbro.aeroswashplate.content.swashplate.UpperRingBlockEntity;
 import io.github.iksanbro.aeroswashplate.content.swashplate.SwashplateState;
-import io.github.iksanbro.aeroswashplate.foundation.KeyedScrollOptionBehaviour;
+import io.github.iksanbro.aeroswashplate.foundation.KeyedScrollValueBehaviour;
 import io.github.iksanbro.aeroswashplate.foundation.PlateLinks;
 import net.createmod.catnip.math.VecHelper;
 import net.minecraft.ChatFormatting;
 import net.minecraft.core.BlockPos;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.core.registries.Registries;
+import net.minecraft.tags.TagKey;
 import net.minecraft.core.Direction;
 import net.minecraft.core.HolderLookup;
 import net.minecraft.nbt.CompoundTag;
@@ -63,7 +67,7 @@ import java.util.UUID;
  * </ul>
  */
 public class SwivelPropellerBearingBlockEntity extends SwivelBearingBlockEntity {
-    private static final BehaviourType<?> THRUST_DIRECTION_TYPE = new BehaviourType<>("aeroswashplate_thrust_direction");
+    private static final BehaviourType<?> SAIL_PITCH_TYPE = new BehaviourType<>("aeroswashplate_sail_pitch");
 
     /**
      * Below this relative angular speed [rad/s] the last known direction of rotation is kept
@@ -83,7 +87,8 @@ public class SwivelPropellerBearingBlockEntity extends SwivelBearingBlockEntity 
     private static final double MAX_DISK_TILT = Math.toRadians(30.0);
 
     // assigned from addBehaviours (called by the super constructor): no field initializer!
-    private KeyedScrollOptionBehaviour<ThrustHandedness> handedness;
+    // assigned from addBehaviours (called by the super constructor): no field initializer!
+    private KeyedScrollValueBehaviour sailPitch;
 
     /**
      * Sub-levels hinged on the rotor (blades), refreshed every tick
@@ -129,10 +134,6 @@ public class SwivelPropellerBearingBlockEntity extends SwivelBearingBlockEntity 
     // aerodynamic torque about the rotor axis (the drag the drive works against), summed over the sub-steps of a tick
     private double axialTorqueSum;
     private double axialTorque;
-    // how the torque about the axis grows with the pitch of every blade [per rad], summed and averaged like the torque
-    private double stepTorqueSlope;
-    private double torqueSlopeSum;
-    private double axialTorqueSlope;
     // air density at the craft, relative to sea level (Sable's air pressure)
     private double airDensity = 1.0;
     private double thrustSum;
@@ -147,6 +148,7 @@ public class SwivelPropellerBearingBlockEntity extends SwivelBearingBlockEntity 
     private boolean hasLastRelative;
     private boolean poseSpinValid;
     private double poseSpinRate;
+
 
     // shown in goggles, synced to the client
     private float displayThrust;
@@ -174,6 +176,22 @@ public class SwivelPropellerBearingBlockEntity extends SwivelBearingBlockEntity 
     private final Vector3d bodyCenter = new Vector3d();
     private final Vector3d impulse = new Vector3d();
     private final Vector3d direction = new Vector3d();
+    // the blade being evaluated stands this far [rad] from where its pitch link holds it, about this world axis
+    private final Vector3d pitchAxis = new Vector3d();
+    private double pitchCorrection;
+
+    /**
+     * Sails that work as blades of a rotor: Simulated's symmetric sails (tag {@code aeroswashplate:blade_sails})
+     */
+    public static final TagKey<Block> BLADE_SAILS = TagKey.create(Registries.BLOCK,
+            ResourceLocation.fromNamespaceAndPath(AeroSwashplate.MOD_ID, "blade_sails"));
+
+    /**
+     * @return whether a block on a rotor or a blade is a blade element
+     */
+    public static boolean isBladeSail(final BlockState state) {
+        return state.is(BLADE_SAILS);
+    }
 
     public SwivelPropellerBearingBlockEntity(final BlockEntityType<?> type, final BlockPos pos, final BlockState state) {
         super(type, pos, state);
@@ -183,39 +201,43 @@ public class SwivelPropellerBearingBlockEntity extends SwivelBearingBlockEntity 
     public void addBehaviours(final List<BlockEntityBehaviour> behaviours) {
         super.addBehaviours(behaviours);
 
-        this.handedness = new KeyedScrollOptionBehaviour<>(ThrustHandedness.class,
-                Component.translatable(AeroSwashplate.MOD_ID + ".scroll_option.thrust_direction"), this,
-                new ThrustDirectionSlot(), THRUST_DIRECTION_TYPE, "ThrustDirection");
-        behaviours.add(this.handedness);
-    }
-
-    public ThrustHandedness getThrustHandedness() {
-        return this.handedness.get();
+        this.sailPitch = new KeyedScrollValueBehaviour(
+                Component.translatable(AeroSwashplate.MOD_ID + ".scroll_option.sail_pitch"), this,
+                new SailPitchSlot(), SAIL_PITCH_TYPE, "SailPitch");
+        this.sailPitch.between(-45, 45);
+        this.sailPitch.value = 0;
+        this.sailPitch.withFormatter(v -> v + "°");
+        behaviours.add(this.sailPitch);
     }
 
     /**
-     * @return whether this rotor is the mirror image of the other rotor of a coaxial pair: the repeater ring under it
-     * reverses the shaft, so the rotor pushes with the other handedness than the one set on it
+     * @return the behaviour of the sail pitch setting, for subclasses without sails on the rotor (they remove it)
+     */
+    protected KeyedScrollValueBehaviour sailPitchBehaviour() {
+        return this.sailPitch;
+    }
+
+    /**
+     * @return the pitch every sail on the rotor itself gets, like a fixed-pitch propeller [deg]: positive pushes along
+     * the bearing facing, negative the other way (reverse thrust). Blades on bearings get their pitch from those.
+     */
+    public int getSailPitch() {
+        return this.sailPitch != null ? this.sailPitch.getValue() : 0;
+    }
+
+    public void setSailPitch(final int degrees) {
+        this.sailPitch.setValue(degrees);
+    }
+
+    /**
+     * @return whether this rotor is the upper one of a coaxial pair whose repeater ring reverses the shaft: it turns the
+     * other way, its blades are the mirror image of those of the lower rotor
      */
     public boolean isMirrored() {
         final RepeaterRingBlockEntity repeater = this.getRepeaterRing();
         return repeater != null && repeater.isReversing();
     }
 
-    /**
-     * @return +1 or -1: the handedness the rotor really pushes with
-     */
-    private int handednessSign(@Nullable final RingStack rings) {
-        final boolean mirrored = rings != null && rings.repeater() != null && rings.repeater().isReversing();
-        return mirrored ? -this.handedness.get().sign : this.handedness.get().sign;
-    }
-
-    /**
-     * The upper rotor of a coaxial pair turns the other way: it needs the other handedness to push the same way.
-     */
-    public void setThrustHandedness(final ThrustHandedness value) {
-        this.handedness.setValue(value.ordinal());
-    }
 
     // ------------------------------------------------------------------------------------------------------------
     // game tick
@@ -245,8 +267,6 @@ public class SwivelPropellerBearingBlockEntity extends SwivelBearingBlockEntity 
             this.momentSum.zero();
             this.axialTorqueSum = 0.0;
             this.axialTorque = 0.0;
-            this.torqueSlopeSum = 0.0;
-            this.axialTorqueSlope = 0.0;
             this.tiltMoment.zero();
             this.forceSum.zero();
             this.thrustVector.zero();
@@ -290,8 +310,6 @@ public class SwivelPropellerBearingBlockEntity extends SwivelBearingBlockEntity 
         this.forceSum.zero();
         this.axialTorque = this.thrustSamples > 0 ? this.axialTorqueSum / this.thrustSamples : 0.0;
         this.axialTorqueSum = 0.0;
-        this.axialTorqueSlope = this.thrustSamples > 0 ? this.torqueSlopeSum / this.thrustSamples : 0.0;
-        this.torqueSlopeSum = 0.0;
         final double rate = this.poseSpinValid ? this.poseSpinRate
                 : this.spinRateSamples > 0 ? this.spinRateSum / this.spinRateSamples : 0.0;
         this.thrustSum = 0.0;
@@ -482,8 +500,11 @@ public class SwivelPropellerBearingBlockEntity extends SwivelBearingBlockEntity 
         }
 
         final RingStack rings = this.getRings();
-        final int sign = this.effectiveSpinSign() * this.handednessSign(rings);
-        this.thrustRef.set(this.axis).mul(sign);
+        // Positive pitch pushes along the bearing facing, whichever way the rotor turns: the virtual pitch of sails
+        // on the rotor itself is that of mirrored blades when it turns the other way. Real blades push the way their
+        // angle and their motion make them push.
+        final int sign = 1;
+        this.thrustRef.set(this.axis);
         this.updateDisk(body, sign, timeStep);
 
         SwashplateState swash = rings != null ? rings.state() : null;
@@ -501,10 +522,10 @@ public class SwivelPropellerBearingBlockEntity extends SwivelBearingBlockEntity 
         this.airDensity = DimensionPhysicsData.getAirPressure(level, body != null ? body.logicalPose().position() : this.hub);
 
         this.stepThrust = 0.0;
-        this.stepTorqueSlope = 0.0;
         this.stepForce.zero();
         this.stepMoment.zero();
         this.stepElements = 0;
+        this.pitchCorrection = 0.0;
         int evaluated = this.applyToSubLevel(level, rotor, rotor, swash, phase, body, params, timeStep, 0, budget);
 
         for (final UUID bladeId : this.blades) {
@@ -513,18 +534,31 @@ public class SwivelPropellerBearingBlockEntity extends SwivelBearingBlockEntity 
             }
             if (container.getSubLevel(bladeId) instanceof final ServerSubLevel blade && blade != rotor && !blade.isRemoved()) {
                 // blades get their pitch physically from their bearing, no virtual swashplate pitch
+                this.pitchCorrection = this.bladePitchCorrection(bladeId, rotor, this.pitchAxis);
                 evaluated = this.applyToSubLevel(level, blade, rotor, null, 0.0, body, params, timeStep, evaluated, budget);
             }
         }
+        this.pitchCorrection = 0.0;
 
         this.thrustSum += this.stepThrust;
         this.thrustSamples++;
-        this.torqueSlopeSum += this.stepTorqueSlope;
         this.forceSum.add(this.stepForce);
         // only the part that tilts the rotor disk, not the drag torque about the axis
         this.axialTorqueSum += this.stepMoment.dot(this.axis);
         this.stepMoment.fma(-this.stepMoment.dot(this.axis), this.axis);
         this.momentSum.add(this.stepMoment);
+    }
+
+    /**
+     * A blade held by a pitch link stands where the link holds it: the link is a rigid rod. The bearing that turns the
+     * blade is a stiff servo and stays a few tenths of a degree away from that, by different amounts on different
+     * rotors; the air sees the blade at the angle of its link.
+     *
+     * @param axisOut set to the axis the blade turns about, in world space
+     * @return how far the blade has to turn about it to stand at the angle of its link [rad], 0 for none
+     */
+    protected double bladePitchCorrection(final UUID blade, final ServerSubLevel rotor, final Vector3d axisOut) {
+        return 0.0;
     }
 
     /**
@@ -551,6 +585,10 @@ public class SwivelPropellerBearingBlockEntity extends SwivelBearingBlockEntity 
             if (evaluated >= budget) {
                 break;
             }
+            // only symmetric sails are blades: a symmetric profile can push both ways (reverse thrust)
+            if (!isBladeSail(sail.state())) {
+                continue;
+            }
             evaluated++;
 
             final BlockPos pos = sail.pos();
@@ -564,6 +602,9 @@ public class SwivelPropellerBearingBlockEntity extends SwivelBearingBlockEntity 
                 continue;
             }
             this.normal.normalize();
+            if (this.pitchCorrection != 0.0) {
+                BladeElementModel.rotateAbout(this.normal, this.pitchAxis, this.pitchCorrection);
+            }
 
             // velocity of the sail through the (still) air:
             // body linear + body angular x (p - body center) + spin * axis x (p - hub)
@@ -573,8 +614,9 @@ public class SwivelPropellerBearingBlockEntity extends SwivelBearingBlockEntity 
             this.direction.set(this.axis).cross(this.relative).mul(this.spinRate);
             this.velocity.add(this.direction);
 
-            final double extraPitch = swash != null
-                    ? Math.toRadians(this.pitchAt(this.worldPos, swash, phase, body, 0.0))
+            // virtual pitch for sails on the rotor itself: the swashplate and the fixed sail pitch of the bearing
+            final double extraPitch = source == rotor
+                    ? Math.toRadians((swash != null ? this.pitchAt(this.worldPos, swash, phase, body, 0.0) : 0.0) + this.getSailPitch())
                     : 0.0;
             final double pressure = this.airDensity;
 
@@ -602,7 +644,6 @@ public class SwivelPropellerBearingBlockEntity extends SwivelBearingBlockEntity 
             }
 
             this.stepThrust += this.result.thrust;
-            this.stepTorqueSlope += this.result.axialTorqueSlope;
             this.stepForce.add(this.result.force);
             this.stepElements++;
             // moment += (p - hub) x force
@@ -868,55 +909,11 @@ public class SwivelPropellerBearingBlockEntity extends SwivelBearingBlockEntity 
     }
 
     /**
-     * @return how much the torque about the bearing facing ({@link #getAxialTorque()}) grows if every blade gets one
-     * radian more pitch, from the blade element model at the current state. Server side.
-     */
-    public double getAxialTorqueSlope() {
-        return this.axialTorqueSlope;
-    }
-
-    /**
      * @return air density at the craft, 1 at sea level (Sable's air pressure). The thrust and the torque of the rotor
      * are in proportion to it.
      */
     public double getAirDensity() {
         return this.level != null && this.level.isClientSide ? this.displayDensity : this.airDensity;
-    }
-
-    /**
-     * @return moment of inertia of the rotor and its blades about a line [mass * m^2]. Server side.
-     */
-    public double rotorInertiaAbout(final Vector3dc point, final Vector3dc unitAxis) {
-        final Level level = this.getLevel();
-        final UUID rotorId = this.getSubLevelID();
-        if (level == null || level.isClientSide || rotorId == null) {
-            return 0.0;
-        }
-        final SubLevelContainer container = SubLevelContainer.getContainer(level);
-        if (container == null) {
-            return 0.0;
-        }
-        double inertia = inertiaAbout(container.getSubLevel(rotorId), point, unitAxis);
-        for (final UUID blade : this.blades) {
-            inertia += inertiaAbout(container.getSubLevel(blade), point, unitAxis);
-        }
-        return inertia;
-    }
-
-    /**
-     * @return moment of inertia of a sub-level about a world line [mass * m^2], 0 for none
-     */
-    public static double inertiaAbout(@Nullable final SubLevel subLevel, final Vector3dc point, final Vector3dc unitAxis) {
-        if (!(subLevel instanceof final ServerSubLevel sub) || sub.isRemoved() || sub.getMassTracker() == null) {
-            return 0.0;
-        }
-        final Pose3d pose = sub.logicalPose();
-        final Vector3d local = pose.transformNormalInverse(new Vector3d(unitAxis));
-        final double own = sub.getMassTracker().getInertiaTensor().transform(new Vector3d(local)).dot(local);
-        final Vector3d center = pose.transformPosition(new Vector3d(sub.getMassTracker().getCenterOfMass()));
-        center.sub(point);
-        center.fma(-center.dot(unitAxis), unitAxis);
-        return Math.max(0.0, own) + sub.getMassTracker().getMass() * center.lengthSquared();
     }
 
     /**
@@ -1078,10 +1075,10 @@ public class SwivelPropellerBearingBlockEntity extends SwivelBearingBlockEntity 
     }
 
     /**
-     * Thrust direction selector, on the side faces next to Simulated's locking selector.
+     * Sail pitch setting, on the side faces next to Simulated's locking selector.
      */
-    private static class ThrustDirectionSlot extends CenteredSideValueBoxTransform {
-        ThrustDirectionSlot() {
+    private static class SailPitchSlot extends CenteredSideValueBoxTransform {
+        SailPitchSlot() {
             super((state, side) -> state.hasProperty(SwivelBearingBlock.FACING)
                     && side.getAxis() != state.getValue(SwivelBearingBlock.FACING).getAxis());
         }

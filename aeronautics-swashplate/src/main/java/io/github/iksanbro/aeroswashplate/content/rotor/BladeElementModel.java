@@ -6,22 +6,23 @@ import org.joml.Vector3dc;
 /**
  * Blade-element aerodynamics for a single sail block on a rotor.
  * <p>
- * Every sail is treated as a thin flat plate (a "blade element") sitting at some radius from the rotor axis.
- * Its aerodynamic force depends on:
+ * Every sail is a symmetric sail (Simulated): a thin flat plate with a symmetric profile, a "blade element" sitting at
+ * some radius from the rotor axis. Its aerodynamic force depends on:
  * <ul>
  *     <li>the speed of the element through the air (mostly {@code omega * r});</li>
  *     <li>its <b>pitch</b>: the angle between the plate and the rotor disk, measured around the radial direction.
  *     This is read from the real, current orientation of the block, so a blade that is physically rotated
- *     (for example by a blade pitch bearing driven by a swashplate) changes its lift;</li>
+ *     (for example by the link of a rotor mount or a blade pitch bearing) changes its lift. A swashplate can add a
+ *     virtual pitch to sails that sit on the rotor itself;</li>
  *     <li>the inflow angle: climbing along the thrust direction lowers the angle of attack, descending raises it.</li>
  * </ul>
- * Create sails are traditionally built flat in the rotor plane, so a configurable <i>base pitch</i> is added to every
- * element. With zero geometric pitch the rotor therefore behaves like an ordinary Create propeller, and real blade
- * rotation is added on top of that.
+ * A symmetric profile makes no lift at zero angle of attack and pushes the other way at a negative one: a blade with
+ * no pitch makes no thrust, and negative collective pitch reverses the thrust, like the rotor of an aerobatic
+ * helicopter.
  * <p>
  * Like Sable's sail lift and Aeronautics' propellers, the force scales <b>linearly</b> with speed (not quadratically),
  * which keeps rotors at different RPM well behaved. Lift uses the flat plate curve {@code CL = sin(2 alpha)} normalised
- * so that an untwisted element at the base pitch produces exactly {@code liftPerSpeed * speed}.
+ * so that an element at {@link #REFERENCE_PITCH} produces exactly {@code liftPerSpeed * speed}.
  * <p>
  * This class has no Minecraft dependencies so it can be unit tested.
  */
@@ -31,28 +32,29 @@ public final class BladeElementModel {
      * Elements closer than this to the axis are ignored (the hub).
      */
     public static final double MIN_RADIUS = 0.3;
+    /**
+     * Angle of attack at which a sail produces {@code liftPerSpeed} per m/s [rad]
+     */
+    public static final double REFERENCE_PITCH = Math.toRadians(10.0);
 
     private BladeElementModel() {
     }
 
     /**
-     * @param liftPerSpeed  force produced by one element at base pitch, per m/s of element speed [pN / (m/s)]
-     * @param basePitchRad  virtual pitch of a sail that lies flat in the rotor disk [rad]
+     * @param liftPerSpeed  force produced by one element at {@link #REFERENCE_PITCH}, per m/s of element speed
+     *                      [pN / (m/s)]
      * @param profileDrag   drag coefficient at zero angle of attack (relative to the lift normalisation)
      * @param inducedDrag   additional drag coefficient multiplied by {@code sin^2(alpha)}
      * @param inPlaneFactor multiplier for the force component in the rotor plane (drag torque / torque reaction).
      *                      0 disables torque reaction and autorotation, 1 is physical.
      */
-    public record Params(double liftPerSpeed, double basePitchRad, double profileDrag, double inducedDrag,
-                         double inPlaneFactor) {
+    public record Params(double liftPerSpeed, double profileDrag, double inducedDrag, double inPlaneFactor) {
 
         /**
-         * Normalisation so an element at {@link #basePitchRad} produces {@link #liftPerSpeed} per m/s.
-         * The base pitch is clamped to a small minimum to avoid dividing by zero.
+         * Normalisation so an element at {@link #REFERENCE_PITCH} produces {@link #liftPerSpeed} per m/s.
          */
         public double normalisation() {
-            final double reference = Math.max(Math.abs(this.basePitchRad), Math.toRadians(5.0));
-            return 1.0 / Math.sin(2.0 * reference);
+            return 1.0 / Math.sin(2.0 * REFERENCE_PITCH);
         }
     }
 
@@ -78,18 +80,13 @@ public final class BladeElementModel {
          */
         public double geometricPitch;
         /**
-         * Pitch of the element: geometric pitch plus base and extra pitch, before the flapping correction [rad]
+         * Pitch of the element: geometric pitch plus virtual pitch, before the flapping correction [rad]
          */
         public double pitch;
         /**
          * Angle of attack after inflow [rad]
          */
         public double angleOfAttack;
-        /**
-         * How much the torque of the element about the rotor axis grows with its pitch [pN m / rad], right-handed about
-         * the axis: what more pitch on every blade does to the torque the drive works against
-         */
-        public double axialTorqueSlope;
         /**
          * {@code false} if the element produced no force (on the axis, edge-on, not moving...)
          */
@@ -102,7 +99,6 @@ public final class BladeElementModel {
             this.geometricPitch = 0.0;
             this.pitch = 0.0;
             this.angleOfAttack = 0.0;
-            this.axialTorqueSlope = 0.0;
             this.valid = false;
         }
     }
@@ -130,9 +126,9 @@ public final class BladeElementModel {
      * @param normal            world normal of the plate (unit length, sign does not matter)
      * @param hub               a world point on the rotor axis [m]
      * @param axis              unit rotor axis
-     * @param thrustRef         unit vector, {@code +axis} or {@code -axis}: the direction the base pitch pushes in
+     * @param thrustRef         unit vector, {@code +axis} or {@code -axis}: the direction positive pitch pushes in
      * @param velocity          velocity of the element relative to the air [m/s]
-     * @param extraPitchRad     additional virtual pitch (e.g. swashplate input for fixed blades) [rad]
+     * @param extraPitchRad     virtual pitch (swashplate input for sails on the rotor itself) [rad]
      * @param flapPitchRad      pitch taken away by flapping [rad]: a flapping blade rises where it has more pitch
      *                          until its angle of attack is back to normal, so the cyclic pitch tilts the rotor disk
      *                          (and its thrust) instead of changing the lift of the blade
@@ -196,10 +192,10 @@ public final class BladeElementModel {
         final double geometricPitch = Math.atan2(-plate.dot(motion), plate.dot(thrustRef));
         out.geometricPitch = geometricPitch;
 
-        // The virtual base pitch (and virtual swashplate pitch) only applies to blades lying close to the disk.
-        // cos^2 fades it out smoothly for blades turned edge-on, and keeps the 180 degree symmetry of a flat plate.
+        // The virtual swashplate pitch only applies to blades lying close to the disk. cos^2 fades it out smoothly for
+        // blades turned edge-on, and keeps the 180 degree symmetry of a flat plate.
         final double cos = Math.cos(geometricPitch);
-        final double pitch = geometricPitch + (params.basePitchRad() + extraPitchRad) * cos * cos;
+        final double pitch = geometricPitch + extraPitchRad * cos * cos;
         out.pitch = pitch;
 
         final double inflowAngle = Math.atan2(vy, vx);
@@ -225,9 +221,6 @@ public final class BladeElementModel {
 
         out.force.set(motion).mul(fx * params.inPlaneFactor()).fma(fy, thrustRef);
         out.thrust = fy;
-        // d fx / d alpha; the element moves along +tangent or -tangent, and (radial x tangent) . axis = 1
-        final double slope = scale * (-2.0 * Math.cos(2.0 * alpha) * uy - params.inducedDrag() * Math.sin(2.0 * alpha) * ux);
-        out.axialTorqueSlope = r * Math.signum(vt) * slope * params.inPlaneFactor();
         out.valid = true;
         return true;
     }

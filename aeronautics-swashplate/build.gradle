@@ -71,6 +71,7 @@ neoForge {
             systemProperty 'neoforge.enabledGameTestNamespaces', project.mod_id
             // ./gradlew runGameTestServer -PgametestFilter=turntable runs only the tests whose names contain it
             systemProperty 'aeroswashplate.gametest.filter', project.findProperty('gametestFilter') ?: ''
+            systemProperty 'aeroswashplate.gametest.phase', project.findProperty('gametestPhase') ?: ''
             // run the tests next to the world origin, see GameTestServerMixin
             programArguments.addAll('--fml.mixinConfig', "${project.mod_id}.gametest.mixins.json")
         }
@@ -177,8 +178,12 @@ jar {
 
 // Every GameTest run starts in a fresh world: sub-levels left over by a failed or crashed run would fly into the
 // structures of the next one.
+// The relog test runs twice on the same world: -PgametestPhase=save builds a craft and the server saves it on exit,
+// -PgametestPhase=load (which keeps the world) loads it again, see LinkageGameTests.craftKeepsItsPitchAcrossRelog.
 tasks.matching { it.name == 'runGameTestServer' }.configureEach {
     doFirst {
-        delete file('runs/gametest/world')
+        if (project.findProperty('gametestPhase') != 'load') {
+            delete file('runs/gametest/world')
+        }
     }
 }

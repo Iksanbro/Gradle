@@ -56,7 +56,7 @@ public final class AeroPonderScenes {
         scene.world().configureCenterOfRotation(rotor, util.vector().centerOf(mount));
         scene.idle(15);
         scene.overlay().showText(90)
-                .text("Whatever is attached to a side becomes a blade of its own, which can turn about that side: that is its pitch")
+                .text("Whatever is attached to a side becomes a blade of its own, which can turn about that side: that is its pitch. Blades are made of symmetric sails, which push both ways")
                 .pointAt(util.vector().topOf(mount.east(2)))
                 .placeNearTarget()
                 .attachKeyFrame();
@@ -177,16 +177,16 @@ public final class AeroPonderScenes {
         final CreateSceneBuilder scene = new CreateSceneBuilder(builder);
         scene.title("coaxial", "Coaxial rotors with a repeater ring");
         scene.configureBasePlate(0, 0, 7);
-        scene.scaleSceneView(0.65f);
-        scene.setSceneOffsetY(-1.5f);
+        scene.scaleSceneView(0.55f);
+        scene.setSceneOffsetY(-2.5f);
         scene.showBasePlate();
         scene.idle(10);
 
         final BlockPos motor = util.grid().at(3, 1, 3);
         final BlockPos upper = util.grid().at(3, 3, 3);
         final BlockPos mount1 = util.grid().at(3, 4, 3);
-        final BlockPos repeater = util.grid().at(3, 5, 3);
-        final BlockPos mount2 = util.grid().at(3, 6, 3);
+        final BlockPos repeater = util.grid().at(3, 7, 3);
+        final BlockPos mount2 = util.grid().at(3, 8, 3);
 
         scene.world().showSection(util.select().fromTo(motor, mount1), Direction.DOWN);
         final ElementLink<WorldSectionElement> rotor1 = scene.world().showIndependentSection(
@@ -200,14 +200,14 @@ public final class AeroPonderScenes {
                 .attachKeyFrame();
         scene.idle(90);
 
-        scene.world().showSection(util.select().position(repeater), Direction.DOWN);
+        scene.world().showSection(util.select().fromTo(mount1.above(), repeater), Direction.DOWN);
         scene.idle(10);
-        scene.overlay().showText(110)
-                .text("The Repeater Ring goes right onto the lower Rotor Mount. It has two rings on each other: rods along the shaft tie the lower one to the turning ring of the lower rotor, so it stays parallel to it, and the upper one turns with the upper rotor and takes its links")
+        scene.overlay().showText(140)
+                .text("The Repeater Ring goes on the shaft of the lower rotor, right under the upper Rotor Mount; two shafts between it and the lower mount keep the rotors four blocks apart. It has two rings on each other: rods along the shaft tie the lower one to the turning ring of the lower rotor, so it stays parallel to it, and the upper one turns with the upper rotor and takes its links")
                 .pointAt(util.vector().blockSurface(repeater, Direction.WEST))
                 .placeNearTarget()
                 .attachKeyFrame();
-        scene.idle(120);
+        scene.idle(150);
 
         scene.world().modifyBlockEntity(repeater, RepeaterRingBlockEntity.class, ring -> ring.setReversing(true));
         // the reverse switch sits in the middle of the lower cap
@@ -237,12 +237,12 @@ public final class AeroPonderScenes {
         scene.world().rotateSection(rotor1, 0, 360, 0, 200);
         scene.world().rotateSection(rotor2, 0, -360, 0, 200);
         scene.idle(10);
-        scene.overlay().showText(100)
-                .text("Their torques cancel. While no differential is asked for, the ring keeps them balanced itself, like the gyro of a drone, so the craft does not turn")
+        scene.overlay().showText(130)
+                .text("Their torques cancel through the physics: each rotor drags on the air and its bearing passes that on to the craft. Two rotors with the same pitch turning opposite ways push back alike, as on a real coaxial helicopter, so the craft does not turn")
                 .pointAt(util.vector().blockSurface(repeater, Direction.WEST))
                 .placeNearTarget()
                 .attachKeyFrame();
-        scene.idle(110);
+        scene.idle(140);
 
         scene.world().setBlock(repeater.north(), Blocks.REDSTONE_BLOCK.defaultBlockState(), false);
         scene.world().showSection(util.select().position(repeater.north()), Direction.SOUTH);
