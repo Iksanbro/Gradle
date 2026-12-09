@@ -175,6 +175,23 @@ class BladeElementModelTest {
     }
 
     @Test
+    void torqueSlopeIsTheDerivativeOfTheTorque() {
+        // hovering and climbing: the slope the yaw hold works with must match the model
+        for (final Vector3d velocity : new Vector3d[]{spinVelocity(10, 2), new Vector3d(0, 3, -20), new Vector3d(0, -4, -20)}) {
+            for (final double pitch : new double[]{-12.0, 0.0, 8.0, 20.0}) {
+                final double h = 1.0e-4;
+                final BladeElementModel.Result at = eval(UP, velocity, UP, pitch);
+                final BladeElementModel.Result up = eval(UP, velocity, UP, pitch + Math.toDegrees(h));
+                final BladeElementModel.Result down = eval(UP, velocity, UP, pitch - Math.toDegrees(h));
+                // torque about +Y of a force at (2, 0, 0): (r x F).y = -2 F.z
+                final double numeric = (-2.0 * up.force.z + 2.0 * down.force.z) / (2.0 * h);
+                assertEquals(numeric, at.axialTorqueSlope, 1.0e-3 * Math.max(1.0, Math.abs(numeric)),
+                        "pitch " + pitch + " velocity " + velocity);
+            }
+        }
+    }
+
+    @Test
     void autorotationDrivesTheRotorWhenDescending() {
         // slow rotor, fast descent: the in-plane force should push the blade forwards (along -Z)
         final Vector3d velocity = new Vector3d(0, -8, -6);

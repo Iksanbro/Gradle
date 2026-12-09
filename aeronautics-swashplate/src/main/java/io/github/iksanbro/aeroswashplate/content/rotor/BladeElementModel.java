@@ -86,6 +86,11 @@ public final class BladeElementModel {
          */
         public double angleOfAttack;
         /**
+         * How much the torque of the element about the rotor axis grows with its pitch [pN m / rad], right-handed about
+         * the axis: what more pitch on every blade does to the torque the drive works against
+         */
+        public double axialTorqueSlope;
+        /**
          * {@code false} if the element produced no force (on the axis, edge-on, not moving...)
          */
         public boolean valid;
@@ -97,6 +102,7 @@ public final class BladeElementModel {
             this.geometricPitch = 0.0;
             this.pitch = 0.0;
             this.angleOfAttack = 0.0;
+            this.axialTorqueSlope = 0.0;
             this.valid = false;
         }
     }
@@ -219,6 +225,9 @@ public final class BladeElementModel {
 
         out.force.set(motion).mul(fx * params.inPlaneFactor()).fma(fy, thrustRef);
         out.thrust = fy;
+        // d fx / d alpha; the element moves along +tangent or -tangent, and (radial x tangent) . axis = 1
+        final double slope = scale * (-2.0 * Math.cos(2.0 * alpha) * uy - params.inducedDrag() * Math.sin(2.0 * alpha) * ux);
+        out.axialTorqueSlope = r * Math.signum(vt) * slope * params.inPlaneFactor();
         out.valid = true;
         return true;
     }

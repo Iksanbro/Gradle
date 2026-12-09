@@ -76,6 +76,10 @@ public class SwivelPropellerBearingBlockEntity extends SwivelBearingBlockEntity 
      */
     private static final double CYCLIC_TIME_CONSTANT = 0.25;
     private static final double CYCLIC_REGULARISATION = 0.003;
+    /**
+     * Cyclic pitch below about this much is taken as noise, not as a command [rad]
+     */
+    private static final double CYCLIC_DEAD_ZONE = Math.toRadians(0.3);
     private static final double MAX_DISK_TILT = Math.toRadians(30.0);
 
     // assigned from addBehaviours (called by the super constructor): no field initializer!
@@ -125,6 +129,12 @@ public class SwivelPropellerBearingBlockEntity extends SwivelBearingBlockEntity 
     // aerodynamic torque about the rotor axis (the drag the drive works against), summed over the sub-steps of a tick
     private double axialTorqueSum;
     private double axialTorque;
+    // how the torque about the axis grows with the pitch of every blade [per rad], summed and averaged like the torque
+    private double stepTorqueSlope;
+    private double torqueSlopeSum;
+    private double axialTorqueSlope;
+    // air density at the craft, relative to sea level (Sable's air pressure)
+    private double airDensity = 1.0;
     private double thrustSum;
     private int thrustSamples;
     private double spinRateSum;
@@ -148,6 +158,7 @@ public class SwivelPropellerBearingBlockEntity extends SwivelBearingBlockEntity 
     // 3D data value of the side the thrust is tilted towards, -1 for none
     private byte displayThrustTiltSide = -1;
     private float displayRpm;
+    private float displayDensity = 1.0f;
     private boolean displayDirty;
 
     // scratch objects for the physics thread
@@ -234,6 +245,8 @@ public class SwivelPropellerBearingBlockEntity extends SwivelBearingBlockEntity 
             this.momentSum.zero();
             this.axialTorqueSum = 0.0;
             this.axialTorque = 0.0;
+            this.torqueSlopeSum = 0.0;
+            this.axialTorqueSlope = 0.0;
             this.tiltMoment.zero();
             this.forceSum.zero();
             this.thrustVector.zero();
@@ -277,6 +290,8 @@ public class SwivelPropellerBearingBlockEntity extends SwivelBearingBlockEntity 
         this.forceSum.zero();
         this.axialTorque = this.thrustSamples > 0 ? this.axialTorqueSum / this.thrustSamples : 0.0;
         this.axialTorqueSum = 0.0;
+        this.axialTorqueSlope = this.thrustSamples > 0 ? this.torqueSlopeSum / this.thrustSamples : 0.0;
+        this.torqueSlopeSum = 0.0;
         final double rate = this.poseSpinValid ? this.poseSpinRate
                 : this.spinRateSamples > 0 ? this.spinRateSum / this.spinRateSamples : 0.0;
         this.thrustSum = 0.0;
@@ -480,7 +495,13 @@ public class SwivelPropellerBearingBlockEntity extends SwivelBearingBlockEntity 
         final BladeElementModel.Params params = AeroConfig.bladeParams();
         final int budget = AeroConfig.maxBladeElements();
 
+        // One air for the whole craft: Sable thins the air with height (its atmosphere is a few hundred blocks high),
+        // and every rotor of a craft works in the air at the craft, so that two rotors a few blocks apart (a coaxial
+        // pair) get the same air, as they do in reality.
+        this.airDensity = DimensionPhysicsData.getAirPressure(level, body != null ? body.logicalPose().position() : this.hub);
+
         this.stepThrust = 0.0;
+        this.stepTorqueSlope = 0.0;
         this.stepForce.zero();
         this.stepMoment.zero();
         this.stepElements = 0;
@@ -498,6 +519,7 @@ public class SwivelPropellerBearingBlockEntity extends SwivelBearingBlockEntity 
 
         this.thrustSum += this.stepThrust;
         this.thrustSamples++;
+        this.torqueSlopeSum += this.stepTorqueSlope;
         this.forceSum.add(this.stepForce);
         // only the part that tilts the rotor disk, not the drag torque about the axis
         this.axialTorqueSum += this.stepMoment.dot(this.axis);
@@ -554,7 +576,7 @@ public class SwivelPropellerBearingBlockEntity extends SwivelBearingBlockEntity 
             final double extraPitch = swash != null
                     ? Math.toRadians(this.pitchAt(this.worldPos, swash, phase, body, 0.0))
                     : 0.0;
-            final double pressure = DimensionPhysicsData.getAirPressure(level, this.worldPos);
+            final double pressure = this.airDensity;
 
             // direction of the element in the disk, in the coordinates of the cyclic fit
             this.relative.set(this.worldPos).sub(this.hub);
@@ -580,6 +602,7 @@ public class SwivelPropellerBearingBlockEntity extends SwivelBearingBlockEntity 
             }
 
             this.stepThrust += this.result.thrust;
+            this.stepTorqueSlope += this.result.axialTorqueSlope;
             this.stepForce.add(this.result.force);
             this.stepElements++;
             // moment += (p - hub) x force
@@ -631,7 +654,10 @@ public class SwivelPropellerBearingBlockEntity extends SwivelBearingBlockEntity 
         this.flapping = AeroConfig.flapping();
         this.tiltAxis.set(this.diskU).mul(this.cyclic.cyclicU()).fma(this.cyclic.cyclicV(), this.diskV);
         final double amplitude = this.tiltAxis.length();
-        this.tiltAngle = Math.min(this.flapping * amplitude, MAX_DISK_TILT);
+        // The blades never follow their links perfectly: a few tenths of a degree of cyclic pitch come and go with
+        // level rings and would sway the craft. A soft dead zone takes that out and leaves real cyclic pitch as it is.
+        final double kept = amplitude * amplitude / (amplitude * amplitude + CYCLIC_DEAD_ZONE * CYCLIC_DEAD_ZONE);
+        this.tiltAngle = Math.min(this.flapping * amplitude * kept, MAX_DISK_TILT);
         if (this.tiltAngle > 1.0e-6) {
             this.tiltAxis.div(amplitude).cross(this.thrustRef).normalize();
         } else {
@@ -842,6 +868,58 @@ public class SwivelPropellerBearingBlockEntity extends SwivelBearingBlockEntity 
     }
 
     /**
+     * @return how much the torque about the bearing facing ({@link #getAxialTorque()}) grows if every blade gets one
+     * radian more pitch, from the blade element model at the current state. Server side.
+     */
+    public double getAxialTorqueSlope() {
+        return this.axialTorqueSlope;
+    }
+
+    /**
+     * @return air density at the craft, 1 at sea level (Sable's air pressure). The thrust and the torque of the rotor
+     * are in proportion to it.
+     */
+    public double getAirDensity() {
+        return this.level != null && this.level.isClientSide ? this.displayDensity : this.airDensity;
+    }
+
+    /**
+     * @return moment of inertia of the rotor and its blades about a line [mass * m^2]. Server side.
+     */
+    public double rotorInertiaAbout(final Vector3dc point, final Vector3dc unitAxis) {
+        final Level level = this.getLevel();
+        final UUID rotorId = this.getSubLevelID();
+        if (level == null || level.isClientSide || rotorId == null) {
+            return 0.0;
+        }
+        final SubLevelContainer container = SubLevelContainer.getContainer(level);
+        if (container == null) {
+            return 0.0;
+        }
+        double inertia = inertiaAbout(container.getSubLevel(rotorId), point, unitAxis);
+        for (final UUID blade : this.blades) {
+            inertia += inertiaAbout(container.getSubLevel(blade), point, unitAxis);
+        }
+        return inertia;
+    }
+
+    /**
+     * @return moment of inertia of a sub-level about a world line [mass * m^2], 0 for none
+     */
+    public static double inertiaAbout(@Nullable final SubLevel subLevel, final Vector3dc point, final Vector3dc unitAxis) {
+        if (!(subLevel instanceof final ServerSubLevel sub) || sub.isRemoved() || sub.getMassTracker() == null) {
+            return 0.0;
+        }
+        final Pose3d pose = sub.logicalPose();
+        final Vector3d local = pose.transformNormalInverse(new Vector3d(unitAxis));
+        final double own = sub.getMassTracker().getInertiaTensor().transform(new Vector3d(local)).dot(local);
+        final Vector3d center = pose.transformPosition(new Vector3d(sub.getMassTracker().getCenterOfMass()));
+        center.sub(point);
+        center.fma(-center.dot(unitAxis), unitAxis);
+        return Math.max(0.0, own) + sub.getMassTracker().getMass() * center.lengthSquared();
+    }
+
+    /**
      * @return magnitude of the tilting moment of the last tick. Server side.
      */
     public double getTiltMoment() {
@@ -930,6 +1008,7 @@ public class SwivelPropellerBearingBlockEntity extends SwivelBearingBlockEntity 
 
         tooltip.add(line("rotor.rpm", String.format(Locale.ROOT, "%.0f", Math.abs(this.displayRpm))));
         tooltip.add(line("rotor.thrust", String.format(Locale.ROOT, "%.0f", this.displayThrust)));
+        tooltip.add(line("rotor.air_density", String.format(Locale.ROOT, "%.0f%%", this.displayDensity * 100.0)));
         tooltip.add(line("rotor.blades", String.valueOf(this.displayElements)));
         if (this.displayThrustTiltSide >= 0) {
             final Direction side = Direction.from3DDataValue(this.displayThrustTiltSide);
@@ -972,6 +1051,7 @@ public class SwivelPropellerBearingBlockEntity extends SwivelBearingBlockEntity 
             compound.putFloat("RotorThrust", this.displayThrust);
             compound.putInt("RotorElements", this.displayElements);
             compound.putFloat("RotorRpm", this.displayRpm);
+            compound.putFloat("AirDensity", (float) this.airDensity);
             compound.putFloat("RotorTilt", this.displayTilt);
             compound.putByte("RotorTiltSide", this.displayTiltSide);
             compound.putFloat("RotorThrustTilt", this.displayThrustTilt);
@@ -989,6 +1069,7 @@ public class SwivelPropellerBearingBlockEntity extends SwivelBearingBlockEntity 
             this.displayThrust = compound.getFloat("RotorThrust");
             this.displayElements = compound.getInt("RotorElements");
             this.displayRpm = compound.getFloat("RotorRpm");
+            this.displayDensity = compound.contains("AirDensity") ? compound.getFloat("AirDensity") : 1.0f;
             this.displayTilt = compound.getFloat("RotorTilt");
             this.displayTiltSide = compound.contains("RotorTiltSide") ? compound.getByte("RotorTiltSide") : -1;
             this.displayThrustTilt = compound.getFloat("RotorThrustTilt");

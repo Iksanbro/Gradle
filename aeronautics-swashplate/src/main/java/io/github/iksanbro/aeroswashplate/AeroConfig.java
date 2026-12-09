@@ -27,7 +27,8 @@ public final class AeroConfig {
 
         builder.comment("Blade element aerodynamics of rotors built on a Swivel Propeller Bearing").push("rotor");
         LIFT_PER_SPEED = builder
-                .comment("Force produced by one sail at the base pitch, per m/s of its speed through the air.",
+                .comment("Force produced by one sail at the base pitch, per m/s of its speed through the air, in air of sea level.",
+                        "Thinner air (Sable's air pressure, taken at the craft) scales it down.",
                         "The default makes a rotor roughly as strong as an Aeronautics propeller bearing of the same size.")
                 .defineInRange("lift_per_speed", 3.8, 0.0, 1000.0);
         BASE_PITCH = builder

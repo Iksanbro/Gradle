@@ -7,6 +7,7 @@ import com.simibubi.create.content.kinetics.base.RotatedPillarKineticBlock;
 import com.simibubi.create.foundation.blockEntity.SmartBlockEntity;
 import com.simibubi.create.foundation.blockEntity.behaviour.scrollValue.ScrollValueBehaviour;
 import dev.ryanhcode.sable.Sable;
+import dev.ryanhcode.sable.api.sublevel.SubLevelContainer;
 import dev.simulated_team.simulated.content.blocks.swivel_bearing.SwivelBearingBlock;
 import io.github.iksanbro.aeroswashplate.AeroRegistry;
 import io.github.iksanbro.aeroswashplate.AeroSwashplate;
@@ -1358,6 +1359,198 @@ public final class LinkageGameTests {
                         // The body turns against the rotors (they turn about +Y), faster and faster: on a free turntable
                         // until the rotors stand still in the air.
                         helper.assertTrue(turned < -3.0, "two rotors turning the same way should turn the body against them, " + info);
+                    }
+                })
+                .thenSucceed();
+    }
+
+    /**
+     * The upper rotor turned the other way by a gearshift between the rotors (the reverse of the repeater is off), its
+     * thrust direction set by hand: built like that, the craft must stay put as well.
+     */
+    @GameTest(template = EMPTY, timeoutTicks = 700)
+    public static void coaxialWithGearshiftMirrored(final GameTestHelper helper) {
+        coaxialWithGearshift(helper, true);
+    }
+
+    @GameTest(template = EMPTY, timeoutTicks = 700)
+    public static void coaxialWithGearshiftBuiltAlike(final GameTestHelper helper) {
+        coaxialWithGearshift(helper, false, false);
+    }
+
+    /**
+     * With the collective raised: more pitch, more torque, and the two rotors must still cancel.
+     */
+    @GameTest(template = EMPTY, timeoutTicks = 700)
+    public static void coaxialWithGearshiftAndCollective(final GameTestHelper helper) {
+        coaxialWithGearshift(helper, true, true);
+    }
+
+    private static void coaxialWithGearshift(final GameTestHelper helper, final boolean mirroredConnectors) {
+        coaxialWithGearshift(helper, mirroredConnectors, false);
+    }
+
+    /**
+     * A torque on the craft that no rotor model sees (here put on the body directly): the heading hold learns it and
+     * brings the craft back to its heading.
+     */
+    @GameTest(template = EMPTY, timeoutTicks = 700)
+    public static void coaxialHoldsHeadingAgainstATorque(final GameTestHelper helper) {
+        coaxialWithGearshift(helper, true, false, 120.0);
+    }
+
+    private static void coaxialWithGearshift(final GameTestHelper helper, final boolean mirroredConnectors, final boolean collective) {
+        coaxialWithGearshift(helper, mirroredConnectors, collective, 0.0);
+    }
+
+    private static void coaxialWithGearshift(final GameTestHelper helper, final boolean mirroredConnectors, final boolean collective,
+                                             final double disturbance) {
+        final BlockPos turntablePos = new BlockPos(4, 1, 4);
+        final BlockPos motorPos = turntablePos.above();
+        final BlockPos lowerPos = motorPos.above();
+        final BlockPos upperPos = lowerPos.above();
+        final BlockPos mount1 = upperPos.above();
+        final BlockPos shaftPos = mount1.above();
+        final BlockPos gearshiftPos = shaftPos.above();
+        final BlockPos repeaterPos = gearshiftPos.above();
+        final BlockPos mount2 = repeaterPos.above();
+        helper.setBlock(turntablePos, dev.simulated_team.simulated.index.SimBlocks.SWIVEL_BEARING.getDefaultState()
+                .setValue(SwivelBearingBlock.FACING, Direction.UP));
+        for (int dx = -1; dx <= 1; dx++) {
+            for (int dz = -1; dz <= 1; dz++) {
+                if (dx != 0 || dz != 0) {
+                    helper.setBlock(motorPos.offset(dx, 0, dz), Blocks.SMOOTH_STONE);
+                }
+            }
+        }
+        addMotor(helper, motorPos, 0);
+        helper.setBlock(lowerPos, AeroRegistry.SWASHPLATE.get().defaultBlockState().setValue(RotatedPillarKineticBlock.AXIS, Direction.Axis.Y));
+        helper.setBlock(upperPos, AeroRegistry.UPPER_RING.get().defaultBlockState().setValue(RotatedPillarKineticBlock.AXIS, Direction.Axis.Y));
+        helper.setBlock(mount1, AeroRegistry.ROTOR_MOUNT.get().defaultBlockState().setValue(SwivelBearingBlock.FACING, Direction.UP));
+        helper.setBlock(shaftPos, AllBlocks.SHAFT.getDefaultState().setValue(RotatedPillarKineticBlock.AXIS, Direction.Axis.Y));
+        // a powered gearshift turns the shaft beyond it the other way
+        helper.setBlock(gearshiftPos.east(), Blocks.REDSTONE_BLOCK);
+        helper.setBlock(gearshiftPos, AllBlocks.GEARSHIFT.getDefaultState().setValue(RotatedPillarKineticBlock.AXIS, Direction.Axis.Y)
+                .setValue(net.minecraft.world.level.block.state.properties.BlockStateProperties.POWERED, true));
+        helper.setBlock(repeaterPos, AeroRegistry.REPEATER_RING.get().defaultBlockState().setValue(RotatedPillarKineticBlock.AXIS, Direction.Axis.Y));
+        helper.setBlock(mount2, AeroRegistry.ROTOR_MOUNT.get().defaultBlockState().setValue(SwivelBearingBlock.FACING, Direction.UP));
+        final io.github.iksanbro.aeroswashplate.content.swashplate.UpperRingBlockEntity upper = helper.getBlockEntity(upperPos);
+        final io.github.iksanbro.aeroswashplate.content.swashplate.RepeaterRingBlockEntity repeater = helper.getBlockEntity(repeaterPos);
+        repeater.setReversing(false);
+        if (collective) {
+            helper.setBlock(upperPos.north(), Blocks.REDSTONE_BLOCK);
+        }
+        // the thrust direction of the upper rotor set by hand: it turns the other way
+        final RotorMountBlockEntity upperMount = helper.getBlockEntity(mount2);
+        upperMount.setThrustHandedness(io.github.iksanbro.aeroswashplate.content.rotor.ThrustHandedness.LEFT_HANDED);
+        for (final Direction side : Direction.Plane.HORIZONTAL) {
+            for (int r = 1; r <= 2; r++) {
+                helper.setBlock(mount1.relative(side, r), sail());
+                helper.setBlock(mount2.relative(side, r), sail());
+            }
+            final Direction upperEdge = mirroredConnectors ? side.getClockWise() : side.getCounterClockWise();
+            final BlockPos c1 = mount1.relative(side, 2).relative(side.getCounterClockWise());
+            final BlockPos c2 = mount2.relative(side, 2).relative(upperEdge);
+            helper.setBlock(c1, connector(side.getCounterClockWise()));
+            helper.setBlock(c2, connector(upperEdge));
+            helper.assertTrue(LinkManager.connect(helper.getBlockEntity(c1), upper) == LinkManager.Result.OK, "link lower rotor");
+            helper.assertTrue(LinkManager.connect(helper.getBlockEntity(c2), repeater) == LinkManager.Result.OK, "link upper rotor");
+        }
+        glue(helper, motorPos.offset(-1, 0, -1), motorPos.offset(1, 0, 1));
+        glue(helper, motorPos, mount2);
+        glue(helper, gearshiftPos, gearshiftPos.east());
+        if (collective) {
+            glue(helper, upperPos, upperPos.north());
+        }
+        for (final Direction side : Direction.Plane.HORIZONTAL) {
+            for (final BlockPos mount : List.of(mount1, mount2)) {
+                glue(helper, mount, mount.relative(side, 2));
+                final Direction edge = mirroredConnectors && mount.equals(mount2) ? side.getClockWise() : side.getCounterClockWise();
+                glue(helper, mount.relative(side, 2), mount.relative(side, 2).relative(edge));
+            }
+        }
+        final dev.simulated_team.simulated.content.blocks.swivel_bearing.SwivelBearingBlockEntity turntable = helper.getBlockEntity(turntablePos);
+        turntable.getBehaviour(ScrollValueBehaviour.TYPE).setValue(3);
+        turntable.assembleNextTick = true;
+
+        final List<RotorMountBlockEntity> mounts = new ArrayList<>();
+        final List<io.github.iksanbro.aeroswashplate.content.swashplate.RepeaterRingBlockEntity> repeaters = new ArrayList<>();
+        final double[] yaw = new double[3];
+        final boolean[] tracking = new boolean[1];
+        final int[] ticks = new int[1];
+        helper.onEachTick(() -> {
+            if (!tracking[0]) {
+                return;
+            }
+            final double now = bodyYaw(helper, turntable);
+            double delta = now - yaw[1];
+            delta -= Math.round(delta / 360.0) * 360.0;
+            yaw[0] += delta;
+            yaw[1] = now;
+            if (disturbance != 0.0 && SubLevelContainer.getContainer(helper.getLevel()).getSubLevel(turntable.getSubLevelID())
+                    instanceof final dev.ryanhcode.sable.sublevel.ServerSubLevel body) {
+                final dev.ryanhcode.sable.api.physics.handle.RigidBodyHandle handle = dev.ryanhcode.sable.api.physics.handle.RigidBodyHandle.of(body);
+                if (handle != null) {
+                    // a torque about the shaft, as an impulse per game tick
+                    final Vector3d up = body.logicalPose().transformNormalInverse(new Vector3d(0, 1, 0));
+                    handle.applyTorqueImpulse(up.mul(disturbance * 0.05));
+                }
+            }
+            if (++ticks[0] % 20 == 0 && mounts.size() == 2 && !repeaters.isEmpty()) {
+                final io.github.iksanbro.aeroswashplate.content.swashplate.RepeaterRingBlockEntity r = repeaters.get(0);
+                AeroSwashplate.LOGGER.info("[gametest] gearshift {} t={} yaw {} diff {} trim {} heading {} air {} {}", (mirroredConnectors ? "mirrored" : "alike")
+                                + (collective ? " collective" : "") + (disturbance != 0.0 ? " disturbed" : ""),
+                        ticks[0] / 20, String.format(Locale.ROOT, "%.2f", yaw[0]), String.format(Locale.ROOT, "%.2f", r.getDifferentialDegrees()),
+                        String.format(Locale.ROOT, "%.2f", r.getTrimDegrees()), String.format(Locale.ROOT, "%.2f", r.getHeadingErrorDegrees()),
+                        String.format(Locale.ROOT, "%.3f / %.3f", mounts.get(0).getAirDensity(), mounts.get(1).getAirDensity()),
+                        coaxialInfo(mounts.get(0), mounts.get(1)));
+            }
+        });
+
+        helper.startSequence()
+                .thenExecuteAfter(5, () -> {
+                    helper.assertTrue(turntable.isAssembled(), "the craft should be on the turntable");
+                    final dev.ryanhcode.sable.sublevel.ServerSubLevel body = (dev.ryanhcode.sable.sublevel.ServerSubLevel)
+                            dev.ryanhcode.sable.api.sublevel.SubLevelContainer.getContainer(helper.getLevel()).getSubLevel(turntable.getSubLevelID());
+                    SmartBlockEntity motor = null;
+                    for (final dev.ryanhcode.sable.sublevel.plot.PlotChunkHolder holder : body.getPlot().getLoadedChunks()) {
+                        for (final BlockEntity blockEntity : holder.getChunk().getBlockEntities().values()) {
+                            if (blockEntity instanceof final RotorMountBlockEntity mount) {
+                                mounts.add(mount);
+                            } else if (blockEntity instanceof final com.simibubi.create.content.kinetics.motor.CreativeMotorBlockEntity found) {
+                                motor = found;
+                            } else if (blockEntity instanceof final io.github.iksanbro.aeroswashplate.content.swashplate.RepeaterRingBlockEntity found) {
+                                repeaters.add(found);
+                            }
+                        }
+                    }
+                    mounts.sort(java.util.Comparator.comparingInt(m -> m.getBlockPos().getY()));
+                    helper.assertTrue(motor != null && mounts.size() == 2 && repeaters.size() == 1, "the motor, both mounts and the repeater should be on the body");
+                    motor.getBehaviour(ScrollValueBehaviour.TYPE).setValue(32);
+                    yaw[1] = bodyYaw(helper, turntable);
+                    tracking[0] = true;
+                })
+                .thenExecuteAfter(100, () -> yaw[2] = yaw[0])
+                .thenExecuteAfter(200, () -> {
+                    final RotorMountBlockEntity m1 = mounts.get(0);
+                    final RotorMountBlockEntity m2 = mounts.get(1);
+                    final double turned = yaw[0] - yaw[2];
+                    final String info = String.format(Locale.ROOT, "body turned %.1f° in 10 s (%.1f° since the start), trim %.2f°, heading off by %.1f°, %s",
+                            turned, yaw[0], repeaters.get(0).getTrimDegrees(), repeaters.get(0).getHeadingErrorDegrees(), coaxialInfo(m1, m2));
+                    AeroSwashplate.LOGGER.info("[gametest] gearshift ({}): {}", mirroredConnectors ? "mirrored" : "alike", info);
+                    helper.assertTrue(Math.signum(m1.getRotorRpm()) == -Math.signum(m2.getRotorRpm()) && Math.abs(m2.getRotorRpm()) > 25,
+                            "the gearshift should turn the upper rotor the other way, " + info);
+                    helper.assertTrue(m1.getRotorThrust() > 50 && m2.getRotorThrust() > 50, "both rotors should push, " + info);
+                    helper.assertTrue(Math.abs(turned) < 2.0, "the body should stay put, " + info);
+                    // one air for the whole craft: Sable's air pressure where the craft is
+                    final dev.ryanhcode.sable.sublevel.SubLevel craft = SubLevelContainer.getContainer(helper.getLevel()).getSubLevel(turntable.getSubLevelID());
+                    final double air = dev.ryanhcode.sable.physics.config.dimension_physics.DimensionPhysicsData.getAirPressure(helper.getLevel(),
+                            craft.logicalPose().position());
+                    helper.assertTrue(Math.abs(m1.getAirDensity() - air) < 1.0e-3 && Math.abs(m2.getAirDensity() - air) < 1.0e-3,
+                            "both rotors should work in the air at the craft, " + air + " / " + m1.getAirDensity() + " / " + m2.getAirDensity());
+                    if (disturbance != 0.0) {
+                        helper.assertTrue(Math.abs(repeaters.get(0).getTrimDegrees()) < 14.0 && Math.abs(yaw[0]) < 20.0,
+                                "the hold should take the torque up with some trim and keep the heading, " + info);
                     }
                 })
                 .thenSucceed();

@@ -3,8 +3,7 @@ package io.github.iksanbro.aeroswashplate.content.swashplate;
 import com.simibubi.create.foundation.blockEntity.behaviour.BehaviourType;
 import com.simibubi.create.foundation.blockEntity.behaviour.BlockEntityBehaviour;
 import dev.ryanhcode.sable.Sable;
-import dev.ryanhcode.sable.api.physics.handle.RigidBodyHandle;
-import dev.ryanhcode.sable.sublevel.ServerSubLevel;
+import dev.ryanhcode.sable.sublevel.SubLevel;
 import dev.simulated_team.simulated.content.blocks.swivel_bearing.SwivelBearingBlock;
 import io.github.iksanbro.aeroswashplate.AeroSwashplate;
 import io.github.iksanbro.aeroswashplate.content.mount.BladeHinge;
@@ -25,6 +24,8 @@ import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.entity.BlockEntityType;
 import net.minecraft.world.level.block.state.BlockState;
 import org.jetbrains.annotations.Nullable;
+import org.joml.Quaterniond;
+import org.joml.Quaterniondc;
 import org.joml.Vector3d;
 import org.joml.Vector3dc;
 
@@ -50,10 +51,13 @@ import java.util.Locale;
  * one has its connectors on its trailing edge: then this ring moves opposite to its source instead, so that raising
  * the collective still raises the pitch of both rotors.
  * <p>
- * Yaw balance: two rotors are never exactly alike (links, blades, how they were spun up), and what is left of their
- * torques slowly turns the craft. While the rotors turn opposite ways and no differential is asked for, the ring
- * trims the differential itself, like the gyro of a coaxial drone: the torques of the two rotors cancel and a body
- * that still turns about the shaft is slowed down. While a differential is asked for, the trim is held.
+ * Heading hold: two rotors are never exactly alike (links, blades, the air they get), and the craft also feels
+ * torques no rotor model sees (the drag of the air on the rotors as a whole, rotors of unequal weight, the bearings).
+ * While the rotors turn opposite ways and no differential is asked for, the ring trims the differential itself, like
+ * the heading hold gyro of a coaxial drone: it keeps the craft from turning about the shaft and brings it back to the
+ * heading it had. How much torque a degree of trim makes is taken from the blade element model of both rotors, the
+ * stiffness of the hold from the moment of inertia of the craft. While a differential is asked for, the trim is held
+ * and the heading is taken anew when the signal ends.
  */
 public class RepeaterRingBlockEntity extends RingBlockEntity {
     private static final BehaviourType<?> RANGE_TYPE = new BehaviourType<>("aeroswashplate_repeater_range");
@@ -65,16 +69,29 @@ public class RepeaterRingBlockEntity extends RingBlockEntity {
      */
     public static final int SEARCH = 8;
     private static final double RATE_PER_RPM = 1.0 / 16.0;
+    private static final double MAX_TRIM = 15.0;
+    private static final double TICK = 0.05;
     /**
-     * How fast the trim follows the torque left over, as a part of the torque of both rotors [deg per tick]
+     * Heading hold, per unit of the moment of inertia of the craft about the shaft: torque asked for per rad/s of turn
+     * [1/s], per rad off the heading [1/s^2], and how fast it learns a torque it can not see [1/s^3]. Together they
+     * bring the craft back without overshoot within a few seconds.
      */
-    private static final double TRIM_GAIN = 4.0;
+    private static final double HOLD_RATE = 4.0;
+    private static final double HOLD_ANGLE = 4.0;
+    private static final double HOLD_LEARN = 2.0;
     /**
-     * How hard the trim slows a body that turns about the shaft: the torque it asks for, as a part of the torque of
-     * both rotors, per rad/s
+     * Part of the torque error the trim corrects per tick, and the most it moves per tick [deg]
      */
-    private static final double YAW_DAMPING = 0.8;
-    private static final double MAX_TRIM = 10.0;
+    private static final double TRIM_GAIN = 0.25;
+    private static final double MAX_TRIM_STEP = 1.0;
+    /**
+     * Farthest off the heading the hold still counts [rad]
+     */
+    private static final double MAX_HEADING = 0.6;
+    /**
+     * The heading is held once the craft turns slower than this [rad/s]
+     */
+    private static final double HOLD_FROM_RATE = 0.25;
 
     // assigned from addBehaviours (called by the super constructor): no field initializers!
     private KeyedScrollValueBehaviour range;
@@ -88,8 +105,16 @@ public class RepeaterRingBlockEntity extends RingBlockEntity {
     private double target;
     private double trim;
     private boolean balancing;
+    // heading hold: how far the craft turned since the hold started [rad], and the torque learnt for what is not seen
+    private double heading;
+    private double learnt;
+    // orientation of the craft a tick ago, to measure how fast it turns (the velocity the physics reports for a body
+    // held by a bearing is too low)
+    private final Quaterniond lastOrientation = new Quaterniond();
+    private boolean hasLastOrientation;
     private double sentDifferential = Double.NaN;
     private boolean sentBalancing;
+    private double sentHeading;
 
     public RepeaterRingBlockEntity(final BlockEntityType<?> type, final BlockPos pos, final BlockState state) {
         super(type, pos, state);
@@ -195,9 +220,10 @@ public class RepeaterRingBlockEntity extends RingBlockEntity {
                 this.differential += Math.max(-rate, Math.min(rate, this.target - this.differential));
             }
             if (!level.isClientSide && (Double.isNaN(this.sentDifferential) || Math.abs(this.differential - this.sentDifferential) > 1.0e-3
-                    || this.balancing != this.sentBalancing)) {
+                    || this.balancing != this.sentBalancing || Math.abs(this.heading - this.sentHeading) > 0.005)) {
                 this.sentDifferential = this.differential;
                 this.sentBalancing = this.balancing;
+                this.sentHeading = this.heading;
                 this.setChanged();
                 this.sendData();
             }
@@ -210,34 +236,89 @@ public class RepeaterRingBlockEntity extends RingBlockEntity {
     }
 
     /**
-     * Trims the differential so that the torques of the two rotors cancel and the body does not turn, see the class
-     * description.
+     * Trims the differential so that the craft keeps its heading, see the class description.
      */
     private void updateTrim(final double command) {
         final SwivelPropellerBearingBlockEntity own = this.findBearing();
         final RingBlockEntity source = this.findSource();
         final SwivelPropellerBearingBlockEntity other = source != null ? source.findBearing() : null;
+        // measured every tick, so that it always covers one tick
+        final Vector3d axis = this.positiveAxisInWorld();
+        final double rate = this.measureYawRate(axis);
         this.balancing = false;
         if (own == null || other == null || own == other || !own.isAssembled() || !other.isAssembled()) {
+            this.heading = 0.0;
+            this.learnt = 0.0;
+            return;
+        }
+        // which way each rotor turns about the positive axis of this ring
+        final double ownRpm = own.getRotorRpm() * this.axisSign(own);
+        final double otherRpm = other.getRotorRpm() * this.axisSign(other);
+        if (Math.abs(ownRpm) < 1.0 || Math.abs(otherRpm) < 1.0 || Math.signum(ownRpm) == Math.signum(otherRpm)) {
+            // turning the same way, the torques can not cancel
+            this.trim *= 0.95;
+            this.heading = 0.0;
+            this.learnt = 0.0;
             return;
         }
         // drag torques about the positive axis of this ring
         final double ownTorque = own.getAxialTorque() * this.axisSign(own);
         final double otherTorque = other.getAxialTorque() * this.axisSign(other);
         final double total = Math.abs(ownTorque) + Math.abs(otherTorque);
-        if (total < 1.0 || Math.signum(ownTorque) == Math.signum(otherTorque)) {
-            // turning the same way, the torques can not cancel
-            this.trim *= 0.95;
+        if (total < 1.0) {
             return;
         }
         this.balancing = true;
         if (command != 0.0) {
+            // the pilot turns the craft: the trim is held, the heading is the one the craft has when the signal ends
+            this.heading = 0.0;
             return;
         }
-        // what is left over, plus what it takes to slow a turning body down; more pitch on this rotor adds its torque
-        final double error = (ownTorque + otherTorque) / total + YAW_DAMPING * this.bodyYawRate();
-        this.trim -= TRIM_GAIN * error * Math.signum(ownTorque);
-        this.trim = Math.max(-MAX_TRIM, Math.min(MAX_TRIM, this.trim));
+        // torque per degree of trim: half a degree more pitch on this rotor, half a degree less on the other one
+        final double slope = 0.5 * Math.toRadians(1.0)
+                * (own.getAxialTorqueSlope() * this.axisSign(own) - other.getAxialTorqueSlope() * this.axisSign(other));
+        if (Math.abs(slope) < 1.0e-4 * total) {
+            return;
+        }
+        final Vector3d center = this.centerInWorld();
+        final SubLevel body = Sable.HELPER.getContaining(this);
+        final double inertia = SwivelPropellerBearingBlockEntity.inertiaAbout(body, center, axis)
+                + own.rotorInertiaAbout(center, axis) + other.rotorInertiaAbout(center, axis);
+        // a craft that turns fast is first slowed down; the heading it holds is the one it has when it is slow
+        final boolean holding = Math.abs(rate) < HOLD_FROM_RATE;
+        this.heading = holding ? Math.max(-MAX_HEADING, Math.min(MAX_HEADING, this.heading + rate * TICK)) : 0.0;
+
+        // the torque that brings the craft back to its heading, plus what it learnt about torques it does not see
+        double wanted = -inertia * (HOLD_RATE * rate + HOLD_ANGLE * this.heading) + this.learnt;
+        wanted = Math.max(-0.6 * total, Math.min(0.6 * total, wanted));
+        final double step = Math.max(-MAX_TRIM_STEP, Math.min(MAX_TRIM_STEP,
+                TRIM_GAIN * (wanted - (ownTorque + otherTorque)) / slope));
+        final double next = Math.max(-MAX_TRIM, Math.min(MAX_TRIM, this.trim + step));
+        if (holding && Math.abs(next) < MAX_TRIM) {
+            this.learnt -= inertia * HOLD_LEARN * this.heading * TICK;
+            this.learnt = Math.max(-0.5 * total, Math.min(0.5 * total, this.learnt));
+        }
+        this.trim = next;
+    }
+
+    private Vector3d positiveAxisInWorld() {
+        final Direction positive = Direction.fromAxisAndDirection(this.getAxis(), Direction.AxisDirection.POSITIVE);
+        final Vector3d axis = new Vector3d(positive.getStepX(), positive.getStepY(), positive.getStepZ());
+        final SubLevel body = Sable.HELPER.getContaining(this);
+        if (body != null) {
+            body.logicalPose().transformNormal(axis);
+            axis.normalize();
+        }
+        return axis;
+    }
+
+    private Vector3d centerInWorld() {
+        final Vector3d center = new Vector3d(this.worldPosition.getX() + 0.5, this.worldPosition.getY() + 0.5, this.worldPosition.getZ() + 0.5);
+        final SubLevel body = Sable.HELPER.getContaining(this);
+        if (body != null) {
+            body.logicalPose().transformPosition(center);
+        }
+        return center;
     }
 
     /**
@@ -252,19 +333,35 @@ public class RepeaterRingBlockEntity extends RingBlockEntity {
     }
 
     /**
-     * @return how fast the block this ring is on turns about the positive axis of the ring [rad/s]
+     * @return how fast the block this ring is on turned about a world axis during the last tick [rad/s], from its pose
      */
-    private double bodyYawRate() {
-        if (!(Sable.HELPER.getContaining(this) instanceof final ServerSubLevel body)) {
+    private double measureYawRate(final Vector3d axis) {
+        final SubLevel body = Sable.HELPER.getContaining(this);
+        if (body == null) {
+            this.hasLastOrientation = false;
             return 0.0;
         }
-        final RigidBodyHandle handle = RigidBodyHandle.of(body);
-        if (handle == null) {
-            return 0.0;
+        final Quaterniondc now = body.logicalPose().orientation();
+        double rate = 0.0;
+        if (this.hasLastOrientation) {
+            // the turn of the last tick, then its part about the axis (swing-twist)
+            final Quaterniond turn = new Quaterniond(now).mul(new Quaterniond(this.lastOrientation).conjugate());
+            if (turn.w < 0.0) {
+                turn.set(-turn.x, -turn.y, -turn.z, -turn.w);
+            }
+            final double along = turn.x * axis.x + turn.y * axis.y + turn.z * axis.z;
+            rate = 2.0 * Math.atan2(along, turn.w) / TICK;
         }
-        final Direction positive = Direction.fromAxisAndDirection(this.getAxis(), Direction.AxisDirection.POSITIVE);
-        final Vector3d axis = body.logicalPose().transformNormal(new Vector3d(positive.getStepX(), positive.getStepY(), positive.getStepZ()));
-        return handle.getAngularVelocity(new Vector3d()).dot(axis);
+        this.lastOrientation.set(now);
+        this.hasLastOrientation = true;
+        return rate;
+    }
+
+    /**
+     * @return how far the craft is off the heading it holds [deg]
+     */
+    public double getHeadingErrorDegrees() {
+        return Math.toDegrees(this.heading);
     }
 
     /**
@@ -398,7 +495,8 @@ public class RepeaterRingBlockEntity extends RingBlockEntity {
         tooltip.add(Component.literal("     ").append(Component.translatable(AeroSwashplate.MOD_ID + ".repeater.differential",
                 format(this.differential), format(this.target)).withStyle(ChatFormatting.GRAY)));
         tooltip.add(Component.literal("     ").append(this.balancing
-                ? Component.translatable(AeroSwashplate.MOD_ID + ".repeater.balancing", format(this.trim)).withStyle(ChatFormatting.GRAY)
+                ? Component.translatable(AeroSwashplate.MOD_ID + ".repeater.balancing", format(this.trim),
+                format(Math.toDegrees(this.heading))).withStyle(ChatFormatting.GRAY)
                 : Component.translatable(AeroSwashplate.MOD_ID + ".repeater.not_balancing").withStyle(ChatFormatting.DARK_GRAY)));
         if (this.getSpeed() == 0.0f) {
             tooltip.add(Component.literal("     ").append(Component.translatable(AeroSwashplate.MOD_ID + ".upper_ring.needs_rotation")
@@ -420,6 +518,7 @@ public class RepeaterRingBlockEntity extends RingBlockEntity {
         tag.putDouble("Trim", this.trim);
         if (clientPacket) {
             tag.putBoolean("Balancing", this.balancing);
+            tag.putDouble("Heading", this.heading);
             tag.putDouble("Target", this.target);
             tag.putIntArray("Wireless", this.wireless);
         }
@@ -432,6 +531,7 @@ public class RepeaterRingBlockEntity extends RingBlockEntity {
         this.trim = tag.getDouble("Trim");
         if (clientPacket) {
             this.balancing = tag.getBoolean("Balancing");
+            this.heading = tag.getDouble("Heading");
             this.target = tag.getDouble("Target");
             final int[] read = tag.getIntArray("Wireless");
             System.arraycopy(read, 0, this.wireless, 0, Math.min(read.length, this.wireless.length));
