@@ -1,7 +1,10 @@
 package io.github.iksanbro.aeroswashplate.content.swashplate;
 
 import io.github.iksanbro.aeroswashplate.AeroRegistry;
+import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.entity.BlockEntityType;
+import net.minecraft.world.phys.shapes.Shapes;
+import net.minecraft.world.phys.shapes.VoxelShape;
 
 /**
  * Swashplate (lower ring): a shaft-through block placed directly behind a rotor bearing, on the rotor mast.
@@ -9,8 +12,13 @@ import net.minecraft.world.level.block.entity.BlockEntityType;
  */
 public class SwashplateBlock extends AbstractRingBlock<SwashplateBlockEntity> {
 
+    /**
+     * the casing at the end away from the rotor, the sleeve round the shaft up to the end facing the rotor, where the ring is
+     */
+    private static final VoxelShape SHAPE = Shapes.or(Block.box(0, 0, 0, 16, 8, 16), Block.box(5.5, 8, 5.5, 10.5, 16, 10.5));
+
     public SwashplateBlock(final Properties properties) {
-        super(properties);
+        super(properties, SHAPE);
     }
 
     @Override

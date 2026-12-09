@@ -873,8 +873,8 @@ public final class LinkageGameTests {
                 final net.minecraft.world.item.context.BlockPlaceContext context = new net.minecraft.world.item.context.BlockPlaceContext(
                         player, net.minecraft.world.InteractionHand.MAIN_HAND, stack, hit);
                 final BlockState state = block.getStateForPlacement(context);
-                helper.assertTrue(state != null && state.getValue(RotatedPillarKineticBlock.AXIS) == face.getAxis(),
-                        block.getDescriptionId() + " clicked on " + face + " should get the axis " + face.getAxis() + ", got " + state);
+                helper.assertTrue(state != null && io.github.iksanbro.aeroswashplate.content.swashplate.AbstractRingBlock.rotorSide(state) == face,
+                        block.getDescriptionId() + " clicked on " + face + " should face its rotor side " + face + ", got " + state);
             }
         }
         // the wrench turns a ring about the face it is used on
@@ -883,6 +883,101 @@ public final class LinkageGameTests {
                 .getRotatedBlockState(vertical, Direction.NORTH);
         helper.assertTrue(turned.getValue(RotatedPillarKineticBlock.AXIS) != Direction.Axis.Y, "the wrench should lay the ring on its side, got " + turned);
         helper.succeed();
+    }
+
+    /**
+     * The tilt ring and the thrust ring on it work as one swashplate: both rings always have the same height and tilt
+     * (the collective of the thrust ring raises both, the tilt ring tilts both).
+     */
+    @GameTest(template = EMPTY, timeoutTicks = 200)
+    public static void tiltAndThrustRingsMoveTogether(final GameTestHelper helper) {
+        final BlockPos lowerPos = new BlockPos(3, 2, 3);
+        final BlockPos upperPos = lowerPos.above();
+        helper.setBlock(lowerPos, AeroRegistry.SWASHPLATE.get().defaultBlockState().setValue(RotatedPillarKineticBlock.AXIS, Direction.Axis.Y));
+        helper.setBlock(upperPos, AeroRegistry.UPPER_RING.get().defaultBlockState().setValue(RotatedPillarKineticBlock.AXIS, Direction.Axis.Y));
+        addMotor(helper, lowerPos.below(), 16);
+        helper.setBlock(upperPos.east(), Blocks.REDSTONE_BLOCK);
+        helper.setBlock(lowerPos.north(), Blocks.REDSTONE_BLOCK);
+        helper.startSequence()
+                .thenExecuteAfter(40, () -> {
+                    final SwashplateBlockEntity lower = helper.getBlockEntity(lowerPos);
+                    final io.github.iksanbro.aeroswashplate.content.swashplate.UpperRingBlockEntity upper = helper.getBlockEntity(upperPos);
+                    double min = Double.POSITIVE_INFINITY;
+                    double max = Double.NEGATIVE_INFINITY;
+                    double sum = 0.0;
+                    for (int i = 0; i < 8; i++) {
+                        final org.joml.Vector3d direction = upper.ringDirection(i * Math.PI / 4.0);
+                        helper.assertTrue(Math.abs(lower.ringLift(direction) - upper.ringLift(direction)) < 1.0e-9,
+                                "both rings should have the same height at " + i + ": " + lower.ringLift(direction) + " / " + upper.ringLift(direction));
+                        min = Math.min(min, upper.ringLift(direction));
+                        max = Math.max(max, upper.ringLift(direction));
+                        sum += upper.ringLift(direction);
+                    }
+                    helper.assertTrue(sum / 8 > 0.05 && max - min > 0.05, "the rings should be raised and tilted, " + min + ".." + max);
+                    // the turning ring sits at the bottom of the thrust ring, the still one at the top of the tilt ring
+                    helper.assertTrue(upper.restOffset() < 0 && lower.restOffset() > 0, "the rings should meet at the joint");
+                })
+                .thenSucceed();
+    }
+
+    /**
+     * Rings stacked for a rotor under them turn their casing to it by themselves.
+     */
+    @GameTest(template = EMPTY, timeoutTicks = 100)
+    public static void ringsTurnTheirCasingToTheRotor(final GameTestHelper helper) {
+        final BlockPos mountPos = new BlockPos(3, 2, 3);
+        final BlockPos upperPos = mountPos.above();
+        final BlockPos lowerPos = upperPos.above();
+        helper.setBlock(mountPos, AeroRegistry.ROTOR_MOUNT.get().defaultBlockState().setValue(SwivelBearingBlock.FACING, Direction.DOWN));
+        helper.setBlock(upperPos, AeroRegistry.UPPER_RING.get().defaultBlockState().setValue(RotatedPillarKineticBlock.AXIS, Direction.Axis.Y));
+        helper.setBlock(lowerPos, AeroRegistry.SWASHPLATE.get().defaultBlockState().setValue(RotatedPillarKineticBlock.AXIS, Direction.Axis.Y));
+        helper.startSequence()
+                .thenExecuteAfter(25, () -> {
+                    for (final BlockPos pos : List.of(upperPos, lowerPos)) {
+                        final BlockState state = helper.getBlockState(pos);
+                        helper.assertTrue(io.github.iksanbro.aeroswashplate.content.swashplate.AbstractRingBlock.rotorSide(state) == Direction.DOWN,
+                                "the ring at " + pos + " should face the rotor under it, " + state);
+                    }
+                })
+                .thenSucceed();
+    }
+
+    /**
+     * A link to a ring made by an older version (joint in the middle of the ring block) is fitted once to the joint on
+     * the visible ring, so the blade keeps its pitch.
+     */
+    @GameTest(template = EMPTY, timeoutTicks = 60)
+    public static void oldRingLinksAreFitted(final GameTestHelper helper) {
+        final BlockPos ringPos = new BlockPos(3, 2, 3);
+        helper.setBlock(ringPos, AeroRegistry.UPPER_RING.get().defaultBlockState().setValue(RotatedPillarKineticBlock.AXIS, Direction.Axis.Y));
+        helper.setBlock(new BlockPos(5, 2, 3), Blocks.OAK_PLANKS);
+        helper.setBlock(new BlockPos(5, 3, 3), connector(Direction.UP));
+        final double[] lengths = new double[1];
+        helper.startSequence()
+                .thenExecuteAfter(2, () -> {
+                    final LinkConnectorBlockEntity connector = helper.getBlockEntity(new BlockPos(5, 3, 3));
+                    final io.github.iksanbro.aeroswashplate.content.swashplate.UpperRingBlockEntity ring = helper.getBlockEntity(ringPos);
+                    helper.assertTrue(LinkManager.connect(connector, ring) == LinkManager.Result.OK, "link");
+                    final Link link = connector.getLinks().get(0);
+                    lengths[0] = link.length();
+                    // as saved by the older version: measured to the middle of the block, without a geometry
+                    final double old = LinkManager.connectorWorld(connector, false).distance(ring.legacyRingPointWorld(link.other().azimuth()));
+                    helper.assertTrue(Math.abs(old - lengths[0]) > 0.05, "the joint should have moved, " + old + " / " + lengths[0]);
+                    final net.minecraft.core.HolderLookup.Provider registries = helper.getLevel().registryAccess();
+                    final net.minecraft.nbt.CompoundTag tag = connector.saveWithoutMetadata(registries);
+                    final net.minecraft.nbt.CompoundTag saved = tag.getList("Links", net.minecraft.nbt.Tag.TAG_COMPOUND).getCompound(0);
+                    saved.putDouble("Length", old);
+                    saved.remove("Geometry");
+                    connector.loadWithComponents(tag, registries);
+                    helper.assertTrue(connector.getLinks().get(0).geometry() < Link.GEOMETRY, "the link should be old now");
+                })
+                .thenExecuteAfter(3, () -> {
+                    final LinkConnectorBlockEntity connector = helper.getBlockEntity(new BlockPos(5, 3, 3));
+                    final Link link = connector.getLinks().get(0);
+                    helper.assertTrue(link.geometry() == Link.GEOMETRY && Math.abs(link.length() - lengths[0]) < 1.0e-6,
+                            "the old link should be fitted to the new joint, " + link.length() + " / " + lengths[0]);
+                })
+                .thenSucceed();
     }
 
     /**

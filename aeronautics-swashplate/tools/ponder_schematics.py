@@ -75,7 +75,8 @@ def motor(s, x, y, z):
 
 
 def ring(s, x, y, z, name):
-    s.set(x, y, z, 'aeroswashplate:' + name, axis='y')
+    # the rotor is above: casing turned to the positive end
+    s.set(x, y, z, 'aeroswashplate:' + name, axis='y', inverted='false')
 
 
 # 1) rotor mount, blades, connectors and links

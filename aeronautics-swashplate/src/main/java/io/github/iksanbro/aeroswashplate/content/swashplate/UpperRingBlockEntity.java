@@ -75,7 +75,7 @@ public class UpperRingBlockEntity extends RingBlockEntity {
         behaviours.add(this.mode);
 
         this.link = new RingLinkBehaviour(this, LINK_TYPE, "Link",
-                new RingFaceSlot(2, 5, 0.35f, null), new RingFaceSlot(2, 11, 0.35f, null), this::setWireless)
+                new RingFaceSlot(10, 5, 0.35f, null), new RingFaceSlot(10, 11, 0.35f, null), this::setWireless)
                 .titled(Component.translatable(AeroSwashplate.MOD_ID + ".frequency.collective"));
         behaviours.add(this.link);
     }
@@ -178,13 +178,22 @@ public class UpperRingBlockEntity extends RingBlockEntity {
     }
 
     /**
-     * Raised towards the rotor by the collective, and tilted like the lower ring under it.
+     * Raised towards the rotor by the collective, and tilted by the tilt ring under it: the two rings move as one.
      */
     @Override
     public double baseLift(final Vector3dc directionInBlockFrame) {
         final SwashplateBlockEntity lower = this.getLowerRing();
-        final double tilt = lower != null ? lower.ringLift(directionInBlockFrame) : 0.0;
+        final double tilt = lower != null
+                ? lower.tiltLift(directionInBlockFrame) + RING_ARM * Math.toRadians(lower.getFollowerOffset()) : 0.0;
         return RING_ARM * Math.toRadians(this.collective) + tilt;
+    }
+
+    /**
+     * The ring sits at the end away from the rotor, on the ring of the tilt ring under it
+     */
+    @Override
+    public double restOffset() {
+        return -6.25 / 16.0;
     }
 
     @Override

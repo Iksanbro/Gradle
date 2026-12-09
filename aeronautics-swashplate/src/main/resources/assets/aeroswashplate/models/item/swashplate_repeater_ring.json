@@ -5,12 +5,16 @@
     "body": {
       "parent": "aeroswashplate:block/swashplate_repeater_ring/body"
     },
-    "ring": {
-      "parent": "aeroswashplate:block/swashplate_upper_ring/ring_item"
+    "lower": {
+      "parent": "aeroswashplate:block/swashplate_repeater_ring/lower_item"
+    },
+    "upper": {
+      "parent": "aeroswashplate:block/swashplate_repeater_ring/upper_item"
     }
   },
   "item_render_order": [
     "body",
-    "ring"
+    "lower",
+    "upper"
   ]
 }

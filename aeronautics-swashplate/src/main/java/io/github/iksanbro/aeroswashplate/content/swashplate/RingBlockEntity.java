@@ -1,5 +1,6 @@
 package io.github.iksanbro.aeroswashplate.content.swashplate;
 
+import com.simibubi.create.content.kinetics.base.KineticBlockEntity;
 import com.simibubi.create.content.kinetics.base.RotatedPillarKineticBlock;
 import com.simibubi.create.content.kinetics.transmission.SplitShaftBlockEntity;
 import dev.ryanhcode.sable.Sable;
@@ -74,6 +75,24 @@ public abstract class RingBlockEntity extends SplitShaftBlockEntity implements L
         super.tick();
         if (!this.registered || this.level != null && this.level.getGameTime() % 20 == 0) {
             this.register();
+        }
+        if (this.level != null && !this.level.isClientSide && this.level.getGameTime() % 10 == 0) {
+            this.faceTheRotor();
+        }
+    }
+
+    /**
+     * Turns the casing to the rotor once the ring knows where its rotor is (placed the other way round, or from an older
+     * version of the mod).
+     */
+    private void faceTheRotor() {
+        final BlockState state = this.getBlockState();
+        if (!(state.getBlock() instanceof AbstractRingBlock<?>)) {
+            return;
+        }
+        final Direction towards = this.towardsRotor();
+        if (towards.getAxis() == this.getAxis() && towards != AbstractRingBlock.rotorSide(state)) {
+            KineticBlockEntity.switchToBlockState(this.level, this.worldPosition, AbstractRingBlock.withRotorSide(state, towards));
         }
     }
 
@@ -214,10 +233,18 @@ public abstract class RingBlockEntity extends SplitShaftBlockEntity implements L
     }
 
     /**
-     * @return where the rotor is assumed to be without a bearing
+     * @return where the rotor is assumed to be without a bearing: the way the block was placed
      */
     protected Direction defaultTowardsRotor() {
-        return Direction.fromAxisAndDirection(this.getAxis(), Direction.AxisDirection.POSITIVE);
+        return AbstractRingBlock.rotorSide(this.getBlockState());
+    }
+
+    /**
+     * @return where the turning ring (the one the links end on) sits at rest, from the middle of the block towards the
+     * rotor [blocks]
+     */
+    public double restOffset() {
+        return 0.0;
     }
 
     /**
@@ -331,12 +358,27 @@ public abstract class RingBlockEntity extends SplitShaftBlockEntity implements L
      * @return the joint on the ring, in the coordinates of the level or plot this block is in
      */
     public Vector3d ringPointLocal(final double azimuth, final double twist) {
+        return this.ringPointLocal(azimuth, twist, this.restOffset());
+    }
+
+    private Vector3d ringPointLocal(final double azimuth, final double twist, final double offset) {
         final Vector3d direction = this.ringDirection(azimuth + twist);
-        final double lift = this.ringLift(direction);
+        final double lift = this.ringLift(direction) + offset;
         final Direction towards = this.towardsRotor();
         return new Vector3d(this.worldPosition.getX() + 0.5, this.worldPosition.getY() + 0.5, this.worldPosition.getZ() + 0.5)
                 .fma(RING_RADIUS, direction)
                 .add(towards.getStepX() * lift, towards.getStepY() * lift, towards.getStepZ() * lift);
+    }
+
+    /**
+     * @return where the joint was before the rings got their casing on one end (version 0.1.0 and older): in the middle
+     * of the block. Links made then are fitted to the new joint once, see
+     * {@link io.github.iksanbro.aeroswashplate.content.linkage.LinkConnectorBlockEntity}.
+     */
+    public Vector3d legacyRingPointWorld(final double azimuth) {
+        final Level level = this.getLevel();
+        final Vector3d local = this.ringPointLocal(azimuth, this.rotorTwist(false), 0.0);
+        return level == null ? local : LinkManager.toWorld(level, this.worldPosition, local, false);
     }
 
     /**

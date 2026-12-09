@@ -70,10 +70,10 @@ public class SwashplateBlockEntity extends RingBlockEntity {
     public void addBehaviours(final List<BlockEntityBehaviour> behaviours) {
         super.addBehaviours(behaviours);
 
-        // settings on the cap at the positive end, frequencies on the cap at the negative end
+        // on the casing (the end away from the rotor): frequencies in the row at the end, settings in the row above them
         this.pitchRange = new KeyedScrollValueBehaviour(
                 Component.translatable(AeroSwashplate.MOD_ID + ".swashplate.pitch_range"), this,
-                new RingFaceSlot(14, 3.5, 0.3f, null), RANGE_TYPE, "PitchRange");
+                new RingFaceSlot(6, 3.5, 0.3f, null), RANGE_TYPE, "PitchRange");
         // negative: the ring and the pitch go the other way
         this.pitchRange.between(-45, 45);
         this.pitchRange.value = 10;
@@ -82,12 +82,12 @@ public class SwashplateBlockEntity extends RingBlockEntity {
 
         this.mixing = new KeyedScrollOptionBehaviour<>(MixingMode.class,
                 Component.translatable(AeroSwashplate.MOD_ID + ".swashplate.mixing"), this,
-                new RingFaceSlot(14, 8, 0.3f, null), MIXING_TYPE, "Mixing");
+                new RingFaceSlot(6, 8, 0.3f, null), MIXING_TYPE, "Mixing");
         behaviours.add(this.mixing);
 
         this.phase = new KeyedScrollValueBehaviour(
                 Component.translatable(AeroSwashplate.MOD_ID + ".swashplate.phase"), this,
-                new RingFaceSlot(14, 12.5, 0.3f, null), PHASE_TYPE, "Phase");
+                new RingFaceSlot(6, 12.5, 0.3f, null), PHASE_TYPE, "Phase");
         this.phase.between(-180, 180);
         this.phase.value = 0;
         this.phase.withFormatter(v -> v + "°");
@@ -178,11 +178,32 @@ public class SwashplateBlockEntity extends RingBlockEntity {
     }
 
     /**
-     * A side with more pitch moves away from the rotor: the ring leans towards the powered side.
+     * The tilt this ring gives: a side with more pitch moves away from the rotor, the ring leans towards the powered
+     * side.
+     */
+    public double tiltLift(final Vector3dc directionInBlockFrame) {
+        return -RING_ARM * Math.toRadians(this.getState().pitchAt(directionInBlockFrame));
+    }
+
+    /**
+     * With a thrust ring on it the two rings work as one swashplate (the turning ring rides on this one): both are at
+     * the height of the thrust ring and tilted by this one. Alone, this ring only tilts.
      */
     @Override
     public double baseLift(final Vector3dc directionInBlockFrame) {
-        return -RING_ARM * Math.toRadians(this.getState().pitchAt(directionInBlockFrame));
+        final UpperRingBlockEntity upper = this.getUpperRing();
+        if (upper != null) {
+            return upper.ringLift(directionInBlockFrame) - RING_ARM * Math.toRadians(this.getFollowerOffset());
+        }
+        return this.tiltLift(directionInBlockFrame);
+    }
+
+    /**
+     * The ring sits at the end facing the rotor, where it meets the ring of a thrust ring
+     */
+    @Override
+    public double restOffset() {
+        return 6.25 / 16.0;
     }
 
     @Override

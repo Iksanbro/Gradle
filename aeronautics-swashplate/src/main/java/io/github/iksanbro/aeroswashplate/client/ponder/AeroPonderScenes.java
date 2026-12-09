@@ -107,7 +107,7 @@ public final class AeroPonderScenes {
 
     public static void rings(final SceneBuilder builder, final SceneBuildingUtil util) {
         final CreateSceneBuilder scene = new CreateSceneBuilder(builder);
-        scene.title("swashplate_rings", "Swashplate: lower and upper ring");
+        scene.title("swashplate_rings", "Swashplate: tilt ring and thrust ring");
         scene.configureBasePlate(0, 0, 5);
         scene.showBasePlate();
         scene.idle(10);
@@ -123,7 +123,7 @@ public final class AeroPonderScenes {
         scene.world().setKineticSpeed(util.select().fromTo(motor, mount), 16);
 
         scene.overlay().showText(80)
-                .text("The lower ring of the swashplate sits on the rotor shaft, under the rotor. The shaft runs through it")
+                .text("The Tilt Control Ring sits on the rotor shaft, under the rotor, its casing down and its ring at the top. The shaft runs through it")
                 .pointAt(util.vector().blockSurface(lower, Direction.WEST))
                 .placeNearTarget()
                 .attachKeyFrame();
@@ -143,7 +143,7 @@ public final class AeroPonderScenes {
         scene.world().setBlock(lower.north(), Blocks.AIR.defaultBlockState(), false);
 
         scene.overlay().showText(120)
-                .text("On the upper cap of every side: pitch at signal 15, signal mixing and phase angle. On the lower cap: two frequency slots, like a redstone link, so every side can also listen to a frequency of its own")
+                .text("On the casing of every side: pitch at signal 15, signal mixing and phase angle in the upper row, two frequency slots in the lower row, like a redstone link, so every side can also listen to a frequency of its own")
                 .pointAt(util.vector().blockSurface(lower, Direction.NORTH))
                 .placeNearTarget();
         scene.idle(130);
@@ -153,7 +153,7 @@ public final class AeroPonderScenes {
         scene.world().showSection(util.select().position(mount), Direction.DOWN);
         scene.idle(10);
         scene.overlay().showText(110)
-                .text("The upper ring goes between the lower ring and the rotor mount. It turns with the rotor, follows the tilt of the lower ring, and the pitch links attach to it")
+                .text("The Thrust Control Ring goes on it, casing up: its turning ring rides on the tilt ring at the joint, like the two halves of a real swashplate. It turns with the rotor, and the pitch links attach to it")
                 .pointAt(util.vector().blockSurface(upper, Direction.WEST))
                 .placeNearTarget()
                 .attachKeyFrame();
@@ -163,7 +163,7 @@ public final class AeroPonderScenes {
         scene.world().showSection(util.select().position(upper.north()), Direction.SOUTH);
         scene.idle(10);
         scene.overlay().showText(120)
-                .text("Redstone on any side of the upper ring, or its frequency, lifts the whole ring: more pitch for every blade, more thrust. It only moves while its shaft turns")
+                .text("Redstone on any side of the thrust ring, or its frequency, lifts both rings together: more pitch for every blade, more thrust. The rings only move while the shaft turns")
                 .pointAt(util.vector().blockSurface(upper, Direction.NORTH))
                 .placeNearTarget()
                 .attachKeyFrame();
@@ -194,7 +194,7 @@ public final class AeroPonderScenes {
         scene.world().configureCenterOfRotation(rotor1, util.vector().centerOf(mount1));
         scene.idle(15);
         scene.overlay().showText(80)
-                .text("A coaxial pair: the lower rotor is built as usual, with its lower and upper ring")
+                .text("A coaxial pair: the lower rotor is built as usual, with its tilt and thrust rings")
                 .pointAt(util.vector().blockSurface(upper, Direction.WEST))
                 .placeNearTarget()
                 .attachKeyFrame();
@@ -203,7 +203,7 @@ public final class AeroPonderScenes {
         scene.world().showSection(util.select().position(repeater), Direction.DOWN);
         scene.idle(10);
         scene.overlay().showText(110)
-                .text("The Repeater Ring goes right onto the lower Rotor Mount. As in a real coaxial head, three rods tie it to the turning ring of the lower rotor: it stays parallel to it, at the same height and tilt (up to 8 blocks down the shaft)")
+                .text("The Repeater Ring goes right onto the lower Rotor Mount. It has two rings on each other: rods along the shaft tie the lower one to the turning ring of the lower rotor, so it stays parallel to it, and the upper one turns with the upper rotor and takes its links")
                 .pointAt(util.vector().blockSurface(repeater, Direction.WEST))
                 .placeNearTarget()
                 .attachKeyFrame();

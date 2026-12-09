@@ -329,6 +329,14 @@ public class RepeaterRingBlockEntity extends RingBlockEntity {
         return copied + RING_ARM * Math.toRadians(this.differential / 2.0);
     }
 
+    /**
+     * Two rings one on the other: the links end on the upper one (it turns with this ring's rotor)
+     */
+    @Override
+    public double restOffset() {
+        return 1.75 / 16.0;
+    }
+
     @Override
     public SwashplateState basePitchState() {
         final RingBlockEntity source = this.findSource();

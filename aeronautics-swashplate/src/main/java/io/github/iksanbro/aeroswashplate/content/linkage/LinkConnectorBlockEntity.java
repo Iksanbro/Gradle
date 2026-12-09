@@ -71,6 +71,34 @@ public class LinkConnectorBlockEntity extends SmartBlockEntity
         }
         if (this.level != null && !this.level.isClientSide) {
             this.findLostAzimuths();
+            this.fitOldLinks();
+        }
+    }
+
+    /**
+     * Links to a ring made before the rings got their casing on one end were measured to a joint in the middle of the
+     * ring block; the joint is now on the visible ring. They are made longer or shorter by the change once, so the
+     * blades keep their pitch.
+     */
+    private void fitOldLinks() {
+        for (final Link link : new ArrayList<>(this.links)) {
+            if (link.geometry() >= Link.GEOMETRY) {
+                continue;
+            }
+            if (link.other().kind() != LinkEnd.Kind.RING) {
+                this.replaceLink(link.linkId(), link.withLength(link.length()));
+                continue;
+            }
+            if (link.other().azimuthUnknown() || !(this.resolve(link) instanceof final RingBlockEntity ring)) {
+                continue;
+            }
+            final Vector3d anchor = LinkManager.connectorWorld(this, false);
+            if (anchor == null) {
+                continue;
+            }
+            final double azimuth = link.other().azimuth();
+            final double change = anchor.distance(ring.ringPointWorld(azimuth, false)) - anchor.distance(ring.legacyRingPointWorld(azimuth));
+            this.replaceLink(link.linkId(), link.withLength(link.length() + change));
         }
     }
 
@@ -205,6 +233,16 @@ public class LinkConnectorBlockEntity extends SmartBlockEntity
             this.notifyUpdate();
         }
         return removed;
+    }
+
+    private void replaceLink(final UUID linkId, final Link replacement) {
+        for (int i = 0; i < this.links.size(); i++) {
+            if (this.links.get(i).linkId().equals(linkId)) {
+                this.links.set(i, replacement);
+            }
+        }
+        this.setChanged();
+        this.notifyUpdate();
     }
 
     void replaceLinkEnd(final UUID linkId, final java.util.function.UnaryOperator<LinkEnd> change) {

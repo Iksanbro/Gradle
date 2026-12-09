@@ -29,22 +29,20 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * The rings of the swashplate, drawn between the two casing caps of the block:
+ * The rings of the swashplate:
  * <ul>
- *     <li>lower ring: a ring that tilts but does not turn, with a servo rod per side; without an upper ring on it, also
- *     its turning half with the ball joints of the links;</li>
- *     <li>upper ring: a race that follows the tilt of the lower ring and moves up and down with the collective, its
- *     guide rods, and the turning ring with the ball joints.</li>
+ *     <li>tilt ring: the still ring at the end facing the rotor, with a servo rod per side from the casing; alone it
+ *     also carries a turning ring;</li>
+ *     <li>thrust ring: the turning ring at the other end, turned by scissor links from the casing; on a tilt ring the
+ *     two meet at the joint of the blocks with a bearing between them, alone it rides on a race of its own;</li>
+ *     <li>repeater ring: two rings on each other, the lower one tied by rods to the swashplate of the other rotor.</li>
  * </ul>
- * Also the shaft and the items in the frequency slots.
+ * All rings of one swashplate have the same height and tilt. Also the shaft, the ball joints of the links and the
+ * items in the frequency slots.
  */
 public class SwashplateRenderer<T extends RingBlockEntity> implements BlockEntityRenderer<T> {
     private static final int SEGMENTS = 24;
     private static final double PX = 1.0 / 16.0;
-    /**
-     * the casing caps end this far from the middle of the block
-     */
-    private static final double GAP = 4 * PX;
     private static final int WHITE = 0xFFFFFFFF;
     /**
      * the tie rods of a repeater ring run just outside the corners of the blocks, between the roots of the blades
@@ -74,30 +72,47 @@ public class SwashplateRenderer<T extends RingBlockEntity> implements BlockEntit
         final Vector3d t = new Vector3d(towards.getStepX(), towards.getStepY(), towards.getStepZ());
         final double twist = turningAngle(ring);
 
-        final boolean turning;
-        final RingBlockEntity source = ring instanceof final RepeaterRingBlockEntity repeater ? repeater.findSource() : null;
-        if (source != null) {
-            // as in a coaxial head: the inner ring turns with the other rotor, tied by three rods parallel to the shaft
-            // to the turning ring of the other rotor's swashplate, and stays parallel to it
-            final double sourceTwist = turningAngle(source);
-            this.ring(consumer, pose, ring, t, sourceTwist, 6.5 * PX, 8.5 * PX, -2.5 * PX, -1.25 * PX, brass, light);
-            this.tieRods(consumer, pose, ring, source, t, sourceTwist, iron, brass, light);
-            turning = true;
-        } else if (ring instanceof final SwashplateBlockEntity lower) {
-            // the ring that tilts, pushed by a servo rod on every side
-            this.ring(consumer, pose, ring, t, 0.0, 7.5 * PX, 10 * PX, -2.75 * PX, -1.25 * PX, brass, light);
-            this.rods(consumer, pose, ring, t, -2.75 * PX, iron, light);
-            turning = lower.getUpperRing() == null || ring.countLinks() > 0;
-        } else {
-            // the race under the turning ring, held by guide rods
-            this.ring(consumer, pose, ring, t, 0.0, 6.5 * PX, 8.5 * PX, -2.5 * PX, -1.25 * PX, brass, light);
-            this.rods(consumer, pose, ring, t, -2.5 * PX, brass, light);
-            turning = true;
+        // Heights are from the middle of the block towards the rotor [px]. A tilt ring has its casing at the far end
+        // and its ring at the end facing the rotor; a thrust ring the other way round: on top of each other the two
+        // rings meet at the joint of the blocks (J), the turning ring riding on the still one, like one swashplate.
+        if (ring instanceof final RepeaterRingBlockEntity repeater) {
+            // two rings, one on the other: the lower one turns with the other rotor, tied to its swashplate by rods
+            // parallel to the shaft; the upper one turns with this ring's rotor and carries its links
+            final RingBlockEntity source = repeater.findSource();
+            final double sourceTwist = source != null ? turningAngle(source) : 0.0;
+            this.ring(consumer, pose, ring, t, sourceTwist, 7.5 * PX, 9.5 * PX, -3.0 * PX, -0.5 * PX, brass, light);
+            this.bearing(consumer, pose, ring, t, twist, 0.0, iron, light);
+            this.ring(consumer, pose, ring, t, twist, 7.5 * PX, 9.5 * PX, 0.5 * PX, 3.0 * PX, iron, light);
+            if (source != null) {
+                this.tieRods(consumer, pose, ring, source, t, sourceTwist, iron, brass, light);
+            }
+        } else if (ring instanceof final SwashplateBlockEntity tilt) {
+            // the still ring at the top, pushed by a servo rod on every side from the casing
+            if (tilt.getUpperRing() != null) {
+                this.ring(consumer, pose, ring, t, 0.0, 7.5 * PX, 10 * PX, 5.0 * PX, 7.5 * PX, brass, light);
+                this.rods(consumer, pose, ring, t, 0.0, 5.0 * PX, 0.0, iron, light);
+            } else {
+                // alone it carries its own turning ring
+                this.ring(consumer, pose, ring, t, 0.0, 7.5 * PX, 10 * PX, 2.0 * PX, 4.5 * PX, brass, light);
+                this.rods(consumer, pose, ring, t, 0.0, 2.0 * PX, 0.0, iron, light);
+                this.bearing(consumer, pose, ring, t, twist, 4.75 * PX, iron, light);
+                this.ring(consumer, pose, ring, t, twist, 7.5 * PX, 9.5 * PX, 5.0 * PX, 7.5 * PX, iron, light);
+            }
+        } else if (ring instanceof final UpperRingBlockEntity thrust) {
+            // the turning ring at the bottom, driven from the casing by two scissor links
+            this.ring(consumer, pose, ring, t, twist, 7.5 * PX, 9.5 * PX, -7.5 * PX, -5.0 * PX, iron, light);
+            this.scissors(consumer, pose, ring, t, twist, brass, light);
+            if (thrust.getLowerRing() != null) {
+                // the bearing on the ring of the tilt ring under it
+                this.bearing(consumer, pose, ring, t, twist, -8.0 * PX, brass, light);
+            } else {
+                // alone it rides on a race of its own, held by guide rods from the casing
+                this.bearing(consumer, pose, ring, t, twist, -4.75 * PX, brass, light);
+                this.ring(consumer, pose, ring, t, 0.0, 6.5 * PX, 8.5 * PX, -4.5 * PX, -2.0 * PX, brass, light);
+                this.rods(consumer, pose, ring, t, 0.0, -2.0 * PX, Math.PI / 4.0, brass, light);
+            }
         }
-        if (turning) {
-            this.ring(consumer, pose, ring, t, twist, 7.5 * PX, 9.5 * PX, -1.0 * PX, 0.5 * PX, iron, light);
-            this.balls(consumer, pose, ring, t, twist, brass, light);
-        }
+        this.balls(consumer, pose, ring, t, twist, brass, light);
 
         this.frequencies(ring, poseStack, buffers, light, overlay);
     }
@@ -124,26 +139,56 @@ public class SwashplateRenderer<T extends RingBlockEntity> implements BlockEntit
         final Vector3d ts = new Vector3d(sourceTowards.getStepX(), sourceTowards.getStepY(), sourceTowards.getStepZ());
         for (int i = 0; i < 4; i++) {
             final Vector3d direction = repeater.ringDirection(sourceTwist + Math.PI / 4.0 + i * Math.PI / 2.0);
-            final double topHeight = repeater.ringLift(direction) - 1.9 * PX;
-            final double bottomHeight = source.ringLift(direction) - 0.25 * PX;
+            final double topHeight = repeater.ringLift(direction) - 1.75 * PX;
+            final double bottomHeight = source.ringLift(direction) + source.restOffset();
             final Vector3d top = point(direction, TIE_ROD_RADIUS, t, topHeight);
             final Vector3d bottom = point(direction, TIE_ROD_RADIUS, ts, bottomHeight).add(offset.getX(), offset.getY(), offset.getZ());
             BoxDrawer.rod(consumer, pose, bottom, top, 0.6 * PX, sprite, WHITE, light);
             // the lugs: out from the inner ring of the repeater and from the turning ring of the source
-            BoxDrawer.rod(consumer, pose, point(direction, 8.0 * PX, t, topHeight), top, 0.5 * PX, lug, WHITE, light);
+            BoxDrawer.rod(consumer, pose, point(direction, 9.0 * PX, t, topHeight), top, 0.5 * PX, lug, WHITE, light);
             BoxDrawer.rod(consumer, pose, point(direction, 9.0 * PX, ts, bottomHeight).add(offset.getX(), offset.getY(), offset.getZ()),
                     bottom, 0.5 * PX, lug, WHITE, light);
         }
     }
 
+    /**
+     * Four rods on the sides, from {@code from} on the casing to the ring at {@code to} (above its lift) [blocks]
+     */
     private void rods(final VertexConsumer consumer, final PoseStack.Pose pose, final RingBlockEntity ring, final Vector3d t,
-                      final double low, final TextureAtlasSprite sprite, final int light) {
+                      final double from, final double to, final double angle, final TextureAtlasSprite sprite, final int light) {
         for (int i = 0; i < 4; i++) {
-            final Vector3d direction = ring.ringDirection(i * Math.PI / 2.0);
+            final Vector3d direction = ring.ringDirection(angle + i * Math.PI / 2.0);
             final double lift = ring.ringLift(direction);
-            final Vector3d from = point(direction, 9 * PX, t, -GAP);
-            final Vector3d to = point(direction, 9 * PX, t, lift + low);
-            BoxDrawer.rod(consumer, pose, from, to, 0.75 * PX, sprite, WHITE, light);
+            BoxDrawer.rod(consumer, pose, point(direction, 9 * PX, t, from), point(direction, 9 * PX, t, lift + to), 0.75 * PX, sprite, WHITE, light);
+        }
+    }
+
+    /**
+     * The balls of the bearing between two rings, at {@code height} above the lift [blocks]
+     */
+    private void bearing(final VertexConsumer consumer, final PoseStack.Pose pose, final RingBlockEntity ring, final Vector3d t,
+                         final double twist, final double height, final TextureAtlasSprite sprite, final int light) {
+        for (int i = 0; i < 16; i++) {
+            final Vector3d direction = ring.ringDirection(twist / 2.0 + i * Math.PI / 8.0);
+            BoxDrawer.cube(consumer, pose, point(direction, 8.5 * PX, t, ring.ringLift(direction) + height), 0.55 * PX, sprite, WHITE, light);
+        }
+    }
+
+    /**
+     * Two scissor links that turn the ring with the rotor: from the casing near the shaft, out to a knee and down to
+     * the ring.
+     */
+    private void scissors(final VertexConsumer consumer, final PoseStack.Pose pose, final RingBlockEntity ring, final Vector3d t,
+                          final double twist, final TextureAtlasSprite sprite, final int light) {
+        for (int i = 0; i < 2; i++) {
+            final Vector3d direction = ring.ringDirection(twist + Math.PI / 4.0 + i * Math.PI);
+            final double lift = ring.ringLift(direction);
+            final Vector3d top = point(direction, 4.0 * PX, t, 0.0);
+            final Vector3d knee = point(direction, 10.0 * PX, t, (lift - 5.0 * PX) / 2.0);
+            final Vector3d bottom = point(direction, 8.5 * PX, t, lift - 5.0 * PX);
+            BoxDrawer.rod(consumer, pose, top, knee, 0.5 * PX, sprite, WHITE, light);
+            BoxDrawer.rod(consumer, pose, knee, bottom, 0.5 * PX, sprite, WHITE, light);
+            BoxDrawer.cube(consumer, pose, knee, 0.7 * PX, sprite, WHITE, light);
         }
     }
 
@@ -156,7 +201,7 @@ public class SwashplateRenderer<T extends RingBlockEntity> implements BlockEntit
                     continue;
                 }
                 final Vector3d direction = ring.ringDirection(end.azimuth() + twist);
-                final Vector3d ball = point(direction, RingBlockEntity.RING_RADIUS, t, ring.ringLift(direction));
+                final Vector3d ball = point(direction, RingBlockEntity.RING_RADIUS, t, ring.ringLift(direction) + ring.restOffset());
                 BoxDrawer.cube(consumer, pose, ball, 1.25 * PX, sprite, WHITE, light);
             }
         }

@@ -1,6 +1,7 @@
 package io.github.iksanbro.aeroswashplate.foundation;
 
 import com.simibubi.create.content.kinetics.base.RotatedPillarKineticBlock;
+import io.github.iksanbro.aeroswashplate.content.swashplate.AbstractRingBlock;
 import com.simibubi.create.foundation.blockEntity.behaviour.ValueBoxTransform;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
@@ -11,7 +12,8 @@ import org.jetbrains.annotations.Nullable;
 
 /**
  * A value box on the side faces of a block with an axis (a ring of the swashplate), placed by its distance along the
- * axis and across the face, so it lands on the same part of the block (a casing cap) however the block is turned.
+ * axis (from the end away from the rotor) and across the face, so it lands on the same part of the block (a casing)
+ * however the block is turned.
  */
 public class RingFaceSlot extends ValueBoxTransform.Sided {
     private final double along;
@@ -20,7 +22,7 @@ public class RingFaceSlot extends ValueBoxTransform.Sided {
     private final @Nullable Direction fixedSide;
 
     /**
-     * @param along  pixels from the negative end of the axis
+     * @param along  pixels from the end of the axis away from the rotor
      * @param across pixels across the face
      * @param fixed  the only face this slot is on, or {@code null} for every side face (the one looked at)
      */
@@ -56,10 +58,9 @@ public class RingFaceSlot extends ValueBoxTransform.Sided {
     @Override
     public Vec3 getLocalOffset(final LevelAccessor level, final BlockPos pos, final BlockState state) {
         final Direction side = this.getSide();
-        final Direction.Axis axis = state.hasProperty(RotatedPillarKineticBlock.AXIS)
-                ? state.getValue(RotatedPillarKineticBlock.AXIS) : Direction.Axis.Y;
-        final Direction positive = Direction.fromAxisAndDirection(axis, Direction.AxisDirection.POSITIVE);
-        final Vec3 a = Vec3.atLowerCornerOf(positive.getNormal());
+        // along: from the end away from the rotor, so a slot stays on the same casing however the block is turned
+        final Direction towardsRotor = AbstractRingBlock.rotorSide(state);
+        final Vec3 a = Vec3.atLowerCornerOf(towardsRotor.getNormal());
         final Vec3 n = Vec3.atLowerCornerOf(side.getNormal());
         final Vec3 b = a.cross(n);
         return new Vec3(0.5, 0.5, 0.5)
