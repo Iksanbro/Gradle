@@ -7,6 +7,8 @@ import dev.ryanhcode.sable.api.physics.handle.RigidBodyHandle;
 import dev.ryanhcode.sable.sublevel.ServerSubLevel;
 import dev.simulated_team.simulated.content.blocks.swivel_bearing.SwivelBearingBlock;
 import io.github.iksanbro.aeroswashplate.AeroSwashplate;
+import io.github.iksanbro.aeroswashplate.content.mount.BladeHinge;
+import io.github.iksanbro.aeroswashplate.content.mount.RotorMountBlockEntity;
 import io.github.iksanbro.aeroswashplate.content.rotor.SwivelPropellerBearingBlockEntity;
 import io.github.iksanbro.aeroswashplate.foundation.KeyedScrollOptionBehaviour;
 import io.github.iksanbro.aeroswashplate.foundation.KeyedScrollValueBehaviour;
@@ -44,7 +46,9 @@ import java.util.Locale;
  * <p>
  * Reverse: the shaft beyond this ring turns the other way (no gearbox needed), and the rotor there gets mirrored
  * blades: it pushes the same way although it turns the other way. Its connectors go on its own leading edge, the
- * mirror image of the other rotor, like the pitch horns of a real coaxial head.
+ * mirror image of the other rotor, like the pitch horns of a real coaxial head. A rotor built exactly like the other
+ * one has its connectors on its trailing edge: then this ring moves opposite to its source instead, so that raising
+ * the collective still raises the pitch of both rotors.
  * <p>
  * Yaw balance: two rotors are never exactly alike (links, blades, how they were spun up), and what is left of their
  * torques slowly turns the craft. While the rotors turn opposite ways and no differential is asked for, the ring
@@ -326,7 +330,25 @@ public class RepeaterRingBlockEntity extends RingBlockEntity {
         final RingBlockEntity source = this.findSource();
         final double copied = source != null ? source.baseLift(directionInBlockFrame) : 0.0;
         // the tie rods keep this ring parallel to its source; the differential moves the two apart
-        return copied + RING_ARM * Math.toRadians(this.differential / 2.0);
+        final double lift = copied + RING_ARM * Math.toRadians(this.differential / 2.0);
+        return this.isMirrored() ? -lift : lift;
+    }
+
+    /**
+     * @return whether the blades of this ring's rotor are linked on their trailing edge (built like those of the other
+     * rotor although this one turns the other way): this ring then moves opposite to its source
+     */
+    public boolean isMirrored() {
+        if (!(this.findBearing() instanceof final RotorMountBlockEntity mount) || mount.getHub() == null) {
+            return false;
+        }
+        int edges = 0;
+        for (final BladeHinge hinge : mount.getHub().getHinges()) {
+            if (hinge.isDriven()) {
+                edges += hinge.edge();
+            }
+        }
+        return edges < 0;
     }
 
     /**
@@ -361,6 +383,18 @@ public class RepeaterRingBlockEntity extends RingBlockEntity {
                 : Component.translatable(AeroSwashplate.MOD_ID + ".repeater.no_source", SEARCH).withStyle(ChatFormatting.GOLD)));
         tooltip.add(Component.literal("     ").append(Component.translatable(AeroSwashplate.MOD_ID
                 + (this.isReversing() ? ".repeater.reversing" : ".repeater.not_reversing")).withStyle(ChatFormatting.GRAY)));
+        if (this.isMirrored()) {
+            tooltip.add(Component.literal("     ").append(Component.translatable(AeroSwashplate.MOD_ID + ".repeater.mirrored")
+                    .withStyle(ChatFormatting.GRAY)));
+        }
+        // which way each rotor turns, to see the reverse at work
+        final SwivelPropellerBearingBlockEntity own = this.findBearing();
+        final SwivelPropellerBearingBlockEntity other = source != null ? source.findBearing() : null;
+        if (own != null && other != null && own.isAssembled() && other.isAssembled()) {
+            tooltip.add(Component.literal("     ").append(Component.translatable(AeroSwashplate.MOD_ID + ".repeater.rotors",
+                    String.format(Locale.ROOT, "%+.0f", other.getRotorRpm()), String.format(Locale.ROOT, "%+.0f", own.getRotorRpm()))
+                    .withStyle(ChatFormatting.GRAY)));
+        }
         tooltip.add(Component.literal("     ").append(Component.translatable(AeroSwashplate.MOD_ID + ".repeater.differential",
                 format(this.differential), format(this.target)).withStyle(ChatFormatting.GRAY)));
         tooltip.add(Component.literal("     ").append(this.balancing

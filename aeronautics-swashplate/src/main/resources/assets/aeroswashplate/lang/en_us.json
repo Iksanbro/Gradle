@@ -80,6 +80,8 @@
   "aeroswashplate.generic.reverse_on": "On: the upper rotor turns the other way, mirrored",
   "aeroswashplate.repeater.reversing": "Reverse: on (the rotor beyond turns the other way, mirrored)",
   "aeroswashplate.repeater.not_reversing": "Reverse: off (without a gearbox both rotors turn the same way)",
+  "aeroswashplate.repeater.mirrored": "Rotor linked on its trailing edge: the ring moves mirrored",
+  "aeroswashplate.repeater.rotors": "Speed: lower rotor %s, upper %s",
   "aeroswashplate.repeater.balancing": "Yaw balance: trim %s",
   "aeroswashplate.repeater.not_balancing": "Yaw balance: needs rotors turning opposite ways",
   "aeroswashplate.rotor.mirrored": "Mirrored rotor: reversed by the repeater ring",

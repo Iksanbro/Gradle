@@ -80,6 +80,8 @@
   "aeroswashplate.generic.reverse_on": "Вкл: верхний винт крутится навстречу и зеркален",
   "aeroswashplate.repeater.reversing": "Реверс: вкл (винт за кольцом крутится навстречу, зеркальный)",
   "aeroswashplate.repeater.not_reversing": "Реверс: выкл (без редуктора винты крутятся в одну сторону)",
+  "aeroswashplate.repeater.mirrored": "Тяги винта на задней кромке: кольцо ходит зеркально",
+  "aeroswashplate.repeater.rotors": "Обороты: нижний винт %s, верхний %s",
   "aeroswashplate.repeater.balancing": "Балансировка рыскания: подстройка %s",
   "aeroswashplate.repeater.not_balancing": "Балансировка рыскания: нужны винты, крутящиеся навстречу",
   "aeroswashplate.rotor.mirrored": "Зеркальный винт: реверс кольца-повторителя",
