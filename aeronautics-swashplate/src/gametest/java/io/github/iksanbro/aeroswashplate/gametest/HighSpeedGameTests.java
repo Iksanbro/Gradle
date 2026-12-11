@@ -49,7 +49,7 @@ import java.util.function.Supplier;
 public final class HighSpeedGameTests {
     private static final String EMPTY = "empty";
     /**
-     * A batch of their own: rotors this fast next to the other tests unsettled the coaxial craft on its turntable
+     * A batch of their own, after the other tests: rotors this fast are the most demanding on the physics
      */
     private static final String TOP_SPEED_BATCH = "top_speed";
     /**
