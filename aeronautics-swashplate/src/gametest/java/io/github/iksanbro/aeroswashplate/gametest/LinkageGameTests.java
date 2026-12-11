@@ -1228,7 +1228,9 @@ public final class LinkageGameTests {
      * motor inside, it is free to turn about the shaft. Two rotors turning the same way turn the body; with the
      * repeater reversing the upper rotor it stays put.
      */
-    @GameTest(template = EMPTY, timeoutTicks = 600)
+    // A batch of its own: the craft spins up to the speed of its rotors (32 RPM), and next to it the other crafts of
+    // the tests were now and then thrown off (a rotor that stopped dead)
+    @GameTest(template = EMPTY, timeoutTicks = 600, batch = "free_spin")
     public static void coaxialBodyTurnsWithoutReverse(final GameTestHelper helper) {
         coaxialOnTurntable(helper, false, false);
     }

@@ -46,4 +46,12 @@ public class KeyedScrollOptionBehaviour<E extends Enum<E> & INamedIconOptions> e
     public String getClipboardKey() {
         return this.key;
     }
+
+    /**
+     * @see KeyedScrollValueBehaviour#netId()
+     */
+    @Override
+    public int netId() {
+        return KeyedScrollValueBehaviour.netIdOf(this.key);
+    }
 }

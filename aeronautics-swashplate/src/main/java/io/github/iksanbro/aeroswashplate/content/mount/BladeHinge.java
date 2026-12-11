@@ -63,6 +63,20 @@ public final class BladeHinge {
         this.bladeHome = bladeHome;
     }
 
+    /**
+     * @return where the bearing holds the blade, in the frame of the rotor
+     */
+    public Vector3d rotorAnchor() {
+        return new Vector3d(this.rotorAnchor);
+    }
+
+    /**
+     * @return where the bearing holds the blade, in the frame of the blade
+     */
+    public Vector3d bladeAnchor() {
+        return new Vector3d(this.bladeAnchor);
+    }
+
     public Direction side() {
         return this.side;
     }
