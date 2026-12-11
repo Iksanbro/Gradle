@@ -104,6 +104,7 @@ public class CompactRotorBearingBlockEntity extends SwivelPropellerBearingBlockE
             this.rotorSpeed = 0.0;
             return;
         }
+        this.claimHub(level);
         final SubLevelPhysicsSystem system = SubLevelPhysicsSystem.get(level);
         if (system != null && system.getPaused()) {
             return;
@@ -124,6 +125,23 @@ public class CompactRotorBearingBlockEntity extends SwivelPropellerBearingBlockE
         final double step = convertToAngular((float) speed) * facing.getAxisDirection().getStep();
         self.aeroswashplate$setTargetAngle((self.aeroswashplate$getTargetAngle() + step) % 360.0);
         this.wakeUp(level);
+    }
+
+    /**
+     * The hub of the rotor calls this bearing in every physics step to set its servo. A rotor that is removed while its
+     * bearing stays (the sub-level destroyed, a test area cleared) leaves its place in the plots of Sable to the next
+     * new rotor, and the hub of that rotor could end up calling the old bearing: the new rotor never turned. The bearing
+     * makes sure that the hub of its own rotor calls it.
+     */
+    private void claimHub(final Level level) {
+        final BlockPos platePos = this.getPlatePos();
+        if (platePos == null || this.getSubLevelID() == null
+                || !(level.getBlockEntity(platePos) instanceof final SwivelBearingPlateBlockEntity plate)
+                || !(Sable.HELPER.getContaining(plate) instanceof final ServerSubLevel rotor)
+                || !this.getSubLevelID().equals(rotor.getUniqueId())) {
+            return;
+        }
+        plate.setParent(this);
     }
 
     private void wakeUp(final Level level) {

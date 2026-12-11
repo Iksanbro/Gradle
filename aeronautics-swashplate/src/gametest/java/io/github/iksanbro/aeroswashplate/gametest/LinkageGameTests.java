@@ -1726,8 +1726,11 @@ public final class LinkageGameTests {
                             && SubLevelContainer.getContainer(level).getSubLevel(rotorId[0]) != null) {
                         if (timer[0] > 400) {
                             angles[2] = measuredAngles(mount.getHub());
-                            AeroSwashplate.LOGGER.info("[gametest] unload: loaded again {} collective {}", hinges(mount.getHub()),
-                                    ((io.github.iksanbro.aeroswashplate.content.swashplate.UpperRingBlockEntity) level.getBlockEntity(upperPos)).getCollectiveDegrees());
+                            AeroSwashplate.LOGGER.info("[gametest] unload: loaded again {} collective {} rpm {}", hinges(mount.getHub()),
+                                    ((io.github.iksanbro.aeroswashplate.content.swashplate.UpperRingBlockEntity) level.getBlockEntity(upperPos)).getCollectiveDegrees(),
+                                    mount.getRotorRpm());
+                            // the hub of a loaded rotor must drive it again (Sable forgot it as a physics actor)
+                            helper.assertTrue(Math.abs(mount.getRotorRpm() - 32) < 3, "the rotor should turn again after loading, rpm " + mount.getRotorRpm());
                             level.setBlock(upperPos.north(), Blocks.AIR.defaultBlockState(), 3);
                             state[0] = 5;
                             timer[0] = 0;
@@ -1889,8 +1892,10 @@ public final class LinkageGameTests {
                                 "the craft should come back with its rotor");
                         final RotorMountBlockEntity mount = (RotorMountBlockEntity) blockEntity;
                         angles[2] = measuredAngles(mount.getHub());
-                        AeroSwashplate.LOGGER.info("[gametest] craft unload: loaded again {} collective {}", hinges(mount.getHub()),
-                                ((io.github.iksanbro.aeroswashplate.content.swashplate.UpperRingBlockEntity) level.getBlockEntity(plot[1])).getCollectiveDegrees());
+                        AeroSwashplate.LOGGER.info("[gametest] craft unload: loaded again {} collective {} rpm {}", hinges(mount.getHub()),
+                                ((io.github.iksanbro.aeroswashplate.content.swashplate.UpperRingBlockEntity) level.getBlockEntity(plot[1])).getCollectiveDegrees(),
+                                mount.getRotorRpm());
+                        helper.assertTrue(Math.abs(mount.getRotorRpm() - 32) < 3, "the rotor should turn again after loading, rpm " + mount.getRotorRpm());
                         level.setBlock(plot[1].north(), Blocks.AIR.defaultBlockState(), 3);
                         state[0] = 5;
                         timer[0] = 0;
