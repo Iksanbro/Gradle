@@ -1,26 +1,50 @@
 {
   "selector": "aeroswashplate:rotor_mount_hub",
   "properties": {
-    "sable:mass": 4.0
+    "sable:mass": 1.0
   },
   "overrides": {
     "facing=up": {
-      "sable:inertia": [3.0, 6.0, 3.0]
+      "sable:inertia": [
+        3.0,
+        6.0,
+        3.0
+      ]
     },
     "facing=down": {
-      "sable:inertia": [3.0, 6.0, 3.0]
+      "sable:inertia": [
+        3.0,
+        6.0,
+        3.0
+      ]
     },
     "facing=north": {
-      "sable:inertia": [3.0, 3.0, 6.0]
+      "sable:inertia": [
+        3.0,
+        3.0,
+        6.0
+      ]
     },
     "facing=south": {
-      "sable:inertia": [3.0, 3.0, 6.0]
+      "sable:inertia": [
+        3.0,
+        3.0,
+        6.0
+      ]
     },
     "facing=east": {
-      "sable:inertia": [6.0, 3.0, 3.0]
+      "sable:inertia": [
+        6.0,
+        3.0,
+        3.0
+      ]
     },
     "facing=west": {
-      "sable:inertia": [6.0, 3.0, 3.0]
+      "sable:inertia": [
+        6.0,
+        3.0,
+        3.0
+      ]
     }
   }
 }
