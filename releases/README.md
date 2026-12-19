@@ -6,8 +6,7 @@
 |---|---|
 | [wiremod-1.2.jar](wiremod-1.2.jar) | 1.2 — машинка не отключается при открытии экранов (пауза ввода), работает при просмотре через камеру Create: Radar Fire Control. Changelog — [CHANGELOG_CURSEFORGE_1.2.md](CHANGELOG_CURSEFORGE_1.2.md) |
 | [wiremod-1.1.jar](wiremod-1.1.jar) | 1.1 — релиз для CurseForge: модели в стиле Create, маленькие штекеры, новая иконка. Исходники — [../wiremod](../wiremod) |
-| [wiremod-1.0.jar](wiremod-1.0.jar) | 1.0 — релиз для CurseForge (все функции 1.2.1) |
-| [wiremod-1.2.1.jar](wiremod-1.2.1.jar) | 1.2.1 — тестовая сборка |
+| [wiremod-1.0.jar](wiremod-1.0.jar) | 1.0 — первый релиз для CurseForge |
 
 Требуется Create 6.0.x. По желанию: Sable (провода на кораблях) и Create Aeronautics (сигнальный кабель, лазеры, сборщик).
 
