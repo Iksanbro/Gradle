@@ -1,4 +1,4 @@
-# 1.2-test — changes since 1.1
+# 1.2 — changes since 1.1
 
 ## English
 - **Fixed: the typewriter stopped when any screen was opened** — inventory, chat or another mod's screen (for example, a camera monitor). Now typing only pauses while a screen is open and continues after it closes; held keys are released so signals don't stick.

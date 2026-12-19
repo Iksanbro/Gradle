@@ -4,7 +4,7 @@
 
 | Файл | Версия |
 |---|---|
-| [wiremod-1.2-test.jar](wiremod-1.2-test.jar) | 1.2-test — машинка не отключается при открытии экранов (пауза ввода), работает при просмотре через камеру Create: Radar Fire Control. Changelog — [CHANGELOG_CURSEFORGE_1.2-test.md](CHANGELOG_CURSEFORGE_1.2-test.md) |
+| [wiremod-1.2.jar](wiremod-1.2.jar) | 1.2 — машинка не отключается при открытии экранов (пауза ввода), работает при просмотре через камеру Create: Radar Fire Control. Changelog — [CHANGELOG_CURSEFORGE_1.2.md](CHANGELOG_CURSEFORGE_1.2.md) |
 | [wiremod-1.1.jar](wiremod-1.1.jar) | 1.1 — релиз для CurseForge: модели в стиле Create, маленькие штекеры, новая иконка. Исходники — [../wiremod](../wiremod) |
 | [wiremod-1.0.jar](wiremod-1.0.jar) | 1.0 — релиз для CurseForge (все функции 1.2.1) |
 | [wiremod-1.2.1.jar](wiremod-1.2.1.jar) | 1.2.1 — тестовая сборка |
