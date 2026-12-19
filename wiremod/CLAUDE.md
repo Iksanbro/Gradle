@@ -26,6 +26,7 @@
 - `client/WireRenderer` — вся отрисовка проводов и штекеров (`PLUG_HALF` 1/16, `PIN_HALF` 1/32 — уменьшены в 1.2).
 - `content/ConsoleBlock` (+ `TypewriterBlock`, `GamepadReceiverBlock`), `ConsoleBlockEntity`, `client/ConsoleClient`, `client/GamepadInput`, `content/KeyNames`, `network/WirePayloads` — печатная машинка (клавиатура и мышь) и приёмник геймпада.
 - `mixin/client/KeyboardHandlerMixin`, `MouseHandlerMixin` — перехват только подключённых каналов во время печати.
+- Открытый экран (инвентарь, чат, экран другого мода, например монитор камер radar_fcs) **приостанавливает** печать, а не завершает её: `ConsoleClient.onClientTick` вызывает `releaseAll()`, перехват выключен через `capturing()`. `stop(true)` — только при смерти игрока, по Esc и по расстоянию. `onClientTickPre` снимает с игры клавиши с проводом после `KeyMapping.setAll` (закрытие экрана, возврат фокуса).
 - `content/SignalCableItem`, `compat/SimulatedCompat`, `SimulatedImpl` — кабель на верёвке Simulated.
 
 ## Ассеты

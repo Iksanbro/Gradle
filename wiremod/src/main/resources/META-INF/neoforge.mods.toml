@@ -4,7 +4,7 @@ license = "MIT"
 
 [[mods]]
 modId = "wiremod"
-version = "1.1"
+version = "1.2-test"
 displayName = "Wire Mod"
 logoFile = "wiremod_logo.png"
 authors = "Wire Mod contributors"

@@ -369,6 +369,23 @@ public final class ConsoleClient {
       }
    }
 
+   /**
+    * При закрытии экрана и при возврате фокуса окну игра заново читает физически зажатые клавиши
+    * ({@code MouseHandler.grabMouse} → {@code KeyMapping.setAll}), минуя перехват машинки.
+    * Пока идёт печать, клавиша с проводом не должна управлять игрой: снимаем её до тика игрока.
+    */
+   @SubscribeEvent
+   public static void onClientTickPre(net.neoforged.neoforge.client.event.ClientTickEvent.Pre event) {
+      if (capturing() && !connected.isEmpty()) {
+         for (net.minecraft.client.KeyMapping mapping : Minecraft.getInstance().options.keyMappings) {
+            com.mojang.blaze3d.platform.InputConstants.Key key = mapping.getKey();
+            if (key.getType() == com.mojang.blaze3d.platform.InputConstants.Type.KEYSYM && connected.contains(key.getValue())) {
+               mapping.setDown(false);
+            }
+         }
+      }
+   }
+
    @SubscribeEvent
    public static void onClientTick(Post event) {
       if (active != null) {
@@ -377,8 +394,14 @@ public final class ConsoleClient {
          if (player == null || mc.level == null) {
             active = null;
             resetInput();
-         } else if (mc.screen != null || !player.isAlive()) {
+         } else if (!player.isAlive()) {
             stop(true);
+         } else if (mc.screen != null) {
+            // Открыт экран (инвентарь, чат, экран другого мода — например, монитор камеры):
+            // машинка не отключается, ввод только приостанавливается. Зажатые клавиши отпускаются,
+            // чтобы сигналы не залипли; перехват клавиш и мыши выключен в capturing()
+            // и продолжится сам, когда экран закроется.
+            releaseAll();
          } else if (ConsoleBlock.is(mc.level, active) && player.canInteractWithBlock(active, 2.0)) {
             moveGrace = 0;
             connected = connectedChannels(mc.level, active);
