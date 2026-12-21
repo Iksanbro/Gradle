@@ -17,6 +17,12 @@ public interface SwivelBearingBlockEntityAccessor {
     @Accessor("targetAngleDegrees")
     void aeroswashplate$setTargetAngle(double angle);
 
+    /**
+     * @return the rotary constraint of the bearing, if it is assembled
+     */
+    @Accessor("handle")
+    dev.ryanhcode.sable.api.physics.constraint.RotaryConstraintHandle aeroswashplate$getHandle();
+
     @Accessor("lockedDefaultOption")
     ScrollOptionBehaviour<SwivelBearingBlockEntity.LockingSetting> aeroswashplate$getLockedDefaultOption();
 

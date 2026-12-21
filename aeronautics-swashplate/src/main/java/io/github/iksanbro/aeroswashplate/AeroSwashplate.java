@@ -38,6 +38,7 @@ public final class AeroSwashplate {
         NeoForge.EVENT_BUS.addListener(FrequencySlots::onRightClickBlock);
 
         SableEventPlatform.INSTANCE.onPhysicsTick(RotorAerodynamics::prePhysicsTick);
+        SableEventPlatform.INSTANCE.onPostPhysicsTick(RotorAerodynamics::postPhysicsTick);
     }
 
     private static void commonSetup(final FMLCommonSetupEvent event) {

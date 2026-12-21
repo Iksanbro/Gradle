@@ -128,6 +128,18 @@ public class CompactRotorBearingBlockEntity extends SwivelPropellerBearingBlockE
     }
 
     /**
+     * @return the spin the drive gives the rotor, about the bearing facing [rad/s]
+     */
+    @Override
+    protected double drivenSpinRate() {
+        if (!this.isAssembled()) {
+            return Double.NaN;
+        }
+        final Direction facing = this.getBlockState().getValue(SwivelBearingBlock.FACING);
+        return Math.toRadians(convertToAngular((float) this.rotorSpeed) * facing.getAxisDirection().getStep() * 20.0);
+    }
+
+    /**
      * The hub of the rotor calls this bearing in every physics step to set its servo. A rotor that is removed while its
      * bearing stays (the sub-level destroyed, a test area cleared) leaves its place in the plots of Sable to the next
      * new rotor, and the hub of that rotor could end up calling the old bearing: the new rotor never turned. The bearing

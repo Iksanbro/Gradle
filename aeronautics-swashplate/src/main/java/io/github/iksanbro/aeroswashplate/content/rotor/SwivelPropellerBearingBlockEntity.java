@@ -179,6 +179,25 @@ public class SwivelPropellerBearingBlockEntity extends SwivelBearingBlockEntity 
     // the blade being evaluated stands this far [rad] from where its pitch link holds it, about this world axis
     private final Vector3d pitchAxis = new Vector3d();
     private double pitchCorrection;
+    /**
+     * Whether the blade being evaluated stands where its link holds it ({@link #idealBladeFrame}), and that frame
+     */
+    private boolean idealBlade;
+    /**
+     * Where the loads of the rotor go in this step (see {@link #loadsOnCraft}), null for the rotor itself
+     */
+    private @Nullable ServerSubLevel loadCarrier;
+    /**
+     * The spin of the rotor in the last step [rad/s] (see {@link #applyRotorInertia}), NaN for none
+     */
+    private double lastDrivenSpin = Double.NaN;
+    /**
+     * The torque the rotor puts on the craft as a gyroscope in the last step, in world space [Nm]
+     */
+    private final Vector3d gyroTorque = new Vector3d();
+    private final Vector3d idealRotorAnchor = new Vector3d();
+    private final Vector3d idealBladeAnchor = new Vector3d();
+    private final Quaterniond idealRotation = new Quaterniond();
 
     /**
      * Sails that work as blades of a rotor: Simulated's symmetric sails (tag {@code aeroswashplate:blade_sails})
@@ -521,6 +540,8 @@ public class SwivelPropellerBearingBlockEntity extends SwivelBearingBlockEntity 
         // pair) get the same air, as they do in reality.
         this.airDensity = DimensionPhysicsData.getAirPressure(level, body != null ? body.logicalPose().position() : this.hub);
 
+        this.loadCarrier = this.loadsOnCraft() && body instanceof final ServerSubLevel craft && !craft.isRemoved() && craft != rotor
+                ? craft : null;
         this.stepThrust = 0.0;
         this.stepForce.zero();
         this.stepMoment.zero();
@@ -534,11 +555,19 @@ public class SwivelPropellerBearingBlockEntity extends SwivelBearingBlockEntity 
             }
             if (container.getSubLevel(bladeId) instanceof final ServerSubLevel blade && blade != rotor && !blade.isRemoved()) {
                 // blades get their pitch physically from their bearing, no virtual swashplate pitch
-                this.pitchCorrection = this.bladePitchCorrection(bladeId, rotor, this.pitchAxis);
+                this.idealBlade = this.idealBladeFrame(bladeId, this.idealRotorAnchor, this.idealBladeAnchor, this.idealRotation);
+                this.pitchCorrection = this.idealBlade ? 0.0 : this.bladePitchCorrection(bladeId, rotor, this.pitchAxis);
                 evaluated = this.applyToSubLevel(level, blade, rotor, null, 0.0, body, params, timeStep, evaluated, budget);
             }
         }
         this.pitchCorrection = 0.0;
+        this.idealBlade = false;
+        if (this.loadCarrier != null) {
+            this.applyRotorInertia(this.loadCarrier, timeStep);
+        } else {
+            this.lastDrivenSpin = Double.NaN;
+        }
+        this.loadCarrier = null;
 
         this.thrustSum += this.stepThrust;
         this.thrustSamples++;
@@ -559,6 +588,70 @@ public class SwivelPropellerBearingBlockEntity extends SwivelBearingBlockEntity 
      */
     protected double bladePitchCorrection(final UUID blade, final ServerSubLevel rotor, final Vector3d axisOut) {
         return 0.0;
+    }
+
+    /**
+     * Whether the loads of this rotor go straight to the craft it is mounted on: the air forces on its blades, the torque
+     * that spins it up, and its gyroscopic torque (see {@link #applyRotorInertia}). So it is for a rotor whose blades
+     * are carried along by its hub: the hub and the blades only show the rotor turning, the craft feels it. Sable's
+     * bearing servo hands the torque of a loaded rotor on to the craft only in part (the craft was even pulled round
+     * with the rotor); a propeller of Create Aeronautics, too, pushes its craft directly.
+     */
+    protected boolean loadsOnCraft() {
+        return false;
+    }
+
+    /**
+     * @return the moment of inertia about the rotor axis of what turns with it that the craft carries (see
+     * {@link #loadsOnCraft}) [kpg m^2]
+     */
+    protected double carriedAxialInertia() {
+        return 0.0;
+    }
+
+    /**
+     * @return the spin of the rotor relative to the bearing as its drive sets it, about the bearing facing [rad/s], or
+     * NaN to use the measured spin
+     */
+    protected double drivenSpinRate() {
+        return Double.NaN;
+    }
+
+    /**
+     * The rotor as a gyroscope on the craft (see {@link RotorGyro}).
+     */
+    private void applyRotorInertia(final ServerSubLevel craft, final double timeStep) {
+        final double inertia = this.carriedAxialInertia();
+        final double driven = this.drivenSpinRate();
+        final double spin = Double.isNaN(driven) ? this.spinRate : driven;
+        if (!(inertia > 0.0) || Double.isNaN(spin)) {
+            this.lastDrivenSpin = Double.NaN;
+            return;
+        }
+        final Vector3d impulse = RotorGyro.craftImpulse(this.axis, inertia, spin, this.lastDrivenSpin, this.angular, timeStep, new Vector3d());
+        this.lastDrivenSpin = spin;
+        this.gyroTorque.set(impulse).div(timeStep);
+        craft.logicalPose().transformNormalInverse(impulse);
+        craft.getOrCreateQueuedForceGroup(ForceGroups.PROPULSION.get()).getForceTotal().applyAngularImpulse(impulse);
+    }
+
+    /**
+     * Called once after every physics step, for rotors that carry blades along themselves.
+     */
+    public void afterPhysicsStep(final double timeStep) {
+    }
+
+    /**
+     * Where a blade held by a link stands, as a rigid blade would: hinged on the rotor at {@code rotorAnchorOut} (in the
+     * frame of the rotor), at {@code bladeAnchorOut} of its own frame, turned by {@code rotationOut} relative to the
+     * rotor. The physical blade follows that closely, but at high speed it shakes a little on its bearing; the air sees
+     * the blade where its link holds it, so the two rotors of a coaxial pair get the same forces.
+     *
+     * @return false for a blade not held by a link: its own pose is used
+     */
+    protected boolean idealBladeFrame(final UUID blade, final Vector3d rotorAnchorOut, final Vector3d bladeAnchorOut,
+                                      final Quaterniond rotationOut) {
+        return false;
     }
 
     /**
@@ -593,11 +686,19 @@ public class SwivelPropellerBearingBlockEntity extends SwivelBearingBlockEntity 
 
             final BlockPos pos = sail.pos();
             this.localPos.set(pos.getX() + 0.5, pos.getY() + 0.5, pos.getZ() + 0.5);
-            sourcePose.transformPosition(this.localPos, this.worldPos);
-
             final Vec3 dir = sail.dir();
             this.normal.set(dir.x, dir.y, dir.z);
-            sourcePose.transformNormal(this.normal);
+            if (source != rotor && this.idealBlade) {
+                // through the hinge into the frame of the rotor
+                this.localPos.sub(this.idealBladeAnchor);
+                this.idealRotation.transform(this.localPos).add(this.idealRotorAnchor);
+                rotorPose.transformPosition(this.localPos, this.worldPos);
+                this.idealRotation.transform(this.normal);
+                rotorPose.transformNormal(this.normal);
+            } else {
+                sourcePose.transformPosition(this.localPos, this.worldPos);
+                sourcePose.transformNormal(this.normal);
+            }
             if (this.normal.lengthSquared() < 1.0e-8) {
                 continue;
             }
@@ -650,15 +751,15 @@ public class SwivelPropellerBearingBlockEntity extends SwivelBearingBlockEntity 
             this.relative.set(this.worldPos).sub(this.hub).cross(this.result.force);
             this.stepMoment.add(this.relative);
 
-            // forces are queued as impulses, in the local frame of the rotor
+            // forces are queued as impulses, in the local frame of what carries them (see loadsOnCraft)
+            final ServerSubLevel carrier = this.loadCarrier != null ? this.loadCarrier : rotor;
+            final Pose3d carrierPose = carrier.logicalPose();
             this.impulse.set(this.result.force).mul(timeStep);
-            rotorPose.transformNormalInverse(this.impulse);
-            if (source != rotor) {
-                rotorPose.transformPositionInverse(this.worldPos, this.localPos);
-            }
+            carrierPose.transformNormalInverse(this.impulse);
+            carrierPose.transformPositionInverse(this.worldPos, this.localPos);
 
             if (forceGroup == null) {
-                forceGroup = rotor.getOrCreateQueuedForceGroup(ForceGroups.PROPULSION.get());
+                forceGroup = carrier.getOrCreateQueuedForceGroup(ForceGroups.PROPULSION.get());
             }
             forceGroup.applyAndRecordPointForce(new Vector3d(this.localPos), new Vector3d(this.impulse));
         }

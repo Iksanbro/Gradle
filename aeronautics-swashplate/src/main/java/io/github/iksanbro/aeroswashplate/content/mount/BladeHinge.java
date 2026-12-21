@@ -1,7 +1,7 @@
 package io.github.iksanbro.aeroswashplate.content.mount;
 
 import dev.ryanhcode.sable.api.physics.constraint.PhysicsConstraintHandle;
-import dev.ryanhcode.sable.api.physics.constraint.RotaryConstraintHandle;
+import dev.ryanhcode.sable.api.physics.constraint.PhysicsConstraintHandle;
 import io.github.iksanbro.aeroswashplate.content.linkage.Link;
 import io.github.iksanbro.aeroswashplate.content.linkage.LinkConnectorBlockEntity;
 import net.minecraft.core.BlockPos;
@@ -34,7 +34,7 @@ public final class BladeHinge {
     final BlockPos bladeHome;
 
     // runtime
-    @Nullable RotaryConstraintHandle handle;
+    @Nullable PhysicsConstraintHandle handle;
     /**
      * A constraint that locks nothing between the blade and the craft the rotor is mounted on: it only keeps the two
      * from touching (the blocks next to a ring that feed it redstone sit right under the blades)
@@ -46,9 +46,9 @@ public final class BladeHinge {
     @Nullable Link driverLink;
     boolean driven;
     /**
-     * How far past the angle of the link the servo aims, to make up for what pushes on the blade [rad]
+     * Angle the blade was carried at in the last physics step [rad], NaN when not carried by its link
      */
-    double bias;
+    double heldAngle = Double.NaN;
     /**
      * +1 if the connector that drives the blade sits on its leading edge (raising the ring raises the pitch), -1 on its
      * trailing edge, 0 if unknown (not turning, or no link)

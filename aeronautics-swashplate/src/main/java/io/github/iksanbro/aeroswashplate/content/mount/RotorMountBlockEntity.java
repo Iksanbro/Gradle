@@ -58,6 +58,11 @@ import java.util.Set;
  * Pitch links from connectors on the blades to a swashplate ring set their angle.
  */
 public class RotorMountBlockEntity extends CompactRotorBearingBlockEntity {
+    /**
+     * The mass of the blades on the craft, and the craft it is given to
+     */
+    private final BladeMass bladeMass = new BladeMass(() -> !this.isRemoved() && this.isAssembled());
+    private @Nullable ServerSubLevel bladeMassOn;
 
     public RotorMountBlockEntity(final BlockEntityType<?> type, final BlockPos pos, final BlockState state) {
         super(type, pos, state);
@@ -87,12 +92,104 @@ public class RotorMountBlockEntity extends CompactRotorBearingBlockEntity {
         return hub != null ? hub.pitchCorrection(blade, rotor, axisOut) : 0.0;
     }
 
+    /**
+     * After every physics step: the blades back where their bearings hold them (see the hub).
+     */
+    @Override
+    public void afterPhysicsStep(final double timeStep) {
+        final RotorMountHubBlockEntity hub = this.getHub();
+        if (hub != null) {
+            hub.placeBlades(timeStep);
+        }
+    }
+
+    @Override
+    protected boolean idealBladeFrame(final java.util.UUID blade, final org.joml.Vector3d rotorAnchorOut,
+                                      final org.joml.Vector3d bladeAnchorOut, final org.joml.Quaterniond rotationOut) {
+        final RotorMountHubBlockEntity hub = this.getHub();
+        return hub != null && hub.idealBladeFrame(blade, rotorAnchorOut, bladeAnchorOut, rotationOut);
+    }
+
+    /**
+     * The blades only show the rotor turning (the hub carries them along): the craft carries their mass and feels their
+     * air forces and their spin directly.
+     */
+    @Override
+    protected boolean loadsOnCraft() {
+        return true;
+    }
+
+    @Override
+    protected double carriedAxialInertia() {
+        final RotorMountHubBlockEntity hub = this.getHub();
+        return hub != null ? hub.getBladeAxialInertia() : 0.0;
+    }
+
+    @Override
+    public void tick() {
+        super.tick();
+        if (this.getLevel() instanceof ServerLevel) {
+            this.updateBladeMass();
+        }
+    }
+
+    @Override
+    public void invalidate() {
+        this.releaseBladeMass();
+        super.invalidate();
+    }
+
+    @Override
+    public void remove() {
+        this.releaseBladeMass();
+        super.remove();
+    }
+
+    /**
+     * Gives the craft the mass of the blades, as a disk spinning about the rotor axis (see
+     * {@link RotorMountHubBlockEntity#getBladeAxialInertia}): Sable adds it to the craft like the mass of a contraption.
+     */
+    private void updateBladeMass() {
+        final RotorMountHubBlockEntity hub = this.getHub();
+        final ServerSubLevel craft = Sable.HELPER.getContaining(this) instanceof final ServerSubLevel found && !found.isRemoved()
+                ? found : null;
+        if (!this.isAssembled() || hub == null || craft == null || !(hub.getBladeMass() > 0.0)) {
+            this.releaseBladeMass();
+            return;
+        }
+        final Direction facing = this.getBlockState().getValue(SwivelBearingBlock.FACING);
+        final Vector3d axis = new Vector3d(facing.getStepX(), facing.getStepY(), facing.getStepZ());
+        final BlockPos front = this.getBlockPos().relative(facing);
+        final Vector3d center = new Vector3d(front.getX() + 0.5, front.getY() + 0.5, front.getZ() + 0.5)
+                .fma(hub.getBladeHeight(), axis);
+        final double across = hub.getBladeCrossInertia();
+        final double along = hub.getBladeAxialInertia();
+        final org.joml.Matrix3d inertia = new org.joml.Matrix3d().scaling(across);
+        inertia.m00 += (along - across) * axis.x * axis.x;
+        inertia.m11 += (along - across) * axis.y * axis.y;
+        inertia.m22 += (along - across) * axis.z * axis.z;
+        this.bladeMass.set(hub.getBladeMass(), center, inertia);
+        if (this.bladeMassOn != craft || !craft.getPlot().getContraptions().contains(this.bladeMass)) {
+            this.releaseBladeMass();
+            craft.getPlot().addContraption(this.bladeMass);
+            this.bladeMassOn = craft;
+        }
+    }
+
+    private void releaseBladeMass() {
+        if (this.bladeMassOn != null) {
+            this.bladeMassOn.getPlot().removeContraption(this.bladeMass);
+            this.bladeMassOn = null;
+        }
+    }
+
     @Override
     protected void applyAerodynamics(final double timeStep) {
         super.applyAerodynamics(timeStep);
         final RotorMountHubBlockEntity hub = this.getHub();
         if (hub != null) {
             hub.updateHinges(timeStep);
+            hub.holdBlades(timeStep);
         }
     }
 

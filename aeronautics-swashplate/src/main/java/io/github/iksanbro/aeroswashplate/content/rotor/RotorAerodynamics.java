@@ -14,6 +14,24 @@ public final class RotorAerodynamics {
     private RotorAerodynamics() {
     }
 
+    public static void postPhysicsTick(final SubLevelPhysicsSystem physicsSystem, final double timeStep) {
+        final ServerLevel level = physicsSystem.getLevel();
+        if (level == null) {
+            return;
+        }
+        for (final SwivelPropellerBearingBlockEntity bearing : RotorRegistry.bearings(level)) {
+            try {
+                bearing.afterPhysicsStep(timeStep);
+            } catch (final RuntimeException e) {
+                final long now = System.currentTimeMillis();
+                if (now - lastErrorLog > 10_000) {
+                    lastErrorLog = now;
+                    AeroSwashplate.LOGGER.error("Rotor at {} failed to place its blades", bearing.getBlockPos(), e);
+                }
+            }
+        }
+    }
+
     public static void prePhysicsTick(final SubLevelPhysicsSystem physicsSystem, final double timeStep) {
         final ServerLevel level = physicsSystem.getLevel();
         if (level == null) {

@@ -4,17 +4,16 @@ import dev.ryanhcode.sable.Sable;
 import dev.ryanhcode.sable.api.physics.PhysicsPipeline;
 import dev.ryanhcode.sable.api.physics.constraint.FreeConstraintConfiguration;
 import dev.ryanhcode.sable.api.physics.constraint.FreeConstraintHandle;
-import dev.ryanhcode.sable.api.physics.constraint.RotaryConstraintConfiguration;
-import dev.ryanhcode.sable.api.physics.constraint.RotaryConstraintHandle;
+import dev.ryanhcode.sable.api.physics.constraint.PhysicsConstraintHandle;
+import dev.ryanhcode.sable.api.physics.handle.RigidBodyHandle;
+import dev.ryanhcode.sable.api.physics.mass.MassData;
 import dev.ryanhcode.sable.api.sublevel.ServerSubLevelContainer;
 import dev.ryanhcode.sable.api.sublevel.SubLevelContainer;
 import dev.ryanhcode.sable.companion.math.Pose3d;
 import dev.ryanhcode.sable.sublevel.ServerSubLevel;
 import dev.ryanhcode.sable.sublevel.SubLevel;
 import dev.ryanhcode.sable.sublevel.plot.PlotChunkHolder;
-import dev.simulated_team.simulated.config.server.physics.SimPhysics;
 import dev.simulated_team.simulated.content.blocks.swivel_bearing.link_block.SwivelBearingPlateBlock;
-import dev.simulated_team.simulated.service.SimConfigService;
 import io.github.iksanbro.aeroswashplate.content.compact.CompactRotorHubBlockEntity;
 import io.github.iksanbro.aeroswashplate.content.linkage.HingeKinematics;
 import io.github.iksanbro.aeroswashplate.content.linkage.Link;
@@ -35,8 +34,10 @@ import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.entity.BlockEntityType;
 import net.minecraft.world.level.block.state.BlockState;
 import org.jetbrains.annotations.Nullable;
+import org.joml.Matrix3dc;
 import org.joml.Quaterniond;
 import org.joml.Vector3d;
+import org.joml.Vector3dc;
 
 import java.util.ArrayList;
 import java.util.Collections;
@@ -44,38 +45,31 @@ import java.util.List;
 import java.util.UUID;
 
 /**
- * The turning hub of a rotor mount. Each of its four sides is a free bearing that holds a blade (a sub-level of its
- * own). A pitch link from a connector on the blade sets the angle of that bearing: the blade turns so that the link
- * keeps its length while the swashplate ring under it moves. Without a link the blade turns freely.
+ * The turning hub of a rotor mount. Each of its four sides is a bearing that holds a blade (a sub-level of its own).
+ * A pitch link from a connector on the blade sets the angle of that bearing: one degree of blade pitch per degree of
+ * the ring of its rotor (another link keeps its length). The hub carries every blade along with itself in every
+ * physics step, at the angle of its link; a blade without a link keeps its pitch.
  */
 public class RotorMountHubBlockEntity extends CompactRotorHubBlockEntity {
-    /**
-     * Sign between the right-handed angle of a blade about the side normal and the angle of Sable's rotary motor
-     */
-    static final double MOTOR_SIGN = 1.0;
     /**
      * A link can not turn a blade further than this [rad]
      */
     private static final double MAX_ANGLE = Math.toRadians(80.0);
-    private static final double MIN_INERTIA = 10.0;
     /**
      * How far the ring is moved, in thought, to find which way a link turns its blade [blocks]
      */
     private static final double SIGN_PROBE = 0.01;
-    /**
-     * How fast the servo of a blade takes up what it misses [1/s], and the most it aims past [rad]
-     */
-    private static final double RIGID_GAIN = 5.0;
-    private static final double MAX_BIAS = Math.toRadians(10.0);
-
-    /**
-     * The blades are held much harder than by a swivel bearing: the link moves them all the time while the rotor
-     * turns, and something on a turning blade pushes back with a steady torque, so a softer servo stops about a
-     * degree short of small changes of pitch
-     */
-    private static final double SERVO_GAIN = 20.0;
 
     private final List<BladeHinge> hinges = new ArrayList<>();
+    /**
+     * The blades as a spinning disk (see {@link #updateBladeMass}): their mass [kpg], the height of their center of mass
+     * above the hub center along the axis [m], their moment of inertia about the axis and about an axis across it
+     * through that center, averaged over a turn [kpg m^2]
+     */
+    private double bladeMass;
+    private double bladeHeight;
+    private double bladeAxialInertia;
+    private double bladeCrossInertia;
 
     public RotorMountHubBlockEntity(final BlockEntityType<?> type, final BlockPos pos, final BlockState state) {
         super(type, pos, state);
@@ -115,10 +109,15 @@ public class RotorMountHubBlockEntity extends CompactRotorHubBlockEntity {
     public void tick() {
         super.tick();
         final Level level = this.getLevel();
-        if (level == null || level.isClientSide || this.hinges.isEmpty()) {
+        if (level == null || level.isClientSide) {
+            return;
+        }
+        if (this.hinges.isEmpty()) {
+            this.bladeMass = 0.0;
             return;
         }
         this.ensureHinges();
+        this.updateBladeMass(level);
         if (level.getGameTime() % 10 == 0) {
             this.findDrivers();
             // for the goggles
@@ -136,6 +135,90 @@ public class RotorMountHubBlockEntity extends CompactRotorHubBlockEntity {
     public void remove() {
         this.removeHandles();
         super.remove();
+    }
+
+    /**
+     * The blades as the craft feels them: a disk spinning about the axis of the hub, with the mass of the blades (as they
+     * stand with no pitch). The blades are carried along by the hub, not simulated, so their mass and their spin go to
+     * the craft (see {@link RotorMountBlockEntity}).
+     */
+    private void updateBladeMass(final Level level) {
+        final Vector3d axis = normal(this.getBlockState().getValue(SwivelBearingPlateBlock.FACING));
+        final Vector3d hubCenter = new Vector3d(this.getBlockPos().getX() + 0.5, this.getBlockPos().getY() + 0.5,
+                this.getBlockPos().getZ() + 0.5);
+        double mass = 0.0;
+        double height = 0.0;
+        final List<Vector3d> offsets = new ArrayList<>();
+        final List<MassData> masses = new ArrayList<>();
+        for (final BladeHinge hinge : this.hinges) {
+            final ServerSubLevel blade = subLevel(level, hinge.blade);
+            final MassData data = blade != null ? blade.getMassTracker() : null;
+            final Vector3dc com = data != null ? data.getCenterOfMass() : null;
+            if (com == null || !(data.getMass() > 0.0)) {
+                continue;
+            }
+            // the blade's center of mass from the hub center, in the frame of the hub: the frames are alike at angle 0
+            final Vector3d offset = new Vector3d(com).sub(hinge.bladeAnchor).add(hinge.rotorAnchor).sub(hubCenter);
+            mass += data.getMass();
+            height += data.getMass() * offset.dot(axis);
+            offsets.add(offset);
+            masses.add(data);
+        }
+        if (!(mass > 0.0)) {
+            this.bladeMass = 0.0;
+            return;
+        }
+        height /= mass;
+        double axial = 0.0;
+        double cross = 0.0;
+        final Vector3d turned = new Vector3d();
+        for (int i = 0; i < masses.size(); i++) {
+            final MassData data = masses.get(i);
+            final double m = data.getMass();
+            final Vector3d offset = offsets.get(i);
+            final double along = offset.dot(axis);
+            final double radial2 = offset.lengthSquared() - along * along;
+            final Matrix3dc tensor = data.getInertiaTensor();
+            final double own = tensor.transform(new Vector3d(axis), turned).dot(axis);
+            final double trace = tensor.m00() + tensor.m11() + tensor.m22();
+            axial += own + m * radial2;
+            // about an axis across the rotor through the center of mass, averaged over the angle it turns
+            final double up = along - height;
+            cross += 0.5 * (trace - own) + m * (up * up + 0.5 * radial2);
+        }
+        this.bladeMass = mass;
+        this.bladeHeight = height;
+        this.bladeAxialInertia = axial;
+        this.bladeCrossInertia = cross;
+    }
+
+    /**
+     * @return the mass of the blades [kpg], 0 if none are loaded
+     */
+    public double getBladeMass() {
+        return this.bladeMass;
+    }
+
+    /**
+     * @return the height of the center of mass of the blades above the hub center, along the axis [m]
+     */
+    public double getBladeHeight() {
+        return this.bladeHeight;
+    }
+
+    /**
+     * @return the moment of inertia of the blades about the rotor axis [kpg m^2]
+     */
+    public double getBladeAxialInertia() {
+        return this.bladeAxialInertia;
+    }
+
+    /**
+     * @return the moment of inertia of the blades about an axis across the rotor through their center of mass,
+     * averaged over a turn [kpg m^2]
+     */
+    public double getBladeCrossInertia() {
+        return this.bladeCrossInertia;
     }
 
     private @Nullable ServerSubLevel rotor() {
@@ -165,7 +248,7 @@ public class RotorMountHubBlockEntity extends CompactRotorHubBlockEntity {
         final ServerSubLevel craft = bearing != null && Sable.HELPER.getContaining(bearing) instanceof final ServerSubLevel found
                 && !found.isRemoved() && found != rotor ? found : null;
         for (final BladeHinge hinge : this.hinges) {
-            this.ensureCraftHandle(pipeline, level, hinge, craft, bearing);
+            ensureCraftHandle(pipeline, level, hinge, craft, bearing);
             if (hinge.handle != null && hinge.handle.isValid()) {
                 continue;
             }
@@ -173,10 +256,11 @@ public class RotorMountHubBlockEntity extends CompactRotorHubBlockEntity {
             if (blade == null || blade == rotor) {
                 continue;
             }
-            final Vector3d normal = normal(hinge.side);
-            final RotaryConstraintConfiguration configuration = new RotaryConstraintConfiguration(
-                    new Vector3d(hinge.rotorAnchor), new Vector3d(hinge.bladeAnchor).fma(-0.001, normal), normal, normal);
-            final RotaryConstraintHandle handle = pipeline.addConstraint(rotor, blade, configuration);
+            // The blade is carried along by the hub in every physics step (see holdBlades): the bearing only keeps the
+            // two from touching. A rotating joint pulling the blade back onto its circle in every step turned the
+            // rotor about its axis at high speed (see holdBlades).
+            final FreeConstraintHandle handle = pipeline.addConstraint(rotor, blade, new FreeConstraintConfiguration(
+                    new Vector3d(hinge.rotorAnchor), new Vector3d(hinge.bladeAnchor), new Quaterniond()));
             if (handle != null) {
                 handle.setContactsEnabled(false);
                 hinge.handle = handle;
@@ -319,14 +403,10 @@ public class RotorMountHubBlockEntity extends CompactRotorHubBlockEntity {
         if (level == null || rotor == null || this.hinges.isEmpty()) {
             return;
         }
-        final SimPhysics physics = SimConfigService.INSTANCE.server().physics;
-        final double stiffness = ((Number) physics.swivelBearingStiffness.get()).doubleValue();
-        final double damping = ((Number) physics.swivelBearingDamping.get()).doubleValue();
-        final double friction = ((Number) physics.swivelBearingFriction.get()).doubleValue();
         final Pose3d rotorPose = rotor.logicalPose();
 
         for (final BladeHinge hinge : this.hinges) {
-            final RotaryConstraintHandle handle = hinge.handle;
+            final PhysicsConstraintHandle handle = hinge.handle;
             if (handle == null || !handle.isValid()) {
                 hinge.driven = false;
                 continue;
@@ -364,26 +444,13 @@ public class RotorMountHubBlockEntity extends CompactRotorHubBlockEntity {
                     } else {
                         angle = HingeKinematics.solve(hinge.rotorAnchor, normal, c0, target, link.length(), hinge.angle);
                     }
-                    angle = Math.max(-MAX_ANGLE, Math.min(MAX_ANGLE, angle));
-                    hinge.angle = angle;
-                    // A pitch link is a rigid rod: the blade stands at the angle of the link. The bearing servo is a
-                    // stiff spring, and what pushes on a turning blade would leave it a little short (by a different
-                    // amount on every rotor); the servo aims past by what it misses, until the blade is there.
-                    final double measured = this.measuredAngle(hinge);
-                    if (!Double.isNaN(measured)) {
-                        hinge.bias = Math.max(-MAX_BIAS, Math.min(MAX_BIAS, hinge.bias + RIGID_GAIN * timeStep * (angle - measured)));
-                    }
-                    final double scale = this.inertiaScale(rotor, subLevel(level, hinge.blade), normal);
-                    handle.setMotor(RotaryConstraintHandle.DEFAULT_AXIS, MOTOR_SIGN * (angle + hinge.bias),
-                            SERVO_GAIN * stiffness * scale, SERVO_GAIN * damping * scale, false, 0.0);
-                    handle.setContactsEnabled(false);
+                    // a pitch link is a rigid rod: the blade stands at the angle of the link (holdBlades sets it there)
+                    hinge.angle = Math.max(-MAX_ANGLE, Math.min(MAX_ANGLE, angle));
                     driven = true;
                 }
             }
             if (!driven) {
-                handle.setMotor(RotaryConstraintHandle.DEFAULT_AXIS, 0.0, 0.0, friction, false, 0.0);
                 hinge.edge = 0;
-                hinge.bias = 0.0;
             }
             hinge.driven = driven;
         }
@@ -396,19 +463,6 @@ public class RotorMountHubBlockEntity extends CompactRotorHubBlockEntity {
             }
         }
         return null;
-    }
-
-    /**
-     * Like Simulated's swivel bearing servo: stiffness grows with the moment of inertia about the axis.
-     */
-    private double inertiaScale(final ServerSubLevel rotor, @Nullable final ServerSubLevel blade, final Vector3d normal) {
-        final Vector3d scratch = new Vector3d();
-        final double rotorInertia = rotor.getMassTracker().getInertiaTensor().transform(normal, scratch).dot(normal);
-        if (blade == null) {
-            return Math.max(MIN_INERTIA, rotorInertia);
-        }
-        final double bladeInertia = blade.getMassTracker().getInertiaTensor().transform(normal, scratch).dot(normal);
-        return Math.max(MIN_INERTIA, Math.max(rotorInertia, bladeInertia));
     }
 
     /**
@@ -450,7 +504,112 @@ public class RotorMountHubBlockEntity extends CompactRotorHubBlockEntity {
         return 0.0;
     }
 
-    static Vector3d normal(final Direction side) {
+    /**
+     * Carries every blade along with the rotor, once per physics step, where its link (or, for a free blade, its own
+     * pitch) puts it.
+     * <p>
+     * The blades are bodies of their own on bearings of the hub. In one physics step a blade goes straight on while the
+     * hub turns, and the bearing pulls it back onto its circle in the next step. At high speed (from about 100 RPM at
+     * Sable's two steps per tick) those pulls no longer cancel out: they turn the rotor about its axis a little, a
+     * little differently for every rotor, and the two rotors of a coaxial pair stopped cancelling each other's torque,
+     * most of all with little pitch, when the air hardly damps the turning of the craft (at 256 RPM it spun the craft
+     * once a second). Before every step the blades are now set where their bearings hold them, moving with the
+     * rotor: the bearings have nothing left to pull back.
+     */
+    void holdBlades(final double timeStep) {
+        this.holdBlades(timeStep, false);
+    }
+
+    /**
+     * Sets the blades back where they belong after a physics step, so that they are drawn (and measured) there.
+     */
+    void placeBlades(final double timeStep) {
+        this.holdBlades(timeStep, true);
+    }
+
+    private void holdBlades(final double timeStep, final boolean afterStep) {
+        final Level level = this.getLevel();
+        final ServerSubLevel rotor = this.rotor();
+        if (level == null || rotor == null || this.hinges.isEmpty() || timeStep <= 0.0) {
+            return;
+        }
+        final Pose3d rotorPose = rotor.logicalPose();
+        final Vector3dc rotorCom = rotor.getMassTracker().getCenterOfMass();
+        if (rotorCom == null) {
+            return;
+        }
+        final Vector3d center = rotorPose.transformPosition(new Vector3d(rotorCom));
+        // how the rotor moves now: the blades go along with exactly that
+        final RigidBodyHandle rotorBody = RigidBodyHandle.of(rotor);
+        if (rotorBody == null) {
+            return;
+        }
+        final Vector3d linear = rotorBody.getLinearVelocity(new Vector3d());
+        final Vector3d angular = rotorBody.getAngularVelocity(new Vector3d());
+
+        if (!(level instanceof final ServerLevel serverLevel) || SubLevelContainer.getContainer(serverLevel) == null) {
+            return;
+        }
+        final PhysicsPipeline pipeline = SubLevelContainer.getContainer(serverLevel).physicsSystem().getPipeline();
+        for (final BladeHinge hinge : this.hinges) {
+            final ServerSubLevel blade = subLevel(level, hinge.blade);
+            final RigidBodyHandle body = blade != null ? RigidBodyHandle.of(blade) : null;
+            final Vector3dc com = blade != null ? blade.getMassTracker().getCenterOfMass() : null;
+            if (body == null || com == null) {
+                continue;
+            }
+            final double angle = hinge.driven ? hinge.angle : this.measuredAngle(hinge);
+            if (Double.isNaN(angle)) {
+                continue;
+            }
+            // the blade where its bearing holds it: hinged on the rotor, turned by its pitch
+            final Quaterniond turn = new Quaterniond().fromAxisAngleRad(normal(hinge.side), angle);
+            final Vector3d position = new Vector3d(blade.logicalPose().rotationPoint()).sub(hinge.bladeAnchor);
+            turn.transform(position).add(hinge.rotorAnchor);
+            rotorPose.transformPosition(position);
+            final Quaterniond orientation = new Quaterniond(rotorPose.orientation()).mul(turn);
+            pipeline.teleport(blade, position, orientation);
+
+            // moving with the rotor at its place, and turning with its link
+            final Vector3d place = blade.logicalPose().transformPosition(new Vector3d(com));
+            final Vector3d wantLinear = new Vector3d(angular).cross(new Vector3d(place).sub(center)).add(linear);
+            final Vector3d wantAngular = new Vector3d(angular);
+            if (afterStep) {
+                body.addLinearAndAngularVelocity(wantLinear.sub(body.getLinearVelocity(new Vector3d())),
+                        wantAngular.sub(body.getAngularVelocity(new Vector3d())));
+                continue;
+            }
+            if (hinge.driven && !Double.isNaN(hinge.heldAngle)) {
+                final Vector3d pitchAxis = rotorPose.transformNormal(normal(hinge.side));
+                wantAngular.fma(HingeKinematics.closest(angle - hinge.heldAngle, 0.0) / timeStep, pitchAxis);
+            }
+            hinge.heldAngle = hinge.driven ? angle : Double.NaN;
+            body.addLinearAndAngularVelocity(wantLinear.sub(body.getLinearVelocity(new Vector3d())),
+                    wantAngular.sub(body.getAngularVelocity(new Vector3d())));
+        }
+    }
+
+    /**
+     * @return whether the blade is held by a link; then its hinge and the turn the link holds it at, relative to the
+     * rotor (see {@code SwivelPropellerBearingBlockEntity#idealBladeFrame})
+     */
+    boolean idealBladeFrame(final UUID blade, final Vector3d rotorAnchorOut, final Vector3d bladeAnchorOut,
+                            final org.joml.Quaterniond rotationOut) {
+        for (final BladeHinge hinge : this.hinges) {
+            if (hinge.blade.equals(blade)) {
+                if (!hinge.driven) {
+                    return false;
+                }
+                rotorAnchorOut.set(hinge.rotorAnchor);
+                bladeAnchorOut.set(hinge.bladeAnchor);
+                rotationOut.fromAxisAngleRad(normal(hinge.side), hinge.angle);
+                return true;
+            }
+        }
+        return false;
+    }
+
+        static Vector3d normal(final Direction side) {
         return new Vector3d(side.getStepX(), side.getStepY(), side.getStepZ());
     }
 
