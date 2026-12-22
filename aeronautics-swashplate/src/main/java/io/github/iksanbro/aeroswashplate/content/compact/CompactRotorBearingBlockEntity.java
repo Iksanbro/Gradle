@@ -154,6 +154,10 @@ public class CompactRotorBearingBlockEntity extends SwivelPropellerBearingBlockE
             return;
         }
         plate.setParent(this);
+        // the hub does this itself as it ticks; a hub whose plot came back from disk may not tick at once
+        if (plate instanceof final CompactRotorHubBlockEntity hub && level.getGameTime() % 10 == 5) {
+            hub.registerAsActor();
+        }
     }
 
     private void wakeUp(final Level level) {

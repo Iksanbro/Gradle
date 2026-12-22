@@ -23,8 +23,11 @@ import java.util.function.BooleanSupplier;
  * The blades are bodies of their own, but the hub carries them along in every physics step (see
  * {@link RotorMountHubBlockEntity}): their own motion is set, not simulated, so their mass would not count. Sable adds the
  * mass of the contraptions on a sub-level to it (that is how a Create contraption on a craft weighs on it); the blades
- * are given to the craft the same way, as a disk spinning about the rotor axis. Their spin itself (the rotor as a
- * gyroscope) is added by the rotor (see {@code SwivelPropellerBearingBlockEntity#applyRotorInertia}).
+ * are given to the craft the same way, as a disk spinning about the rotor axis. Their spin is not part of it: the push
+ * the craft gets when the rotor speeds up or slows down is added by the rotor (see
+ * {@code SwivelPropellerBearingBlockEntity#applyRotorInertia}), and the disk of the blades as a gyroscope keeps its own
+ * plane in the air (see {@link io.github.iksanbro.aeroswashplate.content.rotor.RotorDisk}), held to the mast through its
+ * hinges, which pass no gyroscopic moment on to the craft.
  * <p>
  * Nothing of it is drawn, collides or lifts: it is only mass.
  */

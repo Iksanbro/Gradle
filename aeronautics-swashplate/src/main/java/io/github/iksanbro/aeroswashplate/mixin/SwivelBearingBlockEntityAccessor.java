@@ -18,6 +18,12 @@ public interface SwivelBearingBlockEntityAccessor {
     void aeroswashplate$setTargetAngle(double angle);
 
     /**
+     * The target angle of the last tick, which the servo goal moves on from within a tick
+     */
+    @Accessor("lastTargetAngleDegrees")
+    void aeroswashplate$setLastTargetAngle(double angle);
+
+    /**
      * @return the rotary constraint of the bearing, if it is assembled
      */
     @Accessor("handle")

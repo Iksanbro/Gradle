@@ -378,6 +378,15 @@ public class RotorMountHubBlockEntity extends CompactRotorHubBlockEntity {
     }
 
     /**
+     * @return where the blade itself is on the ring, at rotor twist 0 (see {@link RingBlockEntity#liftAt}): the rotor and
+     * the ring are alike in their frames then
+     */
+    private static double bladeAzimuth(final RingBlockEntity ring, final BladeHinge hinge) {
+        final Vector3d radial = normal(hinge.side);
+        return Math.atan2(radial.dot(ring.ringDirection(Math.PI / 2.0)), radial.dot(ring.ringDirection(0.0)));
+    }
+
+    /**
      * @return where on the turning ring the link ends [rad]
      */
     private static double azimuthOf(final LinkConnectorBlockEntity driver, final Link link, final RingBlockEntity ring) {
@@ -429,18 +438,24 @@ public class RotorMountHubBlockEntity extends CompactRotorHubBlockEntity {
                     final RingBlockEntity ring = this.ringOfThisRotor(driver, link);
                     double angle;
                     if (ring != null) {
-                        // A link to the ring of this rotor gives the blade exactly the pitch of the ring where the link
-                        // ends (one degree of blade pitch per degree of the ring, zero with the ring where it was built),
+                        // A link to the ring of this rotor gives the blade exactly the pitch of the ring at the blade
+                        // (one degree of blade pitch per degree of the ring, zero with the ring where it was built),
                         // whatever the length and slant of the link and whichever edge it is on: every rotor follows its
                         // ring alike, the two rotors of a coaxial pair get the same pitch. Which way the blade turns
-                        // when the ring rises comes from the link.
+                        // when the ring rises comes from the link. The ring is read where the blade is, not where the
+                        // link ends on it: a link from a connector beside the blade ends some way round the ring
+                        // (about 27 degrees for one at the tip, one block to the side), the other way round on the
+                        // mirrored upper rotor of a coaxial pair. Its cyclic pitch was turned by that, one way for the
+                        // lower rotor and the other way for the upper one: the craft tilted to the side of where it was
+                        // steered, and the two rotors no longer cancelled each other's torque. A real rotor has its
+                        // pitch horns placed so that this phase comes out right; here it always does.
                         final Vector3d towards = normal(ring.towardsRotor());
                         final double up = HingeKinematics.solve(hinge.rotorAnchor, normal, c0,
                                 new Vector3d(target).fma(SIGN_PROBE, towards), link.length(), hinge.angle);
                         final double down = HingeKinematics.solve(hinge.rotorAnchor, normal, c0,
                                 new Vector3d(target).fma(-SIGN_PROBE, towards), link.length(), hinge.angle);
                         final double sign = Math.abs(up - down) < 1.0e-9 ? 0.0 : Math.signum(up - down);
-                        angle = sign * ring.liftAt(azimuthOf(driver, link, ring)) / RingBlockEntity.RING_ARM;
+                        angle = sign * ring.liftAt(bladeAzimuth(ring, hinge)) / RingBlockEntity.RING_ARM;
                     } else {
                         angle = HingeKinematics.solve(hinge.rotorAnchor, normal, c0, target, link.length(), hinge.angle);
                     }

@@ -131,7 +131,13 @@ public final class VisualCheck {
             case 640 -> shot("16_pair_down");
             case 641 -> level.setBlock(pairTilt.north(), Blocks.REDSTONE_BLOCK.defaultBlockState(), 3);
             case 670 -> shot("17_pair_down_tilted");
-            case 672 -> {
+            // the first rotor at top speed, its rings raised and tilted: blades and links must stay together
+            case 672 -> motor(level, 256);
+            case 772 -> look(level, player, upper, 3.4, 1.0, 4.2);
+            case 787 -> shot("18_fast_rotor");
+            case 790 -> look(level, player, upper, 1.2, 0.1, 1.5);
+            case 805 -> shot("19_fast_rotor_closeup");
+            case 808 -> {
                 report(level, "end");
                 // Ponder screens pause the game: the rest runs on client ticks
                 ponderTicks = 0;

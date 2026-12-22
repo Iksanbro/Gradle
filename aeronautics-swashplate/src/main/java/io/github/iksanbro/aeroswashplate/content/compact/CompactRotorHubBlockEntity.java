@@ -30,7 +30,7 @@ public class CompactRotorHubBlockEntity extends SwivelBearingPlateBlockEntity {
      * is set; a plot loaded again (chunk unloaded and loaded, the world loaded) sets its blocks before their block
      * entities exist, so the hub was forgotten and the rotor never turned again.
      */
-    private void registerAsActor() {
+    void registerAsActor() {
         if (!(Sable.HELPER.getContaining(this) instanceof final ServerSubLevel subLevel) || subLevel.isRemoved()) {
             return;
         }

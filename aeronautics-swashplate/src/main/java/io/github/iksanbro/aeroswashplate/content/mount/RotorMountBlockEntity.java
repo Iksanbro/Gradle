@@ -121,6 +121,28 @@ public class RotorMountBlockEntity extends CompactRotorBearingBlockEntity {
         return true;
     }
 
+    /**
+     * The hub turns inside this block, about the axis, by the drive.
+     */
+    @Override
+    protected boolean craftFrameOfRotor(final ServerSubLevel rotor, final SubLevel body, final org.joml.Quaterniond twistOut,
+                                        final Vector3d rotorCenterOut, final Vector3d craftCenterOut) {
+        final BlockPos plate = this.getPlatePos();
+        if (plate == null) {
+            return false;
+        }
+        final Direction facing = this.getBlockState().getValue(SwivelBearingBlock.FACING);
+        final org.joml.Quaterniond relative = new org.joml.Quaterniond(body.logicalPose().orientation()).conjugate()
+                .mul(rotor.logicalPose().orientation());
+        final double along = relative.x * facing.getStepX() + relative.y * facing.getStepY() + relative.z * facing.getStepZ();
+        twistOut.fromAxisAngleRad(facing.getStepX(), facing.getStepY(), facing.getStepZ(), 2.0 * Math.atan2(along, relative.w));
+        // the hub turns inside the mount: the middle of the hub (in the rotor) is the middle of this block
+        rotorCenterOut.set(plate.getX() + 0.5, plate.getY() + 0.5, plate.getZ() + 0.5);
+        final BlockPos pos = this.getBlockPos();
+        craftCenterOut.set(pos.getX() + 0.5, pos.getY() + 0.5, pos.getZ() + 0.5);
+        return true;
+    }
+
     @Override
     protected double carriedAxialInertia() {
         final RotorMountHubBlockEntity hub = this.getHub();

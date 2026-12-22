@@ -2000,7 +2000,19 @@ public final class LinkageGameTests {
                                     ((io.github.iksanbro.aeroswashplate.content.swashplate.UpperRingBlockEntity) level.getBlockEntity(upperPos)).getCollectiveDegrees(),
                                     mount.getRotorRpm());
                             // the hub of a loaded rotor must drive it again (Sable forgot it as a physics actor)
-                            helper.assertTrue(Math.abs(mount.getRotorRpm() - 32) < 3, "the rotor should turn again after loading, rpm " + mount.getRotorRpm());
+                            if (Math.abs(mount.getRotorRpm() - 32) >= 3) {
+                                // what the drive of the rotor is missing
+                                final var rotor = SubLevelContainer.getContainer(level).getSubLevel(rotorId[0]);
+                                boolean actor = false;
+                                if (rotor != null) {
+                                    for (final var a : rotor.getPlot().getBlockEntityActors()) {
+                                        actor |= a == mount.getHub();
+                                    }
+                                }
+                                helper.fail("the rotor should turn again after loading, rpm " + mount.getRotorRpm() + ", joint "
+                                        + (((io.github.iksanbro.aeroswashplate.mixin.SwivelBearingBlockEntityAccessor) mount).aeroswashplate$getHandle() != null)
+                                        + ", hub in the physics " + actor + ", shaft " + mount.getSpeed());
+                            }
                             level.setBlock(upperPos.north(), Blocks.AIR.defaultBlockState(), 3);
                             state[0] = 5;
                             timer[0] = 0;
