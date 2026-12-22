@@ -4,12 +4,15 @@
   "package": "io.github.iksanbro.aeroswashplate.mixin",
   "compatibilityLevel": "JAVA_21",
   "mixins": [
+    "ServerChunkCacheInvoker",
+    "ServerLevelPlotMixin",
     "ServerSubLevelMixin",
-    "SwivelBearingBlockEntityAccessor",
-    "SwivelBearingPlateBlockEntityMixin",
+    "SimAssemblyContraptionMixin",
     "SimAssemblyHelperInvoker",
+    "SubLevelHelperMixin",
+    "SwivelBearingBlockEntityAccessor",
     "SwivelBearingLinkBlockMixin",
-    "SimAssemblyContraptionMixin"
+    "SwivelBearingPlateBlockEntityMixin"
   ],
   "injectors": {
     "defaultRequire": 1

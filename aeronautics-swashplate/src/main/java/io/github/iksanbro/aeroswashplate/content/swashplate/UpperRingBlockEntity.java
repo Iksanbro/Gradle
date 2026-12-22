@@ -166,6 +166,11 @@ public class UpperRingBlockEntity extends RingBlockEntity {
     }
 
     @Override
+    public @Nullable SwashplateBlockEntity tiltRing() {
+        return this.getLowerRing();
+    }
+
+    @Override
     protected Direction defaultTowardsRotor() {
         // away from a lower ring
         final Level level = this.getLevel();

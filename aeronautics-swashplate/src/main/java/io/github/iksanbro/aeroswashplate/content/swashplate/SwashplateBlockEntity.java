@@ -4,7 +4,16 @@ import com.simibubi.create.foundation.blockEntity.behaviour.BehaviourType;
 import com.simibubi.create.foundation.blockEntity.behaviour.BlockEntityBehaviour;
 import com.simibubi.create.foundation.blockEntity.behaviour.scrollValue.INamedIconOptions;
 import com.simibubi.create.foundation.gui.AllIcons;
+import dev.ryanhcode.sable.Sable;
+import dev.ryanhcode.sable.api.physics.handle.RigidBodyHandle;
+import dev.ryanhcode.sable.api.physics.mass.MassData;
+import dev.ryanhcode.sable.companion.math.Pose3d;
+import dev.ryanhcode.sable.physics.config.dimension_physics.DimensionPhysicsData;
+import dev.ryanhcode.sable.sublevel.ServerSubLevel;
+import io.github.iksanbro.aeroswashplate.AeroConfig;
 import io.github.iksanbro.aeroswashplate.AeroSwashplate;
+import io.github.iksanbro.aeroswashplate.content.rotor.AngleHold;
+import io.github.iksanbro.aeroswashplate.content.rotor.SwivelPropellerBearingBlockEntity;
 import io.github.iksanbro.aeroswashplate.foundation.KeyedScrollOptionBehaviour;
 import io.github.iksanbro.aeroswashplate.foundation.KeyedScrollValueBehaviour;
 import io.github.iksanbro.aeroswashplate.foundation.RingFaceSlot;
@@ -14,15 +23,23 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.HolderLookup;
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.DoubleTag;
+import net.minecraft.nbt.ListTag;
+import net.minecraft.nbt.Tag;
 import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.MutableComponent;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.entity.BlockEntityType;
 import net.minecraft.world.level.block.state.BlockState;
+import org.joml.Matrix3dc;
+import org.joml.Vector2d;
+import org.joml.Vector2dc;
 import org.joml.Vector3d;
 import org.joml.Vector3dc;
 
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.EnumMap;
 import java.util.List;
 import java.util.Locale;
@@ -39,6 +56,9 @@ import java.util.Map;
  * ring leans towards that side, and the thrust and the craft with it; equal signals move the whole ring towards the
  * rotor: collective pitch). Without an {@link UpperRingBlockEntity upper ring}
  * on it, its own upper half turns with the rotor and pitch links attach to it.
+ * <p>
+ * In its {@link MixingMode#HOLD_ANGLE angle hold} mode the signals are not cyclic pitch but the angle the craft should
+ * have: an {@link AngleHold autopilot} finds the cyclic pitch that brings it there and keeps it there.
  */
 public class SwashplateBlockEntity extends RingBlockEntity {
     private static final BehaviourType<?> MIXING_TYPE = new BehaviourType<>("aeroswashplate_mixing");
@@ -62,6 +82,21 @@ public class SwashplateBlockEntity extends RingBlockEntity {
     private SwashplateState state;
     private final int[] signals = new int[4];
     private final Vector3dc[] directions = new Vector3dc[4];
+
+    private final AngleHold hold = new AngleHold();
+    private final AngleHold.Craft holdCraft = new AngleHold.Craft();
+    private final SwivelPropellerBearingBlockEntity.ControlSample sample = new SwivelPropellerBearingBlockEntity.ControlSample();
+    private boolean holdCraftValid;
+    // whether the blades take the cyclic pitch of this ring as it is meant (1) or the other way round (-1)
+    private int holdSense = 1;
+    private long lastHoldStep = Long.MIN_VALUE / 2;
+    private HoldStatus holdStatus = HoldStatus.NO_ROTOR;
+    private double tiltDegrees;
+    // the cyclic pitch of the angle hold in the frame of the block [deg]: as given, as last sent to the clients
+    private final Vector3d heldCyclic = new Vector3d();
+    private final Vector3d sentCyclic = new Vector3d();
+    private HoldStatus sentStatus = HoldStatus.NO_ROTOR;
+    private double sentTilt;
 
     public SwashplateBlockEntity(final BlockEntityType<?> type, final BlockPos pos, final BlockState state) {
         super(type, pos, state);
@@ -134,6 +169,276 @@ public class SwashplateBlockEntity extends RingBlockEntity {
         this.updateState();
     }
 
+    /**
+     * @return whether the signals set the angle of the craft instead of the cyclic pitch
+     */
+    public boolean isHoldingAngle() {
+        return this.mixing != null && this.mixing.get() == MixingMode.HOLD_ANGLE;
+    }
+
+    public void setMixing(final MixingMode mode) {
+        this.mixing.setValue(mode.ordinal());
+    }
+
+    /**
+     * @param degrees pitch at a full signal, in the angle hold mode the angle of the craft at a full signal
+     */
+    public void setPitchRange(final int degrees) {
+        this.pitchRange.setValue(degrees);
+    }
+
+    /**
+     * @return the angle the signals ask for, towards the side it points to, in the frame of the block [rad]
+     */
+    public Vector3d targetTilt() {
+        return new Vector3d(SwashplateState.fromSignals(this.signals, this.directions, this.pitchRange.getValue(),
+                SwashplateState.Mixing.CYCLIC_ONLY).cyclicDeg()).mul(-Math.PI / 180.0);
+    }
+
+    /**
+     * @return how far the craft is from upright, in the angle hold mode [deg]
+     */
+    public double getTiltDegrees() {
+        return this.tiltDegrees;
+    }
+
+    public HoldStatus getHoldStatus() {
+        return this.holdStatus;
+    }
+
+    /**
+     * Sets the cyclic pitch that brings the craft to the angle the signals ask for and keeps it there. Called once per
+     * physics sub-step, before the rotors read it. Only the blades move: whatever turns the craft is the air on them.
+     * <p>
+     * A craft has one pilot: with several rings in this mode one of them works out the pitch and all of them give it.
+     * Each with a pilot of its own would hold against what the others do.
+     *
+     * @param rings    the rings of the level in this mode that have a rotor
+     * @param bearings the rotors of the level
+     */
+    public void holdAngle(final Collection<SwashplateBlockEntity> rings, final List<SwivelPropellerBearingBlockEntity> bearings, final double timeStep) {
+        final Level level = this.getLevel();
+        if (level == null || level.isClientSide || this.directions[0] == null) {
+            return;
+        }
+        this.lastHoldStep = level.getGameTime();
+        final RigidBodyHandle handle;
+        if (!(Sable.HELPER.getContaining(this) instanceof final ServerSubLevel craft) || craft.isRemoved()
+                || (handle = RigidBodyHandle.of(craft)) == null) {
+            this.letGo(HoldStatus.NO_CRAFT, timeStep);
+            return;
+        }
+        if (this.getAxis() != Direction.Axis.Y) {
+            this.letGo(HoldStatus.SHAFT, timeStep);
+            return;
+        }
+        final List<SwashplateBlockEntity> crew = new ArrayList<>(1);
+        for (final SwashplateBlockEntity ring : rings) {
+            if (ring.getAxis() == Direction.Axis.Y && Sable.HELPER.getContaining(ring) == craft) {
+                if (ring.worldPosition.compareTo(this.worldPosition) < 0) {
+                    // that one flies
+                    return;
+                }
+                crew.add(ring);
+            }
+        }
+        final Pose3d pose = craft.logicalPose();
+
+        // The turn that brings the craft to its angle: from where the point of the craft that should be on top is now
+        final Vector3d target = new Vector3d();
+        for (final SwashplateBlockEntity ring : crew) {
+            // (the signal may reach only one of them)
+            final Vector3d asked = ring.directions[0] != null ? ring.targetTilt() : new Vector3d();
+            if (asked.lengthSquared() > target.lengthSquared()) {
+                target.set(asked);
+            }
+        }
+        final double angle = target.length();
+        final Vector3d top = new Vector3d(0.0, Math.cos(angle), 0.0);
+        if (angle > 1.0e-6) {
+            top.fma(-Math.sin(angle) / angle, target);
+        }
+        pose.transformNormal(top).normalize();
+        final Vector3d gravity = DimensionPhysicsData.getGravity(level, pose.position());
+        final double pull = gravity.length();
+        final Vector3d up = pull > 1.0e-6 ? new Vector3d(gravity).div(-pull) : new Vector3d(0.0, 1.0, 0.0);
+        final Vector3d turn = top.cross(up, new Vector3d());
+        final double sin = turn.length();
+        final double cos = top.dot(up);
+        if (sin > 1.0e-6) {
+            turn.mul(Math.atan2(sin, cos) / sin);
+        } else if (cos < 0.0) {
+            // upside down: any way round will do
+            pose.transformNormal(turn.set(Math.PI, 0.0, 0.0));
+        }
+        pose.transformNormalInverse(turn);
+        final Vector3d mast = pose.transformNormal(new Vector3d(0.0, 1.0, 0.0));
+        final double tilt = Math.toDegrees(Math.acos(Math.max(-1.0, Math.min(1.0, mast.dot(up)))));
+
+        final Vector3d turning = pose.transformNormalInverse(handle.getAngularVelocity(new Vector3d()));
+
+        if (!this.sampleRotors(bearings, craft, timeStep)) {
+            for (final SwashplateBlockEntity ring : crew) {
+                ring.tiltDegrees = tilt;
+                ring.letGo(HoldStatus.NO_ROTOR, timeStep);
+            }
+            return;
+        }
+        final MassData mass = craft.getMassTracker();
+        final Matrix3dc inertia = mass.getInertiaTensor();
+        this.holdCraft.inertiaX = inertia.m00();
+        this.holdCraft.inertiaY = inertia.m22();
+        this.holdCraft.inertiaXY = inertia.m20();
+
+        // on the ground the craft does not turn as its rotors want, which says nothing about the craft
+        final boolean grounded = this.holdLift * mast.dot(up) < 0.9 * mass.getMass() * pull
+                && handle.getLinearVelocity(new Vector3d()).length() < 0.2 && turning.length() < 0.05;
+        final Vector2dc pitch = this.hold.step(this.holdCraft, new Vector2d(turn.x, turn.z), new Vector2d(turning.x, turning.z),
+                this.holdDiskPitch, this.holdDiskTilt, grounded, timeStep);
+        for (final SwashplateBlockEntity ring : crew) {
+            ring.lastHoldStep = this.lastHoldStep;
+            ring.tiltDegrees = tilt;
+            ring.holdStatus = this.hold.isActive() ? HoldStatus.HOLDING : HoldStatus.NO_THRUST;
+            if (ring != this) {
+                // ready to take over
+                ring.hold.restore(pitch.x(), pitch.y());
+            }
+            ring.giveHeldPitch(pitch);
+        }
+    }
+
+    private final Vector2d holdDiskPitch = new Vector2d();
+    private final Vector2d holdDiskTilt = new Vector2d();
+    private double holdLift;
+
+    /**
+     * Adds up what the rotors do that hold this craft: those of this ring, and of other rings that hold its angle too.
+     */
+    private boolean sampleRotors(final List<SwivelPropellerBearingBlockEntity> bearings, final ServerSubLevel craft, final double timeStep) {
+        final Pose3d pose = craft.logicalPose();
+        double disk = 0.0;
+        double blades = 0.0;
+        final Vector3d damping = new Vector3d();
+        double spin = 0.0;
+        double weights = 0.0;
+        double lift = 0.0;
+        final Vector3d tilt = new Vector3d();
+        final Vector3d followed = new Vector3d();
+        boolean flipped = false;
+        for (final SwivelPropellerBearingBlockEntity bearing : bearings) {
+            if (Sable.HELPER.getContaining(bearing) != craft) {
+                continue;
+            }
+            final SwashplateBlockEntity ring = bearing.getHoldingRing();
+            if (ring == null || ring.getAxis() != this.getAxis() || !bearing.sampleControl(this.sample)) {
+                continue;
+            }
+            // the pitch the ring gave in the last step, as the turn it should have made
+            final Vector3d mast = ring.mast();
+            final Vector3d given = pose.transformNormal(new Vector3d(ring.heldCyclic).mul(Math.PI / 180.0).cross(mast));
+            final double facing = this.sample.axis.dot(pose.transformNormal(mast));
+            final int sense = bearing.followsCyclic(given.mul(facing), this.sample.diskPitch, timeStep) * (facing < 0.0 ? -1 : 1);
+            if (sense != ring.holdSense && bearing.getRepeaterRing() == null) {
+                // its blades work the other way round (the rotor of a repeater ring follows that of its source)
+                ring.holdSense = sense;
+                flipped = true;
+            }
+            final Vector3d from = new Vector3d(this.sample.at).sub(pose.position());
+            final double arm = from.dot(this.sample.axis);
+            // a rotor beside the center of mass goes up and down when the craft turns
+            final Vector3d beside = pose.transformNormalInverse(from.cross(this.sample.axis, new Vector3d()));
+            damping.add(this.sample.climbDamping * beside.x * beside.x + this.sample.turnDamping,
+                    this.sample.climbDamping * beside.x * beside.z,
+                    this.sample.climbDamping * beside.z * beside.z + this.sample.turnDamping);
+            final double moment = this.sample.thrust * arm;
+            // the disks of a coaxial pair lean alike; one that does little counts little
+            final double weight = Math.abs(moment) + 1.0e-3 * this.sample.bladeMoment + 1.0e-6;
+            disk += moment;
+            blades += this.sample.bladeMoment;
+            spin += weight * this.sample.spin;
+            tilt.fma(weight, this.sample.diskTilt);
+            followed.fma(weight, this.sample.diskPitch);
+            weights += weight;
+            lift += this.sample.thrust * facing;
+        }
+        if (!(weights > 0.0)) {
+            this.holdCraftValid = false;
+            return false;
+        }
+        if (flipped) {
+            // what the craft did until now says nothing
+            this.hold.restore(this.hold.pitch().x(), this.hold.pitch().y());
+        }
+        // the thrust flutters with every gust: the gains need not
+        final double keep = this.holdCraftValid ? Math.exp(-timeStep / 0.15) : 0.0;
+        this.holdCraft.diskMoment = this.holdCraft.diskMoment * keep + disk * (1.0 - keep);
+        this.holdCraft.bladeMoment = this.holdCraft.bladeMoment * keep + blades * (1.0 - keep);
+        this.holdCraft.dampingX = this.holdCraft.dampingX * keep + damping.x * (1.0 - keep);
+        this.holdCraft.dampingXY = this.holdCraft.dampingXY * keep + damping.y * (1.0 - keep);
+        this.holdCraft.dampingY = this.holdCraft.dampingY * keep + damping.z * (1.0 - keep);
+        this.holdCraft.spin = spin / weights;
+        this.holdCraft.fitTime = SwivelPropellerBearingBlockEntity.CYCLIC_TIME_CONSTANT;
+        this.holdCraft.flapping = AeroConfig.flapping();
+        this.holdLift = lift;
+        this.holdCraftValid = true;
+        pose.transformNormalInverse(tilt.div(weights));
+        pose.transformNormalInverse(followed.div(weights));
+        this.holdDiskTilt.set(tilt.x, tilt.z);
+        this.holdDiskPitch.set(followed.x, followed.z);
+        return true;
+    }
+
+    /**
+     * @return the direction the rotor of this ring pushes in, in the frame of the block
+     */
+    private Vector3d mast() {
+        final Direction towards = this.towardsRotor();
+        return new Vector3d(towards.getStepX(), towards.getStepY(), towards.getStepZ());
+    }
+
+    private void giveHeldPitch(final Vector2dc pitch) {
+        // the disk turns about (cyclic x mast): the cyclic pitch that makes a turn is (mast x turn)
+        this.mast().cross(pitch.x(), 0.0, pitch.y(), this.heldCyclic).mul(this.holdSense * 180.0 / Math.PI);
+        this.state = new SwashplateState(0.0, new Vector3d(this.heldCyclic));
+    }
+
+    private void letGo(final HoldStatus status, final double timeStep) {
+        this.holdStatus = status;
+        this.holdCraftValid = false;
+        this.giveHeldPitch(this.hold.idle(timeStep));
+    }
+
+    private void tickHold(final Level level) {
+        // the first setting means something else in this mode
+        this.pitchRange.setLabel(Component.translatable(AeroSwashplate.MOD_ID
+                + (this.isHoldingAngle() ? ".swashplate.hold_range" : ".swashplate.pitch_range")));
+        if (level.isClientSide) {
+            return;
+        }
+        if (!this.isHoldingAngle()) {
+            if (this.heldCyclic.lengthSquared() > 0.0 || this.hold.isActive()) {
+                this.hold.reset();
+                this.heldCyclic.zero();
+                this.holdCraftValid = false;
+            }
+            return;
+        }
+        // no rotor asked for the pitch lately (the rotor may still be loading: keep the pitch for that long)
+        if (level.getGameTime() - this.lastHoldStep > 2 && !this.isSettling()) {
+            this.tiltDegrees = 0.0;
+            this.letGo(Sable.HELPER.getContaining(this) == null ? HoldStatus.NO_CRAFT : HoldStatus.NO_ROTOR, 0.05);
+        }
+        final boolean moved = this.heldCyclic.distance(this.sentCyclic) > 0.1;
+        final boolean news = this.holdStatus != this.sentStatus || Math.abs(this.tiltDegrees - this.sentTilt) > 0.2;
+        if (moved && level.getGameTime() % 2 == 0 || news && level.getGameTime() % 10 == 0) {
+            this.sentCyclic.set(this.heldCyclic);
+            this.sentStatus = this.holdStatus;
+            this.sentTilt = this.tiltDegrees;
+            this.setChanged();
+            this.sendData();
+        }
+    }
+
     private void updateState() {
         final Level level = this.getLevel();
         if (level == null) {
@@ -150,6 +455,15 @@ public class SwashplateBlockEntity extends RingBlockEntity {
             }
             this.directions[i] = new Vector3d(direction.getStepX(), direction.getStepY(), direction.getStepZ());
             i++;
+        }
+        this.tickHold(level);
+        if (this.isHoldingAngle() && !this.isVirtual()) {
+            if (level.isClientSide) {
+                // between two updates from the server
+                this.heldCyclic.lerp(this.sentCyclic, 0.5);
+            }
+            this.state = new SwashplateState(0.0, new Vector3d(this.heldCyclic));
+            return;
         }
         this.state = SwashplateState.fromSignals(this.signals, this.directions, this.pitchRange.getValue(),
                 this.mixing.get().mixing);
@@ -179,7 +493,13 @@ public class SwashplateBlockEntity extends RingBlockEntity {
      * @return angle [deg] by which the cyclic input is shifted along the direction of rotation
      */
     public double getPhaseDegrees() {
-        return this.phase.getValue();
+        // (the angle hold knows which way its rotor turns the craft)
+        return this.isHoldingAngle() ? 0.0 : this.phase.getValue();
+    }
+
+    @Override
+    public SwashplateBlockEntity tiltRing() {
+        return this;
     }
 
     /**
@@ -256,8 +576,12 @@ public class SwashplateBlockEntity extends RingBlockEntity {
 
         tooltip.add(Component.literal("    ").append(Component.translatable(AeroSwashplate.MOD_ID + ".swashplate.title")
                 .withStyle(ChatFormatting.WHITE)));
-        tooltip.add(Component.literal("     ").append(Component.translatable(AeroSwashplate.MOD_ID + ".swashplate.collective",
-                format(current.collectiveDeg())).withStyle(ChatFormatting.GRAY)));
+        if (this.isHoldingAngle()) {
+            this.addHoldTooltip(tooltip);
+        } else {
+            tooltip.add(Component.literal("     ").append(Component.translatable(AeroSwashplate.MOD_ID + ".swashplate.collective",
+                    format(current.collectiveDeg())).withStyle(ChatFormatting.GRAY)));
+        }
 
         final Vector3dc cyclic = current.cyclicDeg();
         final double amount = cyclic.length();
@@ -276,10 +600,40 @@ public class SwashplateBlockEntity extends RingBlockEntity {
         return true;
     }
 
+    private void addHoldTooltip(final List<Component> tooltip) {
+        final Vector3d target = this.directions[0] != null ? this.targetTilt() : new Vector3d();
+        final double angle = Math.toDegrees(target.length());
+        final MutableComponent wanted = angle < 0.05
+                ? Component.translatable(AeroSwashplate.MOD_ID + ".swashplate.hold.level")
+                : Component.translatable(AeroSwashplate.MOD_ID + ".swashplate.hold.target", format(angle),
+                Component.translatable(AeroSwashplate.MOD_ID + ".direction."
+                        + Direction.getNearest(target.x, target.y, target.z).getName()));
+        tooltip.add(Component.literal("     ").append(wanted.withStyle(ChatFormatting.GRAY)));
+        if (this.holdStatus == HoldStatus.HOLDING) {
+            tooltip.add(Component.literal("     ").append(Component.translatable(AeroSwashplate.MOD_ID + ".swashplate.hold.angle",
+                    format(this.tiltDegrees)).withStyle(ChatFormatting.GRAY)));
+        } else {
+            tooltip.add(Component.literal("     ").append(Component.translatable(AeroSwashplate.MOD_ID + ".swashplate.hold."
+                    + this.holdStatus.name().toLowerCase(Locale.ROOT)).withStyle(ChatFormatting.GOLD)));
+        }
+    }
+
     @Override
     protected void write(final CompoundTag tag, final HolderLookup.Provider registries, final boolean clientPacket) {
         super.write(tag, registries, clientPacket);
         tag.putIntArray("Signals", this.signals);
+        if (this.isHoldingAngle()) {
+            final ListTag held = new ListTag();
+            held.add(DoubleTag.valueOf(this.heldCyclic.x));
+            held.add(DoubleTag.valueOf(this.heldCyclic.y));
+            held.add(DoubleTag.valueOf(this.heldCyclic.z));
+            tag.put("HeldCyclic", held);
+            tag.putInt("HoldSense", this.holdSense);
+            if (clientPacket) {
+                tag.putInt("HoldStatus", this.holdStatus.ordinal());
+                tag.putFloat("Tilt", (float) this.tiltDegrees);
+            }
+        }
         if (clientPacket) {
             tag.putIntArray("Wireless", this.wireless);
         }
@@ -291,6 +645,20 @@ public class SwashplateBlockEntity extends RingBlockEntity {
         if (tag.contains("Signals")) {
             final int[] read = tag.getIntArray("Signals");
             System.arraycopy(read, 0, this.signals, 0, Math.min(read.length, this.signals.length));
+        }
+        final ListTag held = tag.getList("HeldCyclic", Tag.TAG_DOUBLE);
+        final Vector3d cyclic = held.size() == 3 ? new Vector3d(held.getDouble(0), held.getDouble(1), held.getDouble(2)) : new Vector3d();
+        if (clientPacket) {
+            this.sentCyclic.set(cyclic);
+            this.holdStatus = HoldStatus.values()[Math.floorMod(tag.getInt("HoldStatus"), HoldStatus.values().length)];
+            this.tiltDegrees = tag.getFloat("Tilt");
+        } else if (held.size() == 3) {
+            // the pitch the craft was saved with
+            this.holdSense = tag.getInt("HoldSense") < 0 ? -1 : 1;
+            this.heldCyclic.set(cyclic);
+            final Vector3d turn = new Vector3d(cyclic).mul(this.holdSense * Math.PI / 180.0)
+                    .cross(new Vector3d(0.0, AbstractRingBlock.rotorSide(this.getBlockState()).getStepY(), 0.0));
+            this.hold.restore(turn.x, turn.z);
         }
         if (clientPacket && tag.contains("Wireless")) {
             final int[] read = tag.getIntArray("Wireless");
@@ -305,7 +673,11 @@ public class SwashplateBlockEntity extends RingBlockEntity {
     public enum MixingMode implements INamedIconOptions {
         SERVOS(AllIcons.I_TOOL_MOVE_XZ, "servos", SwashplateState.Mixing.SERVOS),
         CYCLIC_ONLY(AllIcons.I_TOOL_ROTATE, "cyclic_only", SwashplateState.Mixing.CYCLIC_ONLY),
-        COLLECTIVE_ONLY(AllIcons.I_TOOL_MOVE_Y, "collective_only", SwashplateState.Mixing.COLLECTIVE_ONLY);
+        COLLECTIVE_ONLY(AllIcons.I_TOOL_MOVE_Y, "collective_only", SwashplateState.Mixing.COLLECTIVE_ONLY),
+        /**
+         * The signals set the angle of the craft, the ring finds the cyclic pitch for it (see {@link AngleHold})
+         */
+        HOLD_ANGLE(AllIcons.I_TARGET, "hold_angle", SwashplateState.Mixing.CYCLIC_ONLY);
 
         private final AllIcons icon;
         private final String translationKey;
@@ -326,5 +698,28 @@ public class SwashplateBlockEntity extends RingBlockEntity {
         public String getTranslationKey() {
             return this.translationKey;
         }
+    }
+
+    /**
+     * What keeps the angle hold from its work
+     */
+    public enum HoldStatus {
+        HOLDING,
+        /**
+         * no assembled rotor turns on this ring
+         */
+        NO_ROTOR,
+        /**
+         * the ring stands in the world: there is no craft to tilt
+         */
+        NO_CRAFT,
+        /**
+         * the shaft lies on its side: its rotor does not carry the craft
+         */
+        SHAFT,
+        /**
+         * the rotors push too little (or sit at the height of the center of mass) to turn the craft
+         */
+        NO_THRUST
     }
 }

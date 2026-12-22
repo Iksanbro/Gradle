@@ -71,6 +71,10 @@ public final class BladeElementModel {
          */
         public double thrust;
         /**
+         * How much the thrust grows with the pitch [pN/rad]
+         */
+        public double thrustSlope;
+        /**
          * Distance from the rotor axis [m]
          */
         public double radius;
@@ -95,6 +99,7 @@ public final class BladeElementModel {
         void reset() {
             this.force.zero();
             this.thrust = 0.0;
+            this.thrustSlope = 0.0;
             this.radius = 0.0;
             this.geometricPitch = 0.0;
             this.pitch = 0.0;
@@ -221,6 +226,7 @@ public final class BladeElementModel {
 
         out.force.set(motion).mul(fx * params.inPlaneFactor()).fma(fy, thrustRef);
         out.thrust = fy;
+        out.thrustSlope = scale * 2.0 * Math.cos(2.0 * alpha) * ux;
         out.valid = true;
         return true;
     }

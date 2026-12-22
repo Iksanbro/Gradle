@@ -69,7 +69,7 @@ public final class HardStressGameTests {
      * never exactly at its center of mass; without one, what turns the craft is the rotors alone (a joint gave the same
      * results).
      */
-    private static final java.util.Map<ServerSubLevel, Vector3d> PIVOT = new java.util.concurrent.ConcurrentHashMap<>();
+    static final java.util.Map<ServerSubLevel, Vector3d> PIVOT = new java.util.concurrent.ConcurrentHashMap<>();
 
     static {
         dev.ryanhcode.sable.platform.SableEventPlatform.INSTANCE.onPhysicsTick((system, timeStep) -> {
@@ -557,7 +557,7 @@ public final class HardStressGameTests {
         }
     }
 
-    private static void receive(final LinkBehaviour link, final int strength) {
+    static void receive(final LinkBehaviour link, final int strength) {
         link.newPosition = true;
         link.setReceivedStrength(strength);
     }
@@ -593,7 +593,7 @@ public final class HardStressGameTests {
         }
     }
 
-    private static void glue(final ServerLevel level, final BlockPos from, final BlockPos to) {
+    static void glue(final ServerLevel level, final BlockPos from, final BlockPos to) {
         level.addFreshEntity(new SuperGlueEntity(level,
                 new AABB(Math.min(from.getX(), to.getX()), Math.min(from.getY(), to.getY()), Math.min(from.getZ(), to.getZ()),
                         Math.max(from.getX(), to.getX()) + 1, Math.max(from.getY(), to.getY()) + 1, Math.max(from.getZ(), to.getZ()) + 1).deflate(0.05)));

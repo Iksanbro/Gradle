@@ -24,6 +24,7 @@ import io.github.iksanbro.aeroswashplate.content.swashplate.RingBlockEntity;
 import io.github.iksanbro.aeroswashplate.content.swashplate.SwashplateBlockEntity;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
+import net.minecraft.nbt.CompoundTag;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.world.entity.EntityType;
@@ -63,12 +64,12 @@ public final class LinkageGameTests {
     /**
      * A symmetric sail lying flat (its normal up): the only sail that works as a blade
      */
-    private static BlockState sail() {
+    static BlockState sail() {
         return dev.simulated_team.simulated.index.SimBlocks.WHITE_SYMMETRIC_SAIL.getDefaultState()
                 .setValue(net.minecraft.world.level.block.RotatedPillarBlock.AXIS, Direction.Axis.Y);
     }
 
-    private static BlockState connector(final Direction facing) {
+    static BlockState connector(final Direction facing) {
         return AeroRegistry.LINK_CONNECTOR.get().defaultBlockState().setValue(LinkConnectorBlock.FACING, facing);
     }
 
@@ -100,7 +101,74 @@ public final class LinkageGameTests {
         return connectors;
     }
 
-    private static void addMotor(final GameTestHelper helper, final BlockPos below, final int rpm) {
+    /**
+     * A craft that leaves the loaded chunks in the very tick one of its blades is destroyed: Sable saves what hangs
+     * together with it, and must not try to save the blade.
+     */
+    @GameTest(template = EMPTY, timeoutTicks = 200)
+    public static void unloadingWithADestroyedBlade(final GameTestHelper helper) {
+        final BlockPos ringPos = new BlockPos(4, 3, 4);
+        buildLinkedRotor(helper, ringPos);
+        addMotor(helper, ringPos.below(), 64);
+        final RotorMountBlockEntity mount = helper.getBlockEntity(ringPos.above());
+        helper.startSequence().thenExecuteAfter(40, () -> {
+            final var container = dev.ryanhcode.sable.api.sublevel.SubLevelContainer.getContainer(helper.getLevel());
+            helper.assertTrue(mount.isAssembled() && mount.getHub() != null, "the rotor should be assembled");
+            final var rotor = (dev.ryanhcode.sable.sublevel.ServerSubLevel) container.getSubLevel(mount.getSubLevelID());
+            final var before = dev.ryanhcode.sable.api.SubLevelHelper.getLoadingDependencyChain(rotor);
+            helper.assertTrue(before.size() == 5, "the rotor and its four blades are saved together, got " + before.size());
+            container.getSubLevel(mount.getHub().getHinges().get(0).blade()).markRemoved();
+            container.getHoldingChunkMap().moveToUnloaded(rotor, new net.minecraft.world.level.ChunkPos(mount.getBlockPos()));
+            helper.assertTrue(rotor.isRemoved(), "the rotor should be unloaded");
+        }).thenExecuteAfter(5, () -> {
+        }).thenSucceed();
+    }
+
+    /**
+     * Something looks at a place where no craft is, and in the same tick one is assembled there: its blocks keep what
+     * they know. (Minecraft remembered the empty chunk; links and settings were lost now and then.)
+     */
+    @GameTest(template = EMPTY, timeoutTicks = 100)
+    public static void assemblyKeepsLinksWhereACraftWas(final GameTestHelper helper) {
+        final var level = helper.getLevel();
+        final BlockPos first = new BlockPos(1, 2, 1);
+        final BlockPos ringPos = new BlockPos(4, 2, 4);
+        helper.setBlock(first, Blocks.OAK_PLANKS);
+        helper.setBlock(ringPos, AeroRegistry.SWASHPLATE.get().defaultBlockState().setValue(RotatedPillarKineticBlock.AXIS, Direction.Axis.Y));
+        helper.setBlock(ringPos.east(), Blocks.OAK_PLANKS);
+        helper.setBlock(ringPos.east().above(), connector(Direction.UP));
+        helper.startSequence().thenExecuteAfter(2, () -> {
+            final var container = dev.ryanhcode.sable.api.sublevel.SubLevelContainer.getContainer(level);
+            helper.assertTrue(LinkManager.connect(helper.getBlockEntity(ringPos.east().above()), helper.getBlockEntity(ringPos)) == LinkManager.Result.OK, "link");
+            final SwashplateBlockEntity ring = helper.getBlockEntity(ringPos);
+            ring.setPitchRange(23);
+            // a craft that comes and goes, and a look at where it was
+            final BlockPos one = helper.absolutePos(first);
+            final var gone = dev.ryanhcode.sable.api.SubLevelAssemblyHelper.assembleBlocks(level, one, List.of(one),
+                    dev.ryanhcode.sable.companion.math.BoundingBox3i.from(List.of(one)));
+            final BlockPos center = gone.getPlot().getCenterBlock();
+            container.removeSubLevel(gone, dev.ryanhcode.sable.sublevel.storage.SubLevelRemovalReason.REMOVED);
+            helper.assertTrue(level.getBlockState(center).is(Blocks.VOID_AIR), "nothing should be there now");
+
+            final List<BlockPos> blocks = List.of(helper.absolutePos(ringPos), helper.absolutePos(ringPos.east()), helper.absolutePos(ringPos.east().above()));
+            final var craft = dev.ryanhcode.sable.api.SubLevelAssemblyHelper.assembleBlocks(level, blocks.get(0), blocks,
+                    dev.ryanhcode.sable.companion.math.BoundingBox3i.from(blocks));
+            helper.assertTrue(craft.getPlot().getCenterBlock().equals(center), "the craft should take the place of the first one");
+            int links = -1;
+            CompoundTag settings = null;
+            for (final BlockPos pos : DupeGameTests.blocksOf(level, craft)) {
+                if (level.getBlockEntity(pos) instanceof final LinkConnectorBlockEntity connector) {
+                    links = connector.getLinks().size();
+                } else if (level.getBlockEntity(pos) instanceof final SwashplateBlockEntity moved) {
+                    settings = moved.saveWithoutMetadata(level.registryAccess());
+                }
+            }
+            helper.assertTrue(links == 1, "the link should come along, got " + links);
+            helper.assertTrue(settings != null && settings.toString().contains("23"), "and the setting of the ring, " + settings);
+        }).thenSucceed();
+    }
+
+    static void addMotor(final GameTestHelper helper, final BlockPos below, final int rpm) {
         helper.setBlock(below, AllBlocks.CREATIVE_MOTOR.getDefaultState().setValue(DirectionalKineticBlock.FACING, Direction.UP));
         final SmartBlockEntity motor = helper.getBlockEntity(below);
         motor.getBehaviour(ScrollValueBehaviour.TYPE).setValue(rpm);
@@ -2051,8 +2119,9 @@ public final class LinkageGameTests {
     public static void craftKeepsItsPitchAcrossUnload(final GameTestHelper helper) {
         final net.minecraft.server.level.ServerLevel level = helper.getLevel();
         final BlockPos near = helper.absolutePos(new BlockPos(4, 1, 4));
+        // (on the other side than the rotor test: a loaded chunk keeps its neighbours loaded)
         final int cx = (near.getX() >> 4) + 3;
-        final int cz = (near.getZ() >> 4) + 44;
+        final int cz = (near.getZ() >> 4) - 60;
         final BlockPos turntablePos = new BlockPos(cx * 16 + 8, near.getY(), cz * 16 + 8);
         final BlockPos motorPos = turntablePos.above();
         final BlockPos lowerPos = motorPos.above();

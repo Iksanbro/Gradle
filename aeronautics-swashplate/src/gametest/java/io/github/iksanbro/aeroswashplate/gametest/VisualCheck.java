@@ -137,7 +137,16 @@ public final class VisualCheck {
             case 787 -> shot("18_fast_rotor");
             case 790 -> look(level, player, upper, 1.2, 0.1, 1.5);
             case 805 -> shot("19_fast_rotor_closeup");
+            // the angle hold mode on the casing
             case 808 -> {
+                if (level.getBlockEntity(pairTilt) instanceof final io.github.iksanbro.aeroswashplate.content.swashplate.SwashplateBlockEntity hold) {
+                    hold.setMixing(io.github.iksanbro.aeroswashplate.content.swashplate.SwashplateBlockEntity.MixingMode.HOLD_ANGLE);
+                    hold.setPitchRange(20);
+                }
+                look(level, player, pairTilt, -1.3, 0.5, 1.0);
+            }
+            case 830 -> shot("20_angle_hold");
+            case 833 -> {
                 report(level, "end");
                 // Ponder screens pause the game: the rest runs on client ticks
                 ponderTicks = 0;

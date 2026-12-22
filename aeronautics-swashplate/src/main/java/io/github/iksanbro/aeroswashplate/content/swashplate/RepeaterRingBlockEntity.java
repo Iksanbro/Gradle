@@ -230,6 +230,12 @@ public class RepeaterRingBlockEntity extends RingBlockEntity {
     }
 
     @Override
+    public @Nullable SwashplateBlockEntity tiltRing() {
+        final RingBlockEntity source = this.findSource();
+        return source != null ? source.tiltRing() : null;
+    }
+
+    @Override
     public double baseLift(final Vector3dc directionInBlockFrame) {
         final RingBlockEntity source = this.findSource();
         final double copied = source != null ? source.baseLift(directionInBlockFrame) : 0.0;

@@ -78,7 +78,7 @@ public class SwivelPropellerBearingBlockEntity extends SwivelBearingBlockEntity 
      * Time over which the cyclic pitch of the blades is fitted [s]. A rotor with few blades needs a part of a
      * revolution to show its pitch all around the disk.
      */
-    private static final double CYCLIC_TIME_CONSTANT = 0.25;
+    public static final double CYCLIC_TIME_CONSTANT = 0.25;
     private static final double CYCLIC_REGULARISATION = 0.003;
     /**
      * Cyclic pitch below about this much is taken as noise, not as a command [rad]
@@ -138,6 +138,15 @@ public class SwivelPropellerBearingBlockEntity extends SwivelBearingBlockEntity 
      */
     private double stepThrustWeight;
     private double stepThrustHeight;
+    /**
+     * Moment the blades' own lift makes per radian of cyclic pitch that the disk has not followed [Nm/rad]
+     */
+    private double stepBladeMoment;
+    /**
+     * Thrust the rotor loses per speed it climbs with [pN s/m], and the moment that slows a turn across its axis [Nm s/rad]
+     */
+    private double stepClimbDamping;
+    private double stepTurnDamping;
     // total aerodynamic force, in world space
     private final Vector3d stepForce = new Vector3d();
     private final Vector3d forceSum = new Vector3d();
@@ -548,7 +557,7 @@ public class SwivelPropellerBearingBlockEntity extends SwivelBearingBlockEntity 
         // angle and their motion make them push.
         final int sign = 1;
         this.thrustRef.set(this.axis);
-        this.updateDisk(body, sign, timeStep);
+        this.updateDisk(body, sign, this.getHoldingRing() != null, timeStep);
 
         SwashplateState swash = rings != null ? rings.state() : null;
         if (swash != null && swash.isNeutral()) {
@@ -569,6 +578,9 @@ public class SwivelPropellerBearingBlockEntity extends SwivelBearingBlockEntity 
         this.stepThrust = 0.0;
         this.stepThrustWeight = 0.0;
         this.stepThrustHeight = 0.0;
+        this.stepBladeMoment = 0.0;
+        this.stepClimbDamping = 0.0;
+        this.stepTurnDamping = 0.0;
         this.stepForce.zero();
         this.stepMoment.zero();
         this.stepElements = 0;
@@ -857,6 +869,10 @@ public class SwivelPropellerBearingBlockEntity extends SwivelBearingBlockEntity 
             this.stepThrust += this.result.thrust;
             this.stepThrustWeight += Math.abs(this.result.thrust);
             this.stepThrustHeight += Math.abs(this.result.thrust) * new Vector3d(this.worldPos).sub(this.hub).dot(this.axis);
+            this.stepBladeMoment += 0.5 * this.result.radius * this.result.thrustSlope;
+            final double across = Math.max(0.1, Math.abs(this.spinRate) * this.result.radius);
+            this.stepClimbDamping += this.result.thrustSlope / across;
+            this.stepTurnDamping += 0.5 * this.result.radius * this.result.radius * this.result.thrustSlope / across;
             this.stepForce.add(this.result.force);
             this.stepElements++;
             // moment += (p - hub) x force
@@ -882,7 +898,7 @@ public class SwivelPropellerBearingBlockEntity extends SwivelBearingBlockEntity 
     /**
      * Fits the cyclic pitch of the blades and tilts the rotor disk accordingly.
      */
-    private void updateDisk(@Nullable final SubLevel body, final int sign, final double timeStep) {
+    private void updateDisk(@Nullable final SubLevel body, final int sign, final boolean held, final double timeStep) {
         // the pitch is measured relative to the thrust direction, so the fit starts over when that flips
         if (sign != this.cyclicSign) {
             this.cyclic.reset();
@@ -910,7 +926,8 @@ public class SwivelPropellerBearingBlockEntity extends SwivelBearingBlockEntity 
         final double amplitude = this.tiltAxis.length();
         // The blades never follow their links perfectly: a few tenths of a degree of cyclic pitch come and go with
         // level rings and would sway the craft. A soft dead zone takes that out and leaves real cyclic pitch as it is.
-        final double kept = amplitude * amplitude / (amplitude * amplitude + CYCLIC_DEAD_ZONE * CYCLIC_DEAD_ZONE);
+        // A ring that holds the angle of the craft means every small pitch it gives.
+        final double kept = held ? 1.0 : amplitude * amplitude / (amplitude * amplitude + CYCLIC_DEAD_ZONE * CYCLIC_DEAD_ZONE);
         this.tiltAngle = Math.min(this.flapping * amplitude * kept, MAX_DISK_TILT);
         if (this.tiltAngle > 1.0e-6) {
             this.tiltAxis.div(amplitude).cross(this.thrustRef).normalize();
@@ -935,6 +952,97 @@ public class SwivelPropellerBearingBlockEntity extends SwivelBearingBlockEntity 
         } else {
             this.diskTurnAngle = 0.0;
         }
+    }
+
+    /**
+     * What a ring that holds the angle of the craft needs to know of a rotor, from its last step, in world space
+     */
+    public static final class ControlSample {
+        /**
+         * Thrust along the axis, and where it acts
+         */
+        public double thrust;
+        public final Vector3d at = new Vector3d();
+        public final Vector3d axis = new Vector3d();
+        /**
+         * How far the disk is turned from the mast, and the cyclic pitch it follows, as the turn it makes [rad]
+         */
+        public final Vector3d diskTilt = new Vector3d();
+        public final Vector3d diskPitch = new Vector3d();
+        /**
+         * see {@link #stepBladeMoment}
+         */
+        public double bladeMoment;
+        /**
+         * see {@link #stepClimbDamping}
+         */
+        public double climbDamping;
+        public double turnDamping;
+        public double spin;
+    }
+
+    /**
+     * @return whether the rotor worked in the last step: {@code out} is set then
+     */
+    public boolean sampleControl(final ControlSample out) {
+        if (this.isRemoved() || !this.frameValid || !this.diskValid || this.stepElements == 0) {
+            return false;
+        }
+        out.thrust = this.stepThrust;
+        out.axis.set(this.axis);
+        out.at.set(this.hub).fma(this.stepThrustWeight > 0.0 ? this.stepThrustHeight / this.stepThrustWeight : 0.0, this.axis);
+        out.diskTilt.set(this.diskTurnAxis).mul(this.diskTurnAngle);
+        if (this.tiltAngle > 0.0) {
+            out.diskPitch.set(this.tiltAxis).mul(this.tiltAngle);
+        } else {
+            out.diskPitch.zero();
+        }
+        out.bladeMoment = this.stepBladeMoment;
+        out.climbDamping = this.stepClimbDamping;
+        out.turnDamping = this.stepTurnDamping;
+        out.spin = Math.abs(this.spinRate);
+        return true;
+    }
+
+    /**
+     * Whether the blades take the cyclic pitch of the ring the way it means it (1) or the other way round (-1), as
+     * blades linked on their trailing edge do: from what the ring asked for and what the blades then did.
+     */
+    private double cyclicAnswer = 1.0;
+    private boolean cyclicTried;
+    private final Vector3d askedPitch = new Vector3d();
+
+    /**
+     * @param asked     the cyclic pitch the ring gave in the last step, as the turn it should make, world space [rad]
+     * @param diskPitch what the disk then followed ({@link ControlSample#diskPitch})
+     */
+    public int followsCyclic(final Vector3dc asked, final Vector3dc diskPitch, final double timeStep) {
+        final double keep = Math.exp(-timeStep / CYCLIC_TIME_CONSTANT);
+        final double size = this.askedPitch.lengthSquared();
+        if (size > Math.toRadians(0.3) * Math.toRadians(0.3)) {
+            final double same = Math.max(-1.0, Math.min(1.0, this.askedPitch.dot(diskPitch) / size));
+            this.cyclicAnswer += 0.2 * (same - this.cyclicAnswer);
+            this.cyclicTried = true;
+        } else if (!this.cyclicTried) {
+            // before the first cyclic pitch: as they take the collective pitch
+            final RingStack rings = this.getRings();
+            final double raised = rings != null ? rings.state().collectiveDeg() : 0.0;
+            final double pitched = Math.toDegrees(this.cyclic.collective());
+            if (Math.abs(raised) > 0.3 && Math.abs(pitched) > 0.3) {
+                this.cyclicAnswer = Math.signum(raised * pitched);
+            }
+        }
+        this.askedPitch.mul(keep).fma(1.0 - keep, asked);
+        return this.cyclicAnswer < 0.0 ? -1 : 1;
+    }
+
+    /**
+     * @return the tilt ring that tilts this rotor (directly or through a repeater ring) if it holds the angle of the craft
+     */
+    public @Nullable SwashplateBlockEntity getHoldingRing() {
+        final RingStack rings = this.getRings();
+        final SwashplateBlockEntity ring = rings != null ? rings.first().tiltRing() : null;
+        return ring != null && ring.isHoldingAngle() ? ring : null;
     }
 
     /**

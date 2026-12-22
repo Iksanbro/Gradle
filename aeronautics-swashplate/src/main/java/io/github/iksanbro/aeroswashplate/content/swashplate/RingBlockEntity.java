@@ -316,6 +316,11 @@ public abstract class RingBlockEntity extends SplitShaftBlockEntity implements L
     }
 
     /**
+     * @return the tilt ring this ring is tilted by: itself, the one it rides on or the one it repeats
+     */
+    public abstract @Nullable SwashplateBlockEntity tiltRing();
+
+    /**
      * How far the ring is moved towards the rotor at a direction (negative: away from the rotor) [blocks], without
      * the offset a repeater ring puts on it
      */

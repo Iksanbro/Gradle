@@ -642,7 +642,7 @@ public class RotorMountHubBlockEntity extends CompactRotorHubBlockEntity {
         if (container != null) {
             for (final BladeHinge hinge : this.hinges) {
                 final SubLevel blade = container.getSubLevel(hinge.blade);
-                if (blade != null) {
+                if (blade != null && !blade.isRemoved()) {
                     dependencies.add(blade);
                 }
             }
