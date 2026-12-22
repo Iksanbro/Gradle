@@ -36,7 +36,8 @@ import java.util.Map;
  * redstone link): the stronger of the two counts.
  * <p>
  * The ring around the middle of the block tilts with the signals (a powered side moves away from the rotor, so the
- * ring leans towards that side; equal signals move the whole ring). Without an {@link UpperRingBlockEntity upper ring}
+ * ring leans towards that side, and the thrust and the craft with it; equal signals move the whole ring towards the
+ * rotor: collective pitch). Without an {@link UpperRingBlockEntity upper ring}
  * on it, its own upper half turns with the rotor and pitch links attach to it.
  */
 public class SwashplateBlockEntity extends RingBlockEntity {
@@ -182,11 +183,11 @@ public class SwashplateBlockEntity extends RingBlockEntity {
     }
 
     /**
-     * The tilt this ring gives: a side with more pitch moves away from the rotor, the ring leans towards the powered
-     * side.
+     * The tilt this ring gives: a side with more pitch moves towards the rotor. The powered side has less pitch (see
+     * {@link SwashplateState.Mixing}): the ring leans towards it.
      */
     public double tiltLift(final Vector3dc directionInBlockFrame) {
-        return -RING_ARM * Math.toRadians(this.getState().pitchAt(directionInBlockFrame));
+        return RING_ARM * Math.toRadians(this.getState().pitchAt(directionInBlockFrame));
     }
 
     /**
@@ -261,7 +262,8 @@ public class SwashplateBlockEntity extends RingBlockEntity {
         final Vector3dc cyclic = current.cyclicDeg();
         final double amount = cyclic.length();
         if (amount > 1.0e-3) {
-            final Direction towards = Direction.getNearest(cyclic.x(), cyclic.y(), cyclic.z());
+            // the plate (and the thrust, and the craft) tilts towards the side with less pitch
+            final Direction towards = Direction.getNearest(-cyclic.x(), -cyclic.y(), -cyclic.z());
             tooltip.add(Component.literal("     ").append(Component.translatable(AeroSwashplate.MOD_ID + ".swashplate.cyclic",
                     format(amount), Component.translatable(AeroSwashplate.MOD_ID + ".direction." + towards.getName()))
                     .withStyle(ChatFormatting.GRAY)));

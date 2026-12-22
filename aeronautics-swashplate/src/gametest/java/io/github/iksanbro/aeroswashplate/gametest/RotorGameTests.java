@@ -66,10 +66,10 @@ public final class RotorGameTests {
         helper.succeedWhen(() -> {
             final SwashplateBlockEntity swashplate = helper.getBlockEntity(pos);
             final SwashplateState state = swashplate.getState();
-            // 4 servos, range 10 degrees, only the north servo fully up
+            // 4 servos, range 10 degrees, only the north face powered: the plate leans to the north, less pitch there
             assertNear(helper, state.collectiveDeg(), 2.5, "collective");
-            assertNear(helper, state.pitchAt(new Vector3d(0, 0, -1)), 7.5, "pitch at north");
-            assertNear(helper, state.pitchAt(new Vector3d(0, 0, 1)), -2.5, "pitch at south");
+            assertNear(helper, state.pitchAt(new Vector3d(0, 0, -1)), -2.5, "pitch at north");
+            assertNear(helper, state.pitchAt(new Vector3d(0, 0, 1)), 7.5, "pitch at south");
             assertNear(helper, state.pitchAt(new Vector3d(1, 0, 0)), 2.5, "pitch at east");
         });
     }
@@ -158,7 +158,7 @@ public final class RotorGameTests {
                             "one sail on the rotor and one on the blade, got " + rotorPlot.getPlot().getLiftProviders().size()
                                     + " and " + bladePlot.getPlot().getLiftProviders().size());
 
-                    // Only the north servo is up: pitch(d) = 2.5 + 5 * (d . north) for a blade in direction d.
+                    // Only the north face is powered: pitch(d) = 2.5 - 5 * (d . north) for a blade in direction d.
                     // The blade sits east of the hub; its measured direction is used as the rotor may have settled a bit.
                     final SubLevel rotorLevel = SubLevelContainer.getContainer(helper.getLevel()).getSubLevel(rotorBearing.getSubLevelID());
                     final Vector3d root = rotorLevel.logicalPose().transformPosition(new Vector3d(
@@ -166,7 +166,7 @@ public final class RotorGameTests {
                     final Vec3 hubCenter = helper.absolutePos(bearing).getCenter();
                     final Vector3d radial = new Vector3d(root.x - hubCenter.x, 0, root.z - hubCenter.z).normalize();
                     helper.assertTrue(radial.x > 0.8, "the blade should be east of the hub, " + radial);
-                    final double expected = 2.5 + 5.0 * -radial.z;
+                    final double expected = 2.5 - 5.0 * -radial.z;
 
                     final double target = ((SwivelBearingBlockEntityAccessor) be).aeroswashplate$getTargetAngle();
                     AeroSwashplate.LOGGER.info("[gametest] swashplateDrivesBladePitchBearing: target={} expected={}", target, expected);
@@ -177,7 +177,7 @@ public final class RotorGameTests {
                     // the virtual pitch for a sail north of the hub
                     final Vector3d north = new Vector3d(helper.absolutePos(hub.north(2)).getCenter().x,
                             helper.absolutePos(hub.north(2)).getCenter().y, helper.absolutePos(hub.north(2)).getCenter().z);
-                    assertNear(helper, rotorBearing.commandedPitchDegrees(north, 0.0), 7.5, "pitch at north");
+                    assertNear(helper, rotorBearing.commandedPitchDegrees(north, 0.0), -2.5, "pitch at north");
 
                     // now spin it up
                     addDrive(helper, bearing, 64);
@@ -191,12 +191,13 @@ public final class RotorGameTests {
 
                     helper.assertTrue(Math.abs(Math.abs(rotorBearing.getRotorRpm()) - 64) < 4, "rotor should spin, " + info);
                     helper.assertTrue(be.isAssembled() && be.isDrivenBySwashplate(), "the blade should keep following the swashplate, " + info);
-                    // the cyclic pitch goes around between 2.5 - 5 and 2.5 + 5 degrees
-                    helper.assertTrue(target > -2.6 && target < 7.6, "pitch out of the cyclic range, " + info);
+                    // the cyclic pitch goes around between 2.5 - 5 and 2.5 + 5 degrees; the bearing turns its blade by that
+                    // or by the opposite, depending on the way it faces the blade (see pitchBearingSign)
+                    helper.assertTrue(Math.abs(target) < 7.6, "pitch out of the cyclic range, " + info);
                     // the blade on its pitch bearing and the virtual pitch of the other sail both show up as cyclic pitch
                     final String cyclic = describe(rotorBearing);
                     AeroSwashplate.LOGGER.info("[gametest] swashplateDrivesBladePitchBearing (cyclic): {}", cyclic);
-                    helper.assertTrue(rotorBearing.getCyclicSide() == Direction.NORTH
+                    helper.assertTrue(rotorBearing.getCyclicSide() == Direction.SOUTH
                             && Math.abs(rotorBearing.getCyclicPitchDegrees() - 5.0) < 1.5, "cyclic pitch of the blades, " + cyclic);
                     helper.assertTrue(rotorBearing.getWorkingSails() == 2 && rotorBearing.getRotorThrust() > 0, "both sails should work, " + info);
                 })
@@ -304,9 +305,10 @@ public final class RotorGameTests {
                     final String info = describe(be);
                     AeroSwashplate.LOGGER.info("[gametest] cyclicPitchTiltsTheThrust: {}", info);
                     // signal 15 on one face with a pitch range of 10: 5 degrees of cyclic pitch
-                    helper.assertTrue(be.getCyclicSide() == Direction.NORTH, "most pitch should be on the north side, " + info);
+                    // the plate leans towards the powered north face: least pitch there, the thrust tilts to the north
+                    helper.assertTrue(be.getCyclicSide() == Direction.SOUTH, "most pitch should be on the south side, " + info);
                     helper.assertTrue(Math.abs(be.getCyclicPitchDegrees() - 5.0) < 0.5, "cyclic pitch should be 5 degrees, " + info);
-                    helper.assertTrue(be.getThrustTiltSide() == Direction.SOUTH, "the thrust should tilt to the south, " + info);
+                    helper.assertTrue(be.getThrustTiltSide() == Direction.NORTH, "the thrust should tilt to the north, " + info);
                     helper.assertTrue(Math.abs(be.getThrustTiltDegrees() - 5.0) < 1.0, "the thrust should tilt by 5 degrees, " + info);
                     helper.assertTrue(be.getRotorThrust() > 300, "the rotor should keep its thrust, " + info);
                 })
@@ -410,7 +412,8 @@ public final class RotorGameTests {
                     AeroSwashplate.LOGGER.info("[gametest] compactBearingWithSwashplate: {}", info);
                     helper.assertTrue(be.isAssembled() && Math.abs(Math.abs(be.getRotorRpm()) - 64) < 4, "the rotor should turn, " + info);
                     helper.assertTrue(be.getSwashplate() != null, "the swashplate should be found on the shaft, " + info);
-                    helper.assertTrue(be.getCyclicSide() == Direction.NORTH && be.getThrustTiltSide() == Direction.SOUTH
+                    // the plate leans towards the powered north face, and the thrust with it
+                    helper.assertTrue(be.getCyclicSide() == Direction.SOUTH && be.getThrustTiltSide() == Direction.NORTH
                             && Math.abs(be.getThrustTiltDegrees() - 5.0) < 1.0, "the cyclic pitch should tilt the thrust, " + info);
 
                     // an empty hand disassembles it again

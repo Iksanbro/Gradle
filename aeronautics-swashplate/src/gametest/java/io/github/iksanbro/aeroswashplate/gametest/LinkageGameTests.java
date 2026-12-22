@@ -1280,7 +1280,7 @@ public final class LinkageGameTests {
      *
      * @return the swivel bearing under the craft
      */
-    private static dev.simulated_team.simulated.content.blocks.swivel_bearing.SwivelBearingBlockEntity buildCoaxialCraft(
+    static dev.simulated_team.simulated.content.blocks.swivel_bearing.SwivelBearingBlockEntity buildCoaxialCraft(
             final GameTestHelper helper, final boolean reverse, final boolean switchLater, final boolean collective,
             final boolean both, @org.jetbrains.annotations.Nullable final Direction cyclic, final boolean tight, final boolean single) {
         final BlockPos turntablePos = new BlockPos(4, 1, 4);
@@ -1291,7 +1291,7 @@ public final class LinkageGameTests {
         // two shafts between the lower rotor mount and the repeater (the rotors four blocks apart), or none
         final BlockPos repeaterPos = mount1.above(tight ? 1 : 3);
         final BlockPos mount2 = repeaterPos.above();
-        if (!tight) {
+        if (!tight && !single) {
             helper.setBlock(mount1.above(), AllBlocks.SHAFT.getDefaultState().setValue(RotatedPillarKineticBlock.AXIS, Direction.Axis.Y));
             helper.setBlock(mount1.above(2), AllBlocks.SHAFT.getDefaultState().setValue(RotatedPillarKineticBlock.AXIS, Direction.Axis.Y));
         }

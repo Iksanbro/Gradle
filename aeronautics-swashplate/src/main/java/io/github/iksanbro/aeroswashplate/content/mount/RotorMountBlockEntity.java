@@ -99,6 +99,8 @@ public class RotorMountBlockEntity extends CompactRotorBearingBlockEntity {
     public void afterPhysicsStep(final double timeStep) {
         final RotorMountHubBlockEntity hub = this.getHub();
         if (hub != null) {
+            // the rotor has turned on: the links (and the blades) stand where they are now
+            hub.updateHinges(timeStep);
             hub.placeBlades(timeStep);
         }
     }
@@ -183,12 +185,20 @@ public class RotorMountBlockEntity extends CompactRotorBearingBlockEntity {
         }
     }
 
+    /**
+     * The blades take the pitch their links give them where the rotor stands now, before the air sees them. At top
+     * speed the rotor turns 38° in a physics step: with the pitch of the step before, the cyclic pitch came a step late,
+     * turned along with each rotor (one way for the lower rotor of a coaxial pair, the other way for the upper one), and
+     * the craft tilted to the side of where it was steered.
+     */
     @Override
     protected void applyAerodynamics(final double timeStep) {
-        super.applyAerodynamics(timeStep);
         final RotorMountHubBlockEntity hub = this.getHub();
         if (hub != null) {
             hub.updateHinges(timeStep);
+        }
+        super.applyAerodynamics(timeStep);
+        if (hub != null) {
             hub.holdBlades(timeStep);
         }
     }

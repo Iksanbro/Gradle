@@ -40,21 +40,23 @@ class SwashplateStateTest {
         final int[] signals = {15, 5, 9, 3};
         final SwashplateState state = SwashplateState.fromSignals(signals, DIRS, 15, SwashplateState.Mixing.SERVOS);
         assertEquals((15 + 5 + 9 + 3) / 4.0, state.collectiveDeg(), 1e-9);
-        // with 4 orthogonal servos the plane passes through every servo point when opposite pairs have the same mean
+        // with 4 orthogonal servos and opposite pairs of the same mean the plate leans towards the stronger face of
+        // each pair: the stronger signal gives as much less pitch on its side as the weaker one gives more
         final int[] symmetric = {12, 4, 10, 6};
         final SwashplateState s2 = SwashplateState.fromSignals(symmetric, DIRS, 15, SwashplateState.Mixing.SERVOS);
-        assertEquals(12.0, s2.pitchAt(EAST), 1e-9);
-        assertEquals(4.0, s2.pitchAt(WEST), 1e-9);
-        assertEquals(10.0, s2.pitchAt(SOUTH), 1e-9);
-        assertEquals(6.0, s2.pitchAt(NORTH), 1e-9);
+        assertEquals(4.0, s2.pitchAt(EAST), 1e-9);
+        assertEquals(12.0, s2.pitchAt(WEST), 1e-9);
+        assertEquals(6.0, s2.pitchAt(SOUTH), 1e-9);
+        assertEquals(10.0, s2.pitchAt(NORTH), 1e-9);
     }
 
     @Test
     void cyclicOnlyTiltsTowardsPoweredFace() {
         final SwashplateState state = SwashplateState.fromSignals(new int[]{0, 0, 0, 15}, DIRS, 8, SwashplateState.Mixing.CYCLIC_ONLY);
         assertEquals(0.0, state.collectiveDeg(), 1e-9);
-        assertEquals(8.0, state.pitchAt(NORTH), 1e-9);
-        assertEquals(-8.0, state.pitchAt(SOUTH), 1e-9);
+        // the plate tilts towards the powered face: less pitch there, the thrust tilts that way
+        assertEquals(-8.0, state.pitchAt(NORTH), 1e-9);
+        assertEquals(8.0, state.pitchAt(SOUTH), 1e-9);
         assertEquals(0.0, state.pitchAt(EAST), 1e-9);
     }
 

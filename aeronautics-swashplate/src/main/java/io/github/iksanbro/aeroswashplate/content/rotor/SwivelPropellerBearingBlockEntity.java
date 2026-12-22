@@ -85,6 +85,10 @@ public class SwivelPropellerBearingBlockEntity extends SwivelBearingBlockEntity 
      */
     private static final double CYCLIC_DEAD_ZONE = Math.toRadians(0.3);
     private static final double MAX_DISK_TILT = Math.toRadians(30.0);
+    /**
+     * The disk never lags further behind its mast than this [rad]
+     */
+    private static final double MAX_DISK_LAG = Math.toRadians(15.0);
 
     // assigned from addBehaviours (called by the super constructor): no field initializer!
     // assigned from addBehaviours (called by the super constructor): no field initializer!
@@ -115,6 +119,14 @@ public class SwivelPropellerBearingBlockEntity extends SwivelBearingBlockEntity 
     private final Vector3d diskV = new Vector3d();
     private final Vector3d tiltAxis = new Vector3d();
     private double tiltAngle;
+    /**
+     * The normal of the rotor disk in world space: it follows the mast and the cyclic pitch a little late (see
+     * {@link RotorDisk}), and its forces turn with it: the rotation from the thrust reference to it
+     */
+    private final Vector3d diskNormal = new Vector3d();
+    private boolean diskValid;
+    private final Vector3d diskTurnAxis = new Vector3d();
+    private double diskTurnAngle;
     private double flapping;
     private int cyclicSign;
 
@@ -191,10 +203,6 @@ public class SwivelPropellerBearingBlockEntity extends SwivelBearingBlockEntity 
      * The spin of the rotor in the last step [rad/s] (see {@link #applyRotorInertia}), NaN for none
      */
     private double lastDrivenSpin = Double.NaN;
-    /**
-     * The torque the rotor puts on the craft as a gyroscope in the last step, in world space [Nm]
-     */
-    private final Vector3d gyroTorque = new Vector3d();
     private final Vector3d idealRotorAnchor = new Vector3d();
     private final Vector3d idealBladeAnchor = new Vector3d();
     private final Quaterniond idealRotation = new Quaterniond();
@@ -291,6 +299,8 @@ public class SwivelPropellerBearingBlockEntity extends SwivelBearingBlockEntity 
             this.thrustVector.zero();
             this.cyclic.reset();
             this.tiltAngle = 0.0;
+            this.diskValid = false;
+            this.diskTurnAngle = 0.0;
             this.publish(0.0f, 0, 0.0f);
             return;
         }
@@ -591,8 +601,8 @@ public class SwivelPropellerBearingBlockEntity extends SwivelBearingBlockEntity 
     }
 
     /**
-     * Whether the loads of this rotor go straight to the craft it is mounted on: the air forces on its blades, the torque
-     * that spins it up, and its gyroscopic torque (see {@link #applyRotorInertia}). So it is for a rotor whose blades
+     * Whether the loads of this rotor go straight to the craft it is mounted on: the air forces on its blades and the
+     * torque that spins it up (see {@link #applyRotorInertia}). So it is for a rotor whose blades
      * are carried along by its hub: the hub and the blades only show the rotor turning, the craft feels it. Sable's
      * bearing servo hands the torque of a loaded rotor on to the craft only in part (the craft was even pulled round
      * with the rotor); a propeller of Create Aeronautics, too, pushes its craft directly.
@@ -618,7 +628,7 @@ public class SwivelPropellerBearingBlockEntity extends SwivelBearingBlockEntity 
     }
 
     /**
-     * The rotor as a gyroscope on the craft (see {@link RotorGyro}).
+     * The momentum the drive gives the rotor, taken from the craft (see {@link RotorGyro}).
      */
     private void applyRotorInertia(final ServerSubLevel craft, final double timeStep) {
         final double inertia = this.carriedAxialInertia();
@@ -628,9 +638,8 @@ public class SwivelPropellerBearingBlockEntity extends SwivelBearingBlockEntity 
             this.lastDrivenSpin = Double.NaN;
             return;
         }
-        final Vector3d impulse = RotorGyro.craftImpulse(this.axis, inertia, spin, this.lastDrivenSpin, this.angular, timeStep, new Vector3d());
+        final Vector3d impulse = RotorGyro.craftImpulse(this.axis, inertia, spin, this.lastDrivenSpin, new Vector3d());
         this.lastDrivenSpin = spin;
-        this.gyroTorque.set(impulse).div(timeStep);
         craft.logicalPose().transformNormalInverse(impulse);
         craft.getOrCreateQueuedForceGroup(ForceGroups.PROPULSION.get()).getForceTotal().applyAngularImpulse(impulse);
     }
@@ -740,8 +749,8 @@ public class SwivelPropellerBearingBlockEntity extends SwivelBearingBlockEntity 
             this.cyclic.add(du, dv, this.result.pitch, this.result.radius * cos * cos);
 
             // the rotor disk is tilted, and its forces with it
-            if (this.tiltAngle > 0.0) {
-                BladeElementModel.rotateAbout(this.result.force, this.tiltAxis, this.tiltAngle);
+            if (this.diskTurnAngle > 0.0) {
+                BladeElementModel.rotateAbout(this.result.force, this.diskTurnAxis, this.diskTurnAngle);
             }
 
             this.stepThrust += this.result.thrust;
@@ -804,6 +813,24 @@ public class SwivelPropellerBearingBlockEntity extends SwivelBearingBlockEntity 
             this.tiltAxis.div(amplitude).cross(this.thrustRef).normalize();
         } else {
             this.tiltAngle = 0.0;
+        }
+
+        // where the mast and the cyclic pitch put the disk; the disk itself follows a little late (a gyroscope)
+        final Vector3d target = new Vector3d(this.thrustRef);
+        BladeElementModel.rotateAbout(target, this.tiltAxis, this.tiltAngle);
+        if (!this.diskValid) {
+            this.diskNormal.set(target);
+            this.diskValid = true;
+        }
+        RotorDisk.follow(this.diskNormal, target, this.spinRate, timeStep, MAX_DISK_LAG);
+        this.thrustRef.cross(this.diskNormal, this.diskTurnAxis);
+        final double sin = this.diskTurnAxis.length();
+        final double cos = this.thrustRef.dot(this.diskNormal);
+        this.diskTurnAngle = Math.atan2(sin, cos);
+        if (sin > 1.0e-9) {
+            this.diskTurnAxis.div(sin);
+        } else {
+            this.diskTurnAngle = 0.0;
         }
     }
 

@@ -23,12 +23,13 @@ public record SwashplateState(double collectiveDeg, Vector3dc cyclicDeg) {
      */
     public enum Mixing {
         /**
-         * Every face is a servo pushing its side of the plate up. Equal signals give collective pitch, differences
-         * give cyclic pitch (like the 4 servos of a real swashplate).
+         * Equal signals on every face give collective pitch; a face with a stronger signal tilts the plate towards it
+         * (that side gets less pitch), and the thrust and the craft tilt that way too (like the 4 servos of a real
+         * swashplate, the stick pushed towards that face).
          */
         SERVOS,
         /**
-         * Only tilt: the plate tilts up towards powered faces, opposite faces cancel. No collective.
+         * Only tilt: the plate tilts towards powered faces, opposite faces cancel. No collective.
          */
         CYCLIC_ONLY,
         /**
@@ -67,11 +68,13 @@ public record SwashplateState(double collectiveDeg, Vector3dc cyclicDeg) {
             tilt.fma(height, directions[i]);
         }
 
+        // The plate tilts towards the stronger faces: less pitch on that side. The rotor disk dips where its blades have
+        // less pitch, so its thrust, and the craft, tilt towards the powered face, whatever the rotor.
         return switch (mixing) {
             // least-squares plane through the servo heights: h(d) = mean + (sum h_i d_i) / 2 . d (for 4 servos at 90 degrees)
-            case SERVOS -> new SwashplateState(sum / count, tilt.mul(2.0 / count));
+            case SERVOS -> new SwashplateState(sum / count, tilt.mul(-2.0 / count));
             // full signal on one face gives the full range of tilt
-            case CYCLIC_ONLY -> new SwashplateState(0.0, clampLength(tilt, rangeDeg));
+            case CYCLIC_ONLY -> new SwashplateState(0.0, clampLength(tilt.negate(), rangeDeg));
             case COLLECTIVE_ONLY -> new SwashplateState(max, new Vector3d());
         };
     }
