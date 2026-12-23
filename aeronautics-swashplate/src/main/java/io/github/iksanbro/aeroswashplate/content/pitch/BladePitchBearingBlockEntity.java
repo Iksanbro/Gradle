@@ -3,12 +3,14 @@ package io.github.iksanbro.aeroswashplate.content.pitch;
 import com.simibubi.create.foundation.blockEntity.behaviour.BlockEntityBehaviour;
 import dev.ryanhcode.sable.Sable;
 import dev.ryanhcode.sable.companion.math.Pose3d;
+import dev.ryanhcode.sable.sublevel.ServerSubLevel;
 import dev.ryanhcode.sable.sublevel.SubLevel;
 import dev.simulated_team.simulated.content.blocks.swivel_bearing.SwivelBearingBlock;
 import dev.simulated_team.simulated.content.blocks.swivel_bearing.SwivelBearingBlockEntity;
 import io.github.iksanbro.aeroswashplate.AeroSwashplate;
 import io.github.iksanbro.aeroswashplate.content.rotor.RotorRegistry;
 import io.github.iksanbro.aeroswashplate.content.rotor.SwivelPropellerBearingBlockEntity;
+import io.github.iksanbro.aeroswashplate.foundation.EarlyTicks;
 import io.github.iksanbro.aeroswashplate.foundation.PlateLinks;
 import io.github.iksanbro.aeroswashplate.mixin.SwivelBearingBlockEntityAccessor;
 import net.minecraft.ChatFormatting;
@@ -45,6 +47,7 @@ public class BladePitchBearingBlockEntity extends SwivelBearingBlockEntity {
     private static final byte LINK_ACTIVE = 1;
     private static final byte LINK_MISALIGNED = 2;
 
+    private final EarlyTicks earlyTicks = new EarlyTicks();
     private double trimDegrees;
     private byte link;
 
@@ -61,7 +64,25 @@ public class BladePitchBearingBlockEntity extends SwivelBearingBlockEntity {
     }
 
     @Override
+    public void onLoad() {
+        super.onLoad();
+        EarlyTicks.registerActor(this);
+    }
+
+    /**
+     * Once per tick on a rotor, before Sable moves it: the blade of a rotor that was just loaded is held from the first
+     * moment (see {@link EarlyTicks}).
+     */
+    @Override
+    public void sable$tick(final ServerSubLevel rotor) {
+        if (this.level != null && !this.isRemoved() && this.isAssembled() && !this.assembleNextTick) {
+            this.earlyTicks.tickEarly(this.level.getGameTime(), this::tick);
+        }
+    }
+
+    @Override
     public void tick() {
+        this.earlyTicks.ticked();
         final SwivelBearingBlockEntityAccessor self = (SwivelBearingBlockEntityAccessor) this;
         final double before = self.aeroswashplate$getTargetAngle();
 
@@ -75,6 +96,10 @@ public class BladePitchBearingBlockEntity extends SwivelBearingBlockEntity {
         if (!this.isAssembled()) {
             this.trimDegrees = 0.0;
             this.setLink(LINK_NONE);
+            return;
+        }
+        if (this.earlyTicks.isEarly()) {
+            // just loaded: the pitch it was saved with, until its rotor and the rings are back
             return;
         }
 

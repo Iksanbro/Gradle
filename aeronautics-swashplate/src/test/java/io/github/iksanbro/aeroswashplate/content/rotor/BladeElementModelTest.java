@@ -178,8 +178,8 @@ class BladeElementModelTest {
 
     @Test
     void autorotationDrivesTheRotorWhenDescending() {
-        // slow rotor, fast descent: the in-plane force should push the blade forwards (along -Z)
-        final Vector3d velocity = new Vector3d(0, -8, -6);
+        // a turning rotor on a descending craft: the in-plane force should push the blade forwards (along -Z)
+        final Vector3d velocity = new Vector3d(0, -6, -20);
         final BladeElementModel.Result result = eval(UP, velocity, UP, 0);
         assertTrue(result.force.z < 0, "descending air should drive the blades forwards");
     }
@@ -207,6 +207,37 @@ class BladeElementModelTest {
     }
 
     @Test
+    void aSailAcrossTheFlowIsPushedSquarely() {
+        // a standing rotor on a craft that falls or tilts: the sail hardly moves around the axis, mostly down
+        for (final double pitch : new double[]{-15, 0, 15}) {
+            for (int angle = 50; angle < 90; angle += 5) {
+                final double phi = Math.toRadians(angle);
+                final Vector3d velocity = new Vector3d(0, -10 * Math.sin(phi), -10 * Math.cos(phi));
+                final Vector3d normal = pitchedNormal(pitch);
+                final BladeElementModel.Result result = new BladeElementModel.Result();
+                BladeElementModel.compute(new Vector3d(2, 0, 0), normal, HUB, UP, UP, velocity, 0.0, 1.0,
+                        new BladeElementModel.Params(K, 0.0, 1.0, 1.0), result);
+                assertTrue(result.valid);
+                final double along = result.force.dot(normal);
+                assertEquals(0.0, new Vector3d(result.force).fma(-along, normal).length(), 1e-9 * Math.abs(along) + 1e-9,
+                        "square to the sail, pitch " + pitch + " flow " + angle);
+                assertTrue(result.force.dot(velocity) < 0.0, "the air only slows it");
+            }
+        }
+    }
+
+    @Test
+    void aStandingRotorIsNotSetSpinning() {
+        // sails without pitch, moving down with a little turn: whatever the way of the turn, the air slows it
+        for (final double turn : new double[]{-3.0, -0.5, 0.5, 3.0}) {
+            for (final double down : new double[]{4.0, 10.0, 30.0}) {
+                final BladeElementModel.Result result = eval(UP, new Vector3d(0, -down, turn), UP, 0);
+                assertTrue(result.force.z * turn < 0.0, "down " + down + " turn " + turn + ": " + result.force);
+            }
+        }
+    }
+
+    @Test
     void rotateAboutIsRightHanded() {
         final Vector3d v = new Vector3d(1, 0, 0);
         BladeElementModel.rotateAbout(v, UP, Math.toRadians(90));
@@ -214,5 +245,45 @@ class BladeElementModelTest {
         assertEquals(0.0, v.x, 1e-9);
         assertEquals(0.0, v.y, 1e-9);
         assertEquals(-1.0, v.z, 1e-9);
+    }
+
+    /**
+     * A blade that stands still is a sail like any other on the craft; as long as the rotor turns, nothing changes for it.
+     */
+    @Test
+    void aBladeAtRestIsAnOrdinarySail() {
+        final double drag = 1.75;
+        final Vector3d axis = new Vector3d(0.0, 1.0, 0.0);
+        final Vector3d position = new Vector3d(2.5, 0.0, 0.0);
+        final Vector3d normal = new Vector3d(0.0, Math.cos(0.2), Math.sin(0.2));
+        final BladeElementModel.Result out = new BladeElementModel.Result();
+
+        // falling with the rotor stopped: pushed along the normal, by the drag of the sail
+        final Vector3d falling = new Vector3d(1.0, -9.0, 2.0);
+        BladeElementModel.compute(position, normal, new Vector3d(), axis, axis, falling, 0.0, 1.0, PARAMS, out);
+        final double asBlade = out.force.length();
+        assertEquals(0.0, BladeElementModel.bladeShare(0.0, falling.length()), 1.0e-12);
+        BladeElementModel.rest(normal, falling, axis, 0.0, drag, 1.0, out);
+        final Vector3d expected = new Vector3d(normal).mul(-drag * normal.dot(falling));
+        assertEquals(0.0, out.force.distance(expected), 1.0e-9);
+        assertEquals(expected.y, out.thrust, 1.0e-9);
+        assertTrue(asBlade > 8.0 * out.force.length(), "a blade is held much harder, " + asBlade + " against " + out.force.length());
+
+        // straight down, not a bit of it sideways
+        BladeElementModel.compute(position, axis, new Vector3d(), axis, axis, new Vector3d(0.0, -9.0, 0.0), 0.0, 1.0, PARAMS, out);
+        BladeElementModel.rest(axis, new Vector3d(0.0, -9.0, 0.0), axis, 0.0, drag, 1.0, out);
+        assertEquals(9.0 * drag, out.thrust, 1.0e-9);
+
+        // the rotor turns: at 128 rpm even the innermost sail is a blade, while the craft climbs with 3 m/s
+        assertTrue(BladeElementModel.bladeShare(13.4, 3.0) > 0.99);
+        assertEquals(1.0, BladeElementModel.bladeShare(5.0, 0.0), 0.0);
+        assertEquals(1.0, BladeElementModel.bladeShare(0.0, 0.0), 0.0);
+        double last = 1.0;
+        for (double carried = 0.0; carried < 40.0; carried += 0.5) {
+            final double share = BladeElementModel.bladeShare(10.0, carried);
+            assertTrue(share <= last && last - share < 0.1, "it changes over little by little");
+            last = share;
+        }
+        assertTrue(last < 0.01);
     }
 }

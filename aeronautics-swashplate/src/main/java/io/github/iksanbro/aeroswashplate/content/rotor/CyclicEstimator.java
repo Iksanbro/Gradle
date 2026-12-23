@@ -111,6 +111,35 @@ public final class CyclicEstimator {
         this.cyclicV = (c02 * this.sp + c12 * this.sup + c22 * this.svp) / det;
     }
 
+    /**
+     * @return how far the directions of the samples are spread: 0 for a single blade, 0.5 for two at a right angle, 1 for
+     * two opposite each other or more
+     */
+    public double spread() {
+        if (this.s < 1.0e-9) {
+            return 0.0;
+        }
+        final double mu = this.su / this.s;
+        final double mv = this.sv / this.s;
+        return (this.suu + this.svv) / this.s - mu * mu - mv * mv;
+    }
+
+    /**
+     * @return how well the samples cover the disk: 0 when they lie on one line through it (one or two blades), 0.5 for
+     * three or more blades evenly round it. Without memory a fit is only good for a disk that is covered.
+     */
+    public double coverage() {
+        if (this.s < 1.0e-9) {
+            return 0.0;
+        }
+        final double mu = this.su / this.s;
+        final double mv = this.sv / this.s;
+        final double uu = this.suu / this.s - mu * mu;
+        final double vv = this.svv / this.s - mv * mv;
+        final double uv = this.suv / this.s - mu * mv;
+        return 0.5 * (uu + vv) - Math.hypot(0.5 * (uu - vv), uv);
+    }
+
     public double collective() {
         return this.collective;
     }

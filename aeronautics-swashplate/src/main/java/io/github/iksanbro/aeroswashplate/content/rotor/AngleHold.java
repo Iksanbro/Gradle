@@ -7,12 +7,12 @@ import org.joml.Vector2dc;
  * Holds the angle of a craft with nothing but the cyclic pitch of its rotors, like the attitude hold of a helicopter's
  * autopilot.
  * <p>
- * Cyclic pitch does not set the angle of a craft, it makes a moment that turns it, and it does so late: the blades take
- * the pitch at once (their lift tilts the craft directly for a moment), then the rotor disk leans over and its thrust,
- * acting above the center of mass, takes over. How strong that is depends on the craft: its inertia, its thrust, how high
- * its rotors sit above its center of mass, how fast they turn. Gains that hold one craft steady would shake another. So
- * the gains are worked out for the craft as it is now ({@link Craft}), from the same equations the rotor is simulated
- * with: the ones that bring the angle to its target with the least error and pitch (a linear quadratic regulator).
+ * Cyclic pitch does not set the angle of a craft, it makes a moment that turns it, and it does so late: the rotor disk
+ * leans over first, then its thrust, acting above the center of mass, and the pull of its blades on the hub turn the
+ * craft after it (see {@link RotorDisk}). How strong that is depends on the craft: its inertia, its thrust, how high its
+ * rotors sit above its center of mass, how fast they turn. Gains that hold one craft steady would shake another. So the
+ * gains are worked out for the craft as it is now ({@link Craft}), from the same equations the rotor is simulated with:
+ * the ones that bring the angle to its target with the least error and pitch (a linear quadratic regulator).
  * <p>
  * What the model does not know (a center of mass beside the rotor axis, the air of forward flight) shows up as the craft
  * turning otherwise than predicted. It is estimated ({@link #disturbance}) and held against with a steady pitch.
@@ -62,13 +62,14 @@ public final class AngleHold {
         public double inertiaY;
         public double inertiaXY;
         /**
-         * Moment of the tilted disks: thrust times its height above the center of mass, all rotors [Nm/rad]
+         * Moment of the tilted disks: thrust times its height above the center of mass and the pull of the blades on the
+         * hub, all rotors [Nm/rad]
          */
         public double diskMoment;
         /**
-         * Moment of the blades' own lift while the disk has not followed their pitch yet, all rotors [Nm/rad]
+         * Moment of the blades' own lift that flapping does not take away, all rotors [Nm/rad]: none with flapping 1
          */
-        public double bladeMoment;
+        public double liftMoment;
         /**
          * What slows a turn of the craft, about the two axes and their product: blades that move up and down with it, and
          * whole rotors beside the center of mass that do [Nm s/rad]
@@ -77,11 +78,11 @@ public final class AngleHold {
         public double dampingY;
         public double dampingXY;
         /**
-         * Speed of the rotors, positive [rad/s]
+         * Time constant the disks follow the mast and the cyclic pitch with [s]
          */
-        public double spin;
+        public double diskTime;
         /**
-         * Time constant of the cyclic pitch the disk follows [s]
+         * Time constant of the cyclic pitch the disk follows [s], 0 for at once
          */
         public double fitTime;
         /**
@@ -93,7 +94,7 @@ public final class AngleHold {
          * @return moment per radian of cyclic pitch, once everything has followed
          */
         public double steadyMoment() {
-            return this.diskMoment * this.flapping + this.bladeMoment * (1.0 - this.flapping);
+            return this.diskMoment * this.flapping + this.liftMoment;
         }
 
         public double authority() {
@@ -157,17 +158,14 @@ public final class AngleHold {
      */
     public Vector2dc step(final Craft craft, final Vector2dc error, final Vector2dc rate, final Vector2dc diskPitch,
                           final Vector2dc diskTilt, final boolean grounded, final double timeStep) {
-        if (!(craft.authority() > MIN_AUTHORITY) || !(craft.spin > 0.1) || !finite(error) || !finite(rate)
+        if (!(craft.authority() > MIN_AUTHORITY) || !finite(error) || !finite(rate)
                 || !finite(diskPitch) || !finite(diskTilt)) {
             return this.idle(timeStep);
         }
         this.active = true;
 
-        // Where the disk will be when this pitch acts: the rotor first takes in the last pitch, then moves the disk
-        final double keepFit = Math.exp(-timeStep / craft.fitTime);
-        final double keepDisk = Math.exp(-timeStep * craft.spin / RotorDisk.LAG);
-        final Vector2d fit = new Vector2d(diskPitch).mul(keepFit).fma(1.0 - keepFit, scaled(this.pitch, craft.flapping));
-        final Vector2d disk = new Vector2d(diskTilt).fma(-timeStep, rate).mul(keepDisk).fma(1.0 - keepDisk, fit);
+        final double keepFit = craft.fitTime > 0.0 ? Math.exp(-timeStep / craft.fitTime) : 0.0;
+        final double keepDisk = craft.diskTime > 0.0 ? Math.exp(-timeStep / craft.diskTime) : 0.0;
 
         // the principal axes of the inertia across the mast: the craft turns about each on its own
         final double angle = 0.5 * Math.atan2(2.0 * craft.inertiaXY, craft.inertiaX - craft.inertiaY);
@@ -198,8 +196,8 @@ public final class AngleHold {
             final double e = clamp(error.x() * x + error.y() * y, most);
             final double u = held + k[0] * e
                     - k[1] * (rate.x() * x + rate.y() * y)
-                    - k[2] * (disk.x * x + disk.y * y - craft.flapping * held)
-                    - k[3] * (fit.x * x + fit.y * y - craft.flapping * held);
+                    - k[2] * (diskTilt.x() * x + diskTilt.y() * y - craft.flapping * held)
+                    - k[3] * (diskPitch.x() * x + diskPitch.y() * y - craft.flapping * held);
             wanted.add(u * x, u * y);
         }
         final double length = wanted.length();
@@ -213,8 +211,9 @@ public final class AngleHold {
         this.pitch.set(wanted);
 
         // what the craft should do now, to see next time what else turned it
-        final Vector2d moment = new Vector2d(disk).mul(craft.diskMoment)
-                .fma(craft.bladeMoment, new Vector2d(this.pitch).sub(fit))
+        final Vector2d fit = new Vector2d(diskPitch).mul(keepFit).fma((1.0 - keepFit) * craft.flapping, this.pitch);
+        final Vector2d disk = new Vector2d(diskTilt).fma(-timeStep, rate).mul(keepDisk).fma(1.0 - keepDisk, fit);
+        final Vector2d moment = new Vector2d(disk).mul(craft.diskMoment).fma(craft.liftMoment, this.pitch)
                 .sub(craft.dampingX * rate.x() + craft.dampingXY * rate.y(), craft.dampingXY * rate.x() + craft.dampingY * rate.y());
         this.expectedRate.set(rate);
         for (int i = 0; i < 2; i++) {
@@ -241,32 +240,31 @@ public final class AngleHold {
     /**
      * Moves the gains one step on towards the best ones for the craft as it is now (all the way when they are new).
      * <p>
-     * State of one axis: angle, rate, disk tilt, fitted pitch; input: cyclic pitch. The step of the simulation:
-     * the moment of the disk and the blades changes the rate, the rate the angle; the disk stays where it is in space
-     * and is drawn to the fitted pitch, which takes in the pitch.
+     * State of one axis: angle, rate, and disk tilt and the pitch the disk follows, both of the last step; input: cyclic
+     * pitch. The step of the simulation: the disk takes in the pitch and is drawn to it (the mast has turned on under
+     * it), the moment of the disk changes the rate, the rate the angle.
      */
     private static void solve(final Gains gains, final Craft craft, final double inertia, final double damping, final double keepFit,
                               final double keepDisk, final double dt) {
         final double g = dt / inertia;
-        final double[] rate = {0.0, Math.max(0.0, 1.0 - g * damping), g * craft.diskMoment, -g * craft.bladeMoment};
-        final double rateU = g * craft.bladeMoment;
         final double[][] a = new double[4][4];
         final double[] b = new double[4];
-        a[1] = rate;
-        b[1] = rateU;
-        a[0] = new double[]{1.0, dt * rate[1], dt * rate[2], dt * rate[3]};
-        b[0] = dt * rateU;
         a[3] = new double[]{0.0, 0.0, 0.0, keepFit};
         b[3] = (1.0 - keepFit) * craft.flapping;
+        a[2] = new double[]{0.0, -keepDisk * dt, keepDisk, (1.0 - keepDisk) * a[3][3]};
+        b[2] = (1.0 - keepDisk) * b[3];
         for (int j = 0; j < 4; j++) {
-            a[2][j] = -keepDisk * dt * rate[j] + (1.0 - keepDisk) * a[3][j] + (j == 2 ? keepDisk : 0.0);
+            a[1][j] = g * craft.diskMoment * a[2][j] + (j == 1 ? Math.max(0.0, 1.0 - g * damping) : 0.0);
+            a[0][j] = dt * a[1][j] + (j == 0 ? 1.0 : 0.0);
         }
-        b[2] = -keepDisk * dt * rateU + (1.0 - keepDisk) * b[3];
+        b[1] = g * (craft.diskMoment * b[2] + craft.liftMoment);
+        b[0] = dt * b[1];
 
         // The price of pitch grows with what it can do, so that every craft answers alike, whatever its rotors. Blades
-        // moving up and down with the craft slow its turn: what holds a light craft back, it has to pay for.
+        // moving up and down with the craft and the disk staying behind slow its turn: what holds a craft back, it has to
+        // pay for.
         final double strength = Math.abs(craft.steadyMoment()) / inertia;
-        final double drag = damping / inertia;
+        final double drag = (damping + Math.max(0.0, craft.diskMoment) * craft.diskTime) / inertia;
         final double quick = QUICKNESS * QUICKNESS;
         final double price = Math.max(strength * strength / (quick * (quick + drag * drag)), 1.0e-3);
 
@@ -316,10 +314,6 @@ public final class AngleHold {
             p[1][1] += CALM * CALM;
         }
         gains.warm = true;
-    }
-
-    private static Vector2d scaled(final Vector2dc vector, final double factor) {
-        return new Vector2d(vector).mul(factor);
     }
 
     private static double clamp(final double value, final double most) {

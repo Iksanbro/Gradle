@@ -31,6 +31,7 @@
   "aeroswashplate.rotor.thrust": "Тяга: %s",
   "aeroswashplate.rotor.air_density": "Плотность воздуха: %s от уровня моря",
   "aeroswashplate.rotor.blades": "Работающих парусов: %s",
+  "aeroswashplate.rotor.gyroscope": "Гироскоп: %s Нм на градус наклона",
   "aeroswashplate.rotor.thrust_tilt": "Тяга наклонена на %s° в сторону: %s",
   "aeroswashplate.rotor.tilt": "Момент перекоса: %s, поднимает сторону: %s",
   "aeroswashplate.rotor.swashplate_linked": "Автомат перекоса подключён",

@@ -4,6 +4,7 @@ import dev.ryanhcode.sable.Sable;
 import dev.ryanhcode.sable.sublevel.ServerSubLevel;
 import dev.ryanhcode.sable.sublevel.system.SubLevelPhysicsSystem;
 import io.github.iksanbro.aeroswashplate.AeroSwashplate;
+import io.github.iksanbro.aeroswashplate.foundation.HullTurning;
 import io.github.iksanbro.aeroswashplate.content.swashplate.SwashplateBlockEntity;
 import net.minecraft.server.level.ServerLevel;
 
@@ -26,6 +27,7 @@ public final class RotorAerodynamics {
         if (level == null) {
             return;
         }
+        HullTurning.watch(level, timeStep);
         for (final SwivelPropellerBearingBlockEntity bearing : RotorRegistry.bearings(level)) {
             try {
                 bearing.afterPhysicsStep(timeStep);
@@ -57,6 +59,27 @@ public final class RotorAerodynamics {
                     lastErrorLog = now;
                     AeroSwashplate.LOGGER.error("Rotor at {} failed to compute its aerodynamics", bearing.getBlockPos(), e);
                 }
+            }
+        }
+        turnHulls(bearings, timeStep);
+    }
+
+    /**
+     * Every craft with a rotor on it, once, after all rotors have pushed it (see {@link HullTurning}).
+     */
+    private static void turnHulls(final List<SwivelPropellerBearingBlockEntity> bearings, final double timeStep) {
+        Set<ServerSubLevel> crafts = null;
+        for (final SwivelPropellerBearingBlockEntity bearing : bearings) {
+            if (!bearing.isRemoved() && Sable.HELPER.getContaining(bearing) instanceof final ServerSubLevel craft && !craft.isRemoved()) {
+                if (crafts == null) {
+                    crafts = new LinkedHashSet<>();
+                }
+                crafts.add(craft);
+            }
+        }
+        if (crafts != null) {
+            for (final ServerSubLevel craft : crafts) {
+                HullTurning.prepare(craft, timeStep);
             }
         }
     }

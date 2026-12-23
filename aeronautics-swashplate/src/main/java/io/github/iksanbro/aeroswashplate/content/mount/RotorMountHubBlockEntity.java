@@ -62,6 +62,11 @@ public class RotorMountHubBlockEntity extends CompactRotorHubBlockEntity {
 
     private final List<BladeHinge> hinges = new ArrayList<>();
     /**
+     * Whether the links of the blades have been found since the hub was loaded, and how often they were looked for
+     */
+    private boolean driversKnown;
+    private int driverSearches;
+    /**
      * The blades as a spinning disk (see {@link #updateBladeMass}): their mass [kpg], the height of their center of mass
      * above the hub center along the axis [m], their moment of inertia about the axis and about an axis across it
      * through that center, averaged over a turn [kpg m^2]
@@ -70,6 +75,11 @@ public class RotorMountHubBlockEntity extends CompactRotorHubBlockEntity {
     private double bladeHeight;
     private double bladeAxialInertia;
     private double bladeCrossInertia;
+    /**
+     * Half the sum over the blades of mass, distance of its center from its hinge and distance of the hinge from the axis
+     * (see {@link io.github.iksanbro.aeroswashplate.content.rotor.RotorDisk#hubStiffness}) [kpg m^2]
+     */
+    private double bladeHubMoment;
 
     public RotorMountHubBlockEntity(final BlockEntityType<?> type, final BlockPos pos, final BlockState state) {
         super(type, pos, state);
@@ -118,8 +128,11 @@ public class RotorMountHubBlockEntity extends CompactRotorHubBlockEntity {
         }
         this.ensureHinges();
         this.updateBladeMass(level);
-        if (level.getGameTime() % 10 == 0) {
+        // (just loaded: at once, else the blades would stand without pitch until the next look for their links)
+        if (!this.driversKnown || level.getGameTime() % 10 == 0) {
             this.findDrivers();
+        }
+        if (level.getGameTime() % 10 == 0) {
             // for the goggles
             this.sendData();
         }
@@ -150,6 +163,7 @@ public class RotorMountHubBlockEntity extends CompactRotorHubBlockEntity {
         double height = 0.0;
         final List<Vector3d> offsets = new ArrayList<>();
         final List<MassData> masses = new ArrayList<>();
+        double hubMoment = 0.0;
         for (final BladeHinge hinge : this.hinges) {
             final ServerSubLevel blade = subLevel(level, hinge.blade);
             final MassData data = blade != null ? blade.getMassTracker() : null;
@@ -163,7 +177,11 @@ public class RotorMountHubBlockEntity extends CompactRotorHubBlockEntity {
             height += data.getMass() * offset.dot(axis);
             offsets.add(offset);
             masses.add(data);
+            final Vector3d out = normal(hinge.side);
+            final double arm = new Vector3d(hinge.rotorAnchor).sub(hubCenter).dot(out);
+            hubMoment += 0.5 * data.getMass() * arm * Math.max(0.0, offset.dot(out) - arm);
         }
+        this.bladeHubMoment = hubMoment;
         if (!(mass > 0.0)) {
             this.bladeMass = 0.0;
             return;
@@ -211,6 +229,14 @@ public class RotorMountHubBlockEntity extends CompactRotorHubBlockEntity {
      */
     public double getBladeAxialInertia() {
         return this.bladeAxialInertia;
+    }
+
+    /**
+     * @return how hard the pull of the blades outwards turns the craft after their disk, over the square of the speed (see
+     * {@link io.github.iksanbro.aeroswashplate.content.rotor.RotorDisk#hubStiffness}) [kpg m^2]
+     */
+    public double getBladeHubMoment() {
+        return this.bladeHubMoment;
     }
 
     /**
@@ -300,11 +326,13 @@ public class RotorMountHubBlockEntity extends CompactRotorHubBlockEntity {
         if (level == null) {
             return;
         }
+        boolean all = true;
         for (final BladeHinge hinge : this.hinges) {
             hinge.driver = null;
             hinge.driverLink = null;
             final ServerSubLevel blade = subLevel(level, hinge.blade);
             if (blade == null) {
+                all = false;
                 continue;
             }
             search:
@@ -315,6 +343,7 @@ public class RotorMountHubBlockEntity extends CompactRotorHubBlockEntity {
                     }
                     for (final Link link : connector.getLinks()) {
                         final BlockEntity other = connector.resolve(link);
+                        all &= other != null;
                         // a link to another point of the same blade can not turn it
                         if (other != null && Sable.HELPER.getContaining(other) != blade) {
                             hinge.driver = connector;
@@ -325,6 +354,8 @@ public class RotorMountHubBlockEntity extends CompactRotorHubBlockEntity {
                 }
             }
         }
+        // (a link whose other end is gone or not loaded is not looked for in every tick for ever)
+        this.driversKnown = all || ++this.driverSearches >= 20;
     }
 
     /**

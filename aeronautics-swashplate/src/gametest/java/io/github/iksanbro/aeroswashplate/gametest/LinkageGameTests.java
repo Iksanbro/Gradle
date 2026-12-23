@@ -115,8 +115,11 @@ public final class LinkageGameTests {
             final var container = dev.ryanhcode.sable.api.sublevel.SubLevelContainer.getContainer(helper.getLevel());
             helper.assertTrue(mount.isAssembled() && mount.getHub() != null, "the rotor should be assembled");
             final var rotor = (dev.ryanhcode.sable.sublevel.ServerSubLevel) container.getSubLevel(mount.getSubLevelID());
+            // (with anything else that happens to touch them: other tests run next to this one)
             final var before = dev.ryanhcode.sable.api.SubLevelHelper.getLoadingDependencyChain(rotor);
-            helper.assertTrue(before.size() == 5, "the rotor and its four blades are saved together, got " + before.size());
+            final long blades = mount.getHub().getHinges().stream()
+                    .filter(hinge -> before.contains((dev.ryanhcode.sable.sublevel.ServerSubLevel) container.getSubLevel(hinge.blade()))).count();
+            helper.assertTrue(blades == 4 && before.contains(rotor), "the rotor and its four blades are saved together, got " + blades + " of " + before.size());
             container.getSubLevel(mount.getHub().getHinges().get(0).blade()).markRemoved();
             container.getHoldingChunkMap().moveToUnloaded(rotor, new net.minecraft.world.level.ChunkPos(mount.getBlockPos()));
             helper.assertTrue(rotor.isRemoved(), "the rotor should be unloaded");

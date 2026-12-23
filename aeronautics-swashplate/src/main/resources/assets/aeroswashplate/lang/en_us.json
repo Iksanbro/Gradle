@@ -31,6 +31,7 @@
   "aeroswashplate.rotor.thrust": "Thrust: %s",
   "aeroswashplate.rotor.air_density": "Air density: %s of sea level",
   "aeroswashplate.rotor.blades": "Working sails: %s",
+  "aeroswashplate.rotor.gyroscope": "Gyroscope: %s Nm per degree of tilt",
   "aeroswashplate.rotor.thrust_tilt": "Thrust tilted by %s° towards the %s",
   "aeroswashplate.rotor.tilt": "Tilting moment: %s, lifts the %s side",
   "aeroswashplate.rotor.swashplate_linked": "Swashplate connected",

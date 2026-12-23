@@ -4,7 +4,9 @@ import com.simibubi.create.content.kinetics.base.KineticBlockEntity;
 import com.simibubi.create.content.kinetics.base.RotatedPillarKineticBlock;
 import com.simibubi.create.content.kinetics.transmission.SplitShaftBlockEntity;
 import dev.ryanhcode.sable.Sable;
+import dev.ryanhcode.sable.api.block.BlockEntitySubLevelActor;
 import dev.ryanhcode.sable.api.sublevel.SubLevelContainer;
+import dev.ryanhcode.sable.sublevel.ServerSubLevel;
 import dev.ryanhcode.sable.sublevel.SubLevel;
 import io.github.iksanbro.aeroswashplate.content.linkage.Link;
 import io.github.iksanbro.aeroswashplate.content.linkage.LinkClientHelper;
@@ -14,6 +16,7 @@ import io.github.iksanbro.aeroswashplate.content.linkage.LinkManager;
 import io.github.iksanbro.aeroswashplate.content.linkage.LinkPoint;
 import io.github.iksanbro.aeroswashplate.content.linkage.LinkRegistry;
 import io.github.iksanbro.aeroswashplate.content.rotor.SwivelPropellerBearingBlockEntity;
+import io.github.iksanbro.aeroswashplate.foundation.EarlyTicks;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.HolderLookup;
@@ -36,7 +39,7 @@ import java.util.function.BiPredicate;
  * A ring of the swashplate on the rotor shaft (the lower ring tilts, the upper ring moves up and down and turns with
  * the rotor). Pitch links from connectors attach to it: the joint at an azimuth on the ring is where a link ends.
  */
-public abstract class RingBlockEntity extends SplitShaftBlockEntity implements LinkPoint, FrequencyInputs {
+public abstract class RingBlockEntity extends SplitShaftBlockEntity implements LinkPoint, FrequencyInputs, BlockEntitySubLevelActor {
     /**
      * Radius of the turning ring where pitch links attach [blocks]
      */
@@ -63,6 +66,7 @@ public abstract class RingBlockEntity extends SplitShaftBlockEntity implements L
      */
     private static final int SETTLE_TICKS = 20;
     private int settleTicks;
+    private final EarlyTicks earlyTicks = new EarlyTicks();
 
     private UUID ringId = UUID.randomUUID();
     private double followerOffset;
@@ -78,7 +82,29 @@ public abstract class RingBlockEntity extends SplitShaftBlockEntity implements L
     }
 
     @Override
+    public void onLoad() {
+        super.onLoad();
+        EarlyTicks.registerActor(this);
+        if (!this.isRemoved()) {
+            // links find it from the first tick on
+            this.register();
+        }
+    }
+
+    /**
+     * Once per tick on a craft, before Sable moves it: the rings of a craft that was just loaded give their pitch from the
+     * first moment (see {@link EarlyTicks}).
+     */
+    @Override
+    public void sable$tick(final ServerSubLevel craft) {
+        if (this.level != null && !this.isRemoved()) {
+            this.earlyTicks.tickEarly(this.level.getGameTime(), this::tick);
+        }
+    }
+
+    @Override
     public void tick() {
+        this.earlyTicks.ticked();
         super.tick();
         if (this.settleTicks > 0 && this.level != null && !this.level.isClientSide) {
             this.settleTicks--;

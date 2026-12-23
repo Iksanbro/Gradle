@@ -64,6 +64,14 @@ public class LinkConnectorBlockEntity extends SmartBlockEntity
     }
 
     @Override
+    public void onLoad() {
+        super.onLoad();
+        if (!this.isRemoved()) {
+            this.register();
+        }
+    }
+
+    @Override
     public void tick() {
         super.tick();
         if (!this.registered || this.level != null && this.level.getGameTime() % 20 == 0) {

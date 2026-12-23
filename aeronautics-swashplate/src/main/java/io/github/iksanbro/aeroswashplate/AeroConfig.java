@@ -14,6 +14,7 @@ public final class AeroConfig {
     public static final ModConfigSpec.DoubleValue INDUCED_DRAG;
     public static final ModConfigSpec.DoubleValue IN_PLANE_FACTOR;
     public static final ModConfigSpec.DoubleValue FLAPPING;
+    public static final ModConfigSpec.DoubleValue GYROSCOPE;
     public static final ModConfigSpec.IntValue MAX_BLADE_ELEMENTS;
 
     public static final ModConfigSpec.DoubleValue PROPELLER_BEARING_STRESS;
@@ -35,7 +36,8 @@ public final class AeroConfig {
                 .comment("Drag of a sail at zero angle of attack, relative to its lift at 10 degrees.")
                 .defineInRange("profile_drag", 0.02, 0.0, 10.0);
         INDUCED_DRAG = builder
-                .comment("Additional drag, multiplied by sin^2 of the angle of attack.")
+                .comment("Additional drag, multiplied by sin^2 of the angle of attack. A stalled sail (beyond 15 to 30 degrees) is",
+                        "pushed squarely, like any plate: at least 2 there.")
                 .defineInRange("induced_drag", 1.0, 0.0, 10.0);
         IN_PLANE_FACTOR = builder
                 .comment("Multiplier of the aerodynamic force in the rotor plane (drag torque).",
@@ -50,6 +52,14 @@ public final class AeroConfig {
                         "1: the blade tilt steers the thrust directly. 0: a rigid rotor, the cyclic pitch only makes a",
                         "tilting moment and the whole aircraft has to tilt to change the thrust direction.")
                 .defineInRange("flapping", 1.0, 0.0, 1.0);
+        GYROSCOPE = builder
+                .comment("How strongly the blades of a rotor mount act as a gyroscope, relative to their mass.",
+                        "The disk of the blades keeps its plane when something tilts the craft, and their centrifugal force pulls",
+                        "the craft after it, by the square of the speed: the faster the rotor the steadier the craft, and the",
+                        "better it answers cyclic pitch. Sails are very light for the force they make: 1 is their real mass, the",
+                        "default gives a rotor at 128 RPM the proportions of a real helicopter's (Lock number about 8).",
+                        "0: no gyroscope.")
+                .defineInRange("gyroscope", 9.0, 0.0, 100.0);
         MAX_BLADE_ELEMENTS = builder
                 .comment("Maximum number of sails evaluated per rotor (performance limit).")
                 .defineInRange("max_blade_elements", 1024, 1, 65536);
@@ -93,6 +103,10 @@ public final class AeroConfig {
 
     public static double flapping() {
         return SPEC.isLoaded() ? FLAPPING.get() : 1.0;
+    }
+
+    public static double gyroscope() {
+        return SPEC.isLoaded() ? GYROSCOPE.get() : 9.0;
     }
 
     public static int maxBladeElements() {

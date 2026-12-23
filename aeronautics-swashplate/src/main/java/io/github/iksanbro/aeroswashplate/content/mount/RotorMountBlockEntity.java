@@ -150,6 +150,12 @@ public class RotorMountBlockEntity extends CompactRotorBearingBlockEntity {
     }
 
     @Override
+    protected double carriedHubMoment() {
+        final RotorMountHubBlockEntity hub = this.getHub();
+        return hub != null ? hub.getBladeHubMoment() : 0.0;
+    }
+
+    @Override
     public void tick() {
         super.tick();
         if (this.getLevel() instanceof ServerLevel) {

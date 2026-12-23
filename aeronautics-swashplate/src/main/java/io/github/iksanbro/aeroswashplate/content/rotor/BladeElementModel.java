@@ -20,9 +20,16 @@ import org.joml.Vector3dc;
  * no pitch makes no thrust, and negative collective pitch reverses the thrust, like the rotor of an aerobatic
  * helicopter.
  * <p>
+ * As long as the flow follows the sail, part of its lift pulls it forward: that drives an autorotating rotor. A sail that
+ * stands across the flow has stalled, the air pushes it squarely, like any plate. (Without the stall a craft that fell or
+ * tilted with its rotors standing still was set spinning by its own blades.)
+ * <p>
  * Like Sable's sail lift and Aeronautics' propellers, the force scales <b>linearly</b> with speed (not quadratically),
  * which keeps rotors at different RPM well behaved. Lift uses the flat plate curve {@code CL = sin(2 alpha)} normalised
  * so that an element at {@link #REFERENCE_PITCH} produces exactly {@code liftPerSpeed * speed}.
+ * <p>
+ * This holds for sails that the rotor swings around. Blades that stand still are sails like any other on the craft, and the
+ * air holds those much less ({@link #rest}): a craft falls when its motor stops.
  * <p>
  * This class has no Minecraft dependencies so it can be unit tested.
  */
@@ -36,15 +43,37 @@ public final class BladeElementModel {
      * Angle of attack at which a sail produces {@code liftPerSpeed} per m/s [rad]
      */
     public static final double REFERENCE_PITCH = Math.toRadians(10.0);
+    /**
+     * Angles of attack at which the flow begins to let go of a sail and at which it has [rad], as sin^2
+     */
+    private static final double STALL_BEGINS = square(Math.sin(Math.toRadians(15.0)));
+    private static final double STALLED = square(Math.sin(Math.toRadians(30.0)));
+    /**
+     * Drag multiplier of sin^2 of the angle of attack with which lift and drag together are square to the sail
+     */
+    private static final double SQUARE_PUSH = 2.0;
 
     private BladeElementModel() {
+    }
+
+    private static double square(final double value) {
+        return value * value;
+    }
+
+    /**
+     * @return how far the flow has let go of a sail: 0 it follows it, 1 it has
+     */
+    static double stall(final double sinSquared) {
+        final double t = Math.max(0.0, Math.min(1.0, (sinSquared - STALL_BEGINS) / (STALLED - STALL_BEGINS)));
+        return t * t * (3.0 - 2.0 * t);
     }
 
     /**
      * @param liftPerSpeed  force produced by one element at {@link #REFERENCE_PITCH}, per m/s of element speed
      *                      [pN / (m/s)]
      * @param profileDrag   drag coefficient at zero angle of attack (relative to the lift normalisation)
-     * @param inducedDrag   additional drag coefficient multiplied by {@code sin^2(alpha)}
+     * @param inducedDrag   additional drag coefficient multiplied by {@code sin^2(alpha)}, while the flow follows the
+     *                      sail; a stalled sail is pushed squarely, that is at least 2
      * @param inPlaneFactor multiplier for the force component in the rotor plane (drag torque / torque reaction).
      *                      0 disables torque reaction and autorotation, 1 is physical.
      */
@@ -210,7 +239,9 @@ public final class BladeElementModel {
         final double speed = Math.sqrt(vx * vx + vy * vy);
         final double sinAlpha = Math.sin(alpha);
         final double liftCoefficient = Math.sin(2.0 * alpha);
-        final double dragCoefficient = params.profileDrag() + params.inducedDrag() * sinAlpha * sinAlpha;
+        final double sinSquared = sinAlpha * sinAlpha;
+        final double induced = params.inducedDrag() + stall(sinSquared) * Math.max(0.0, SQUARE_PUSH - params.inducedDrag());
+        final double dragCoefficient = params.profileDrag() + induced * sinSquared;
 
         final double scale = params.liftPerSpeed() * speed * params.normalisation() * airPressure;
         final double lift = scale * liftCoefficient;
@@ -229,6 +260,37 @@ public final class BladeElementModel {
         out.thrustSlope = scale * 2.0 * Math.cos(2.0 * alpha) * ux;
         out.valid = true;
         return true;
+    }
+
+    /**
+     * How much of a blade a sail is: 1 as long as the rotor moves it much faster than the craft does, 0 for a sail that is
+     * only carried along by the craft.
+     *
+     * @param turning speed the rotor gives the sail [m/s]
+     * @param carried speed the craft gives it [m/s]
+     */
+    public static double bladeShare(final double turning, final double carried) {
+        final double byRotor = turning * turning * turning * turning;
+        final double byCraft = carried * carried * carried * carried;
+        return byCraft > 0.0 ? byRotor / (byRotor + byCraft) : 1.0;
+    }
+
+    /**
+     * Mixes the force of a sail that works as a blade, as it is in {@code out}, with that of the same sail at rest: Sable
+     * pushes a symmetric sail squarely, by its drag times the speed at which the air meets it.
+     *
+     * @param normal      world normal of the plate (unit length, sign does not matter)
+     * @param velocity    velocity of the element relative to the air [m/s]
+     * @param share       how much of a blade it is, see {@link #bladeShare}
+     * @param drag        drag of the sail at rest [pN / (m/s)]
+     * @param airPressure air pressure multiplier (1 at sea level)
+     */
+    public static void rest(final Vector3dc normal, final Vector3dc velocity, final Vector3dc thrustRef, final double share,
+                            final double drag, final double airPressure, final Result out) {
+        out.force.mul(share).fma(-(1.0 - share) * drag * airPressure * normal.dot(velocity), normal);
+        out.thrust = out.force.dot(thrustRef);
+        out.thrustSlope *= share;
+        out.valid = true;
     }
 
     /**

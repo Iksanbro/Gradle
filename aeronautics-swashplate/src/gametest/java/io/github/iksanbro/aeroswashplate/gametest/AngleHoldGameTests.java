@@ -438,7 +438,7 @@ public final class AngleHoldGameTests {
                 });
     }
 
-    private static void forceChunks(final GameTestHelper helper, final BlockPos around, final boolean forced) {
+    static void forceChunks(final GameTestHelper helper, final BlockPos around, final boolean forced) {
         final BlockPos here = helper.absolutePos(around);
         for (int x = -5; x <= 5; x++) {
             for (int z = -5; z <= 5; z++) {
@@ -450,7 +450,14 @@ public final class AngleHoldGameTests {
     /**
      * Moves the craft with its rotors and blades up as they are
      */
-    private static void lift(final ServerLevel level, final ServerSubLevel craft, final List<RotorMountBlockEntity> mounts, final double height) {
+    static void lift(final ServerLevel level, final ServerSubLevel craft, final List<RotorMountBlockEntity> mounts, final double height) {
+        shift(level, craft, mounts, new Vector3d(0.0, height, 0.0));
+    }
+
+    /**
+     * Puts a craft with its rotors and blades somewhere else, moving and turning as it is.
+     */
+    static void shift(final ServerLevel level, final ServerSubLevel craft, final List<RotorMountBlockEntity> mounts, final Vector3d way) {
         final var container = SubLevelContainer.getContainer(level);
         final List<ServerSubLevel> parts = new ArrayList<>(List.of(craft));
         for (final RotorMountBlockEntity mount : mounts) {
@@ -460,7 +467,7 @@ public final class AngleHoldGameTests {
             }
         }
         for (final ServerSubLevel part : parts) {
-            RigidBodyHandle.of(part).teleport(new Vector3d(part.logicalPose().position()).add(0.0, height, 0.0), new Quaterniond(part.logicalPose().orientation()));
+            RigidBodyHandle.of(part).teleport(new Vector3d(part.logicalPose().position()).add(way), new Quaterniond(part.logicalPose().orientation()));
         }
     }
 

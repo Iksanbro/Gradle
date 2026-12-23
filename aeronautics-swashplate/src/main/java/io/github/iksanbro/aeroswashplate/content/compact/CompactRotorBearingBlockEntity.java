@@ -32,6 +32,7 @@ import net.minecraft.core.Direction;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.sounds.SoundSource;
+import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.entity.BlockEntity;
@@ -62,15 +63,29 @@ import java.util.List;
  */
 public class CompactRotorBearingBlockEntity extends SwivelPropellerBearingBlockEntity {
     /**
-     * How fast the rotor follows a change of the shaft speed: from standstill to the speed of the shaft in about this
-     * many ticks. A rotor that jumped to full speed in one tick would be yanked by its stiff servo, and the physics would
-     * not do that alike for the two rotors of a coaxial pair: the craft would get a kick. Real rotors spin up gently.
+     * How fast the rotor follows a change of the shaft speed: from standstill to the speed of the shaft, or from that speed
+     * to a stop, in this many ticks. A rotor that jumped to full speed in one tick would be yanked by its stiff servo, and
+     * the physics would not do that alike for the two rotors of a coaxial pair: the craft would get a kick. Real rotors spin
+     * up gently.
      */
     private static final double SPIN_UP_TICKS = 20.0;
     /**
      * Speed the rotor is driven at now [RPM], following the shaft
      */
     private double rotorSpeed;
+    /**
+     * The shaft speed it follows, and by how much it changes its own in a tick to get there [RPM]
+     */
+    private float followed = Float.NaN;
+    private double change;
+    /**
+     * How far the rotor hangs behind the angle its servo turns it to [deg]
+     */
+    private double servoLag;
+    /**
+     * Just loaded: the servo goes on from where the rotor stands, see {@link #resumeServo}
+     */
+    private boolean resume;
 
     public CompactRotorBearingBlockEntity(final BlockEntityType<?> type, final BlockPos pos, final BlockState state) {
         super(type, pos, state);
@@ -94,6 +109,9 @@ public class CompactRotorBearingBlockEntity extends SwivelPropellerBearingBlockE
 
     @Override
     public void tick() {
+        if (this.level != null && !this.level.isClientSide && this.isAssembled()) {
+            this.resumeServo();
+        }
         super.tick();
 
         final Level level = this.getLevel();
@@ -101,7 +119,9 @@ public class CompactRotorBearingBlockEntity extends SwivelPropellerBearingBlockE
             return;
         }
         if (!this.isAssembled()) {
+            this.resume = false;
             this.rotorSpeed = 0.0;
+            this.followed = Float.NaN;
             return;
         }
         this.claimHub(level);
@@ -113,8 +133,12 @@ public class CompactRotorBearingBlockEntity extends SwivelPropellerBearingBlockE
         // Not limited like the cogwheel of a swivel bearing: the rotor keeps up with any shaft speed of Create
         final SwivelBearingBlockEntityAccessor self = (SwivelBearingBlockEntityAccessor) this;
         final float shaft = this.getSpeed();
-        final double change = Math.max(1.0, Math.abs(shaft) / SPIN_UP_TICKS);
-        this.rotorSpeed += Math.max(-change, Math.min(change, shaft - this.rotorSpeed));
+        if (shaft != this.followed) {
+            // (by the faster of the two: a shaft that stops takes its rotor along, which else would carry the craft on)
+            this.change = Math.max(1.0, Math.max(Math.abs(shaft), Math.abs(this.rotorSpeed)) / SPIN_UP_TICKS);
+            this.followed = shaft;
+        }
+        this.rotorSpeed += Math.max(-this.change, Math.min(this.change, shaft - this.rotorSpeed));
         final double speed = this.rotorSpeed;
         if (speed == 0.0) {
             return;
@@ -125,6 +149,25 @@ public class CompactRotorBearingBlockEntity extends SwivelPropellerBearingBlockE
         final double step = convertToAngular((float) speed) * facing.getAxisDirection().getStep();
         self.aeroswashplate$setTargetAngle((self.aeroswashplate$getTargetAngle() + step) % 360.0);
         this.wakeUp(level);
+    }
+
+    /**
+     * A craft can be saved between the tick of its blocks and the step that moves it: the angle the servo turns the rotor to
+     * was then a tick ahead of the rotor (77 degrees at 256 RPM), and after loading the rotor raced after it, with three
+     * times the thrust for a moment. A rotor that was just loaded goes on from the angle it stands at.
+     */
+    private void resumeServo() {
+        final double angle = this.rotorAngleDegrees();
+        if (Double.isNaN(angle)) {
+            return;
+        }
+        final SwivelBearingBlockEntityAccessor self = (SwivelBearingBlockEntityAccessor) this;
+        if (this.resume) {
+            this.resume = false;
+            self.aeroswashplate$setTargetAngle((angle + this.servoLag) % 360.0);
+        } else {
+            this.servoLag = Mth.wrapDegrees(self.aeroswashplate$getTargetAngle() - angle);
+        }
     }
 
     /**
@@ -154,9 +197,9 @@ public class CompactRotorBearingBlockEntity extends SwivelPropellerBearingBlockE
             return;
         }
         plate.setParent(this);
-        // the hub does this itself as it ticks; a hub whose plot came back from disk may not tick at once
-        if (plate instanceof final CompactRotorHubBlockEntity hub && level.getGameTime() % 10 == 5) {
-            hub.registerAsActor();
+        // a hub whose plot came back from disk does not tick at once
+        if (plate instanceof final CompactRotorHubBlockEntity hub) {
+            hub.tickEarly();
         }
     }
 
@@ -303,6 +346,7 @@ public class CompactRotorBearingBlockEntity extends SwivelPropellerBearingBlockE
         super.write(tag, registries, clientPacket);
         if (!clientPacket) {
             tag.putDouble("RotorSpeed", this.rotorSpeed);
+            tag.putDouble("ServoLag", this.servoLag);
         }
     }
 
@@ -312,6 +356,10 @@ public class CompactRotorBearingBlockEntity extends SwivelPropellerBearingBlockE
         if (!clientPacket) {
             // a rotor loaded at speed keeps that speed
             this.rotorSpeed = tag.getDouble("RotorSpeed");
+            if (tag.contains("ServoLag")) {
+                this.servoLag = tag.getDouble("ServoLag");
+                this.resume = true;
+            }
         }
     }
 }

@@ -317,9 +317,10 @@ public class SwashplateBlockEntity extends RingBlockEntity {
     private boolean sampleRotors(final List<SwivelPropellerBearingBlockEntity> bearings, final ServerSubLevel craft, final double timeStep) {
         final Pose3d pose = craft.logicalPose();
         double disk = 0.0;
-        double blades = 0.0;
+        double lifted = 0.0;
+        double diskTime = 0.0;
+        double cyclicTime = 0.0;
         final Vector3d damping = new Vector3d();
-        double spin = 0.0;
         double weights = 0.0;
         double lift = 0.0;
         final Vector3d tilt = new Vector3d();
@@ -343,19 +344,20 @@ public class SwashplateBlockEntity extends RingBlockEntity {
                 ring.holdSense = sense;
                 flipped = true;
             }
-            final Vector3d from = new Vector3d(this.sample.at).sub(pose.position());
-            final double arm = from.dot(this.sample.axis);
+            final double arm = this.sample.from.dot(this.sample.axis);
             // a rotor beside the center of mass goes up and down when the craft turns
-            final Vector3d beside = pose.transformNormalInverse(from.cross(this.sample.axis, new Vector3d()));
+            final Vector3d beside = pose.transformNormalInverse(this.sample.from.cross(this.sample.axis, new Vector3d()));
             damping.add(this.sample.climbDamping * beside.x * beside.x + this.sample.turnDamping,
                     this.sample.climbDamping * beside.x * beside.z,
                     this.sample.climbDamping * beside.z * beside.z + this.sample.turnDamping);
-            final double moment = this.sample.thrust * arm;
+            // the thrust leans with the disk, and the blades pull the hub after it
+            final double moment = this.sample.thrust * arm + this.sample.hubStiffness;
             // the disks of a coaxial pair lean alike; one that does little counts little
             final double weight = Math.abs(moment) + 1.0e-3 * this.sample.bladeMoment + 1.0e-6;
             disk += moment;
-            blades += this.sample.bladeMoment;
-            spin += weight * this.sample.spin;
+            lifted += this.sample.bladeMoment * (1.0 - AeroConfig.flapping());
+            diskTime += weight * this.sample.diskTime;
+            cyclicTime += weight * this.sample.cyclicTime;
             tilt.fma(weight, this.sample.diskTilt);
             followed.fma(weight, this.sample.diskPitch);
             weights += weight;
@@ -372,12 +374,12 @@ public class SwashplateBlockEntity extends RingBlockEntity {
         // the thrust flutters with every gust: the gains need not
         final double keep = this.holdCraftValid ? Math.exp(-timeStep / 0.15) : 0.0;
         this.holdCraft.diskMoment = this.holdCraft.diskMoment * keep + disk * (1.0 - keep);
-        this.holdCraft.bladeMoment = this.holdCraft.bladeMoment * keep + blades * (1.0 - keep);
+        this.holdCraft.liftMoment = this.holdCraft.liftMoment * keep + lifted * (1.0 - keep);
         this.holdCraft.dampingX = this.holdCraft.dampingX * keep + damping.x * (1.0 - keep);
         this.holdCraft.dampingXY = this.holdCraft.dampingXY * keep + damping.y * (1.0 - keep);
         this.holdCraft.dampingY = this.holdCraft.dampingY * keep + damping.z * (1.0 - keep);
-        this.holdCraft.spin = spin / weights;
-        this.holdCraft.fitTime = SwivelPropellerBearingBlockEntity.CYCLIC_TIME_CONSTANT;
+        this.holdCraft.diskTime = diskTime / weights;
+        this.holdCraft.fitTime = cyclicTime / weights;
         this.holdCraft.flapping = AeroConfig.flapping();
         this.holdLift = lift;
         this.holdCraftValid = true;
