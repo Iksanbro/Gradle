@@ -20,6 +20,7 @@ import io.github.iksanbro.aeroswashplate.content.linkage.LinkRegistry;
 import io.github.iksanbro.aeroswashplate.content.mount.BladeHinge;
 import io.github.iksanbro.aeroswashplate.content.mount.RotorMountBlockEntity;
 import io.github.iksanbro.aeroswashplate.content.mount.RotorMountHubBlockEntity;
+import io.github.iksanbro.aeroswashplate.content.swashplate.InputRingBlockEntity;
 import io.github.iksanbro.aeroswashplate.content.swashplate.RingBlockEntity;
 import io.github.iksanbro.aeroswashplate.content.swashplate.SwashplateBlockEntity;
 import net.minecraft.core.BlockPos;
@@ -607,7 +608,7 @@ public final class LinkageGameTests {
         final BlockPos upperPos = new BlockPos(2, 2, 2);
         helper.setBlock(upperPos, AeroRegistry.UPPER_RING.get().defaultBlockState().setValue(RotatedPillarKineticBlock.AXIS, Direction.Axis.Y));
         addMotor(helper, upperPos.below(), 0);
-        helper.setBlock(upperPos.east(), Blocks.REDSTONE_BLOCK);
+        helper.setBlock(upperPos.north(), Blocks.REDSTONE_BLOCK);
         final io.github.iksanbro.aeroswashplate.content.swashplate.UpperRingBlockEntity upper = helper.getBlockEntity(upperPos);
         helper.startSequence()
                 .thenExecuteAfter(20, () -> {
@@ -651,8 +652,8 @@ public final class LinkageGameTests {
                     final Direction north = Direction.NORTH;
                     lower.getLink(north).setFrequency(true, red);
                     lower.getLink(north).setFrequency(false, blue);
-                    upper.getLink().setFrequency(true, red);
-                    upper.getLink().setFrequency(false, blue);
+                    upper.getPlus().setFrequency(true, red);
+                    upper.getPlus().setFrequency(false, blue);
                     // direct redstone on the east side of the lower ring at the same time
                     helper.setBlock(lowerPos.east(), Blocks.REDSTONE_BLOCK);
                 })
@@ -973,6 +974,7 @@ public final class LinkageGameTests {
         helper.setBlock(lowerPos, AeroRegistry.SWASHPLATE.get().defaultBlockState().setValue(RotatedPillarKineticBlock.AXIS, Direction.Axis.Y));
         helper.setBlock(upperPos, AeroRegistry.UPPER_RING.get().defaultBlockState().setValue(RotatedPillarKineticBlock.AXIS, Direction.Axis.Y));
         addMotor(helper, lowerPos.below(), 16);
+        ((InputRingBlockEntity) helper.getBlockEntity(upperPos)).setPlusSide(Direction.EAST);
         helper.setBlock(upperPos.east(), Blocks.REDSTONE_BLOCK);
         helper.setBlock(lowerPos.north(), Blocks.REDSTONE_BLOCK);
         helper.startSequence()
@@ -1098,6 +1100,7 @@ public final class LinkageGameTests {
                 .thenExecuteAfter(40, () -> {
                     for (int k = 0; k < 2; k++) {
                         thrust[k][1] = ((RotorMountBlockEntity) helper.getBlockEntity(mounts[k])).getRotorThrust();
+                        ((InputRingBlockEntity) helper.getBlockEntity(mounts[k].below())).setPlusSide(Direction.EAST);
                         helper.setBlock(mounts[k].below().east(), Blocks.REDSTONE_BLOCK);
                     }
                 })
@@ -1131,7 +1134,8 @@ public final class LinkageGameTests {
         final BlockPos upperPos = lowerPos.east();
         final BlockPos mountPos = upperPos.east();
         helper.setBlock(lowerPos, AeroRegistry.SWASHPLATE.get().defaultBlockState().setValue(RotatedPillarKineticBlock.AXIS, Direction.Axis.X));
-        helper.setBlock(upperPos, AeroRegistry.UPPER_RING.get().defaultBlockState().setValue(RotatedPillarKineticBlock.AXIS, Direction.Axis.X));
+        helper.setBlock(upperPos, io.github.iksanbro.aeroswashplate.content.swashplate.InputRingBlock.withPlusSide(
+                AeroRegistry.UPPER_RING.get().defaultBlockState().setValue(RotatedPillarKineticBlock.AXIS, Direction.Axis.X), Direction.NORTH));
         helper.setBlock(mountPos, AeroRegistry.ROTOR_MOUNT.get().defaultBlockState().setValue(SwivelBearingBlock.FACING, Direction.EAST));
         final io.github.iksanbro.aeroswashplate.content.swashplate.UpperRingBlockEntity upper = helper.getBlockEntity(upperPos);
         for (final Direction side : new Direction[]{Direction.NORTH, Direction.SOUTH, Direction.UP, Direction.DOWN}) {
@@ -1759,7 +1763,7 @@ public final class LinkageGameTests {
     /**
      * Super glue over the box between two blocks (relative positions).
      */
-    private static void glue(final GameTestHelper helper, final BlockPos a, final BlockPos b) {
+    static void glue(final GameTestHelper helper, final BlockPos a, final BlockPos b) {
         final BlockPos from = helper.absolutePos(a);
         final BlockPos to = helper.absolutePos(b);
         helper.getLevel().addFreshEntity(new com.simibubi.create.content.contraptions.glue.SuperGlueEntity(helper.getLevel(),
@@ -1800,11 +1804,11 @@ public final class LinkageGameTests {
         final BlockPos turntablePos = new BlockPos(4, 1, 4);
         final dev.simulated_team.simulated.content.blocks.swivel_bearing.SwivelBearingBlockEntity turntable =
                 buildCoaxialCraft(helper, reverse, false, true, false, null, false, false);
-        // the redstone block on the north side of the thrust ring balanced by one on the south: the rotors push along
-        // their axis, through the center of mass of the craft
+        // the redstone block on the north side of the thrust ring balanced by a block as heavy on the south: the rotors
+        // push along their axis, through the center of mass of the craft
         final BlockPos thrustRing = turntablePos.above(3);
         if (!lopsided) {
-            helper.setBlock(thrustRing.south(), Blocks.REDSTONE_BLOCK);
+            helper.setBlock(thrustRing.south(), Blocks.IRON_BLOCK);
             glue(helper, thrustRing, thrustRing.south());
         }
         // held still while the rotors spin up
@@ -2141,14 +2145,14 @@ public final class LinkageGameTests {
                         level.setBlock(connectorPos, connector(edge), 3);
                         helper.assertTrue(LinkManager.connect((LinkConnectorBlockEntity) level.getBlockEntity(connectorPos),
                                 (RingBlockEntity) level.getBlockEntity(upperPos)) == LinkManager.Result.OK, "linking " + connectorPos);
-                        glueAbsolute(level, mountPos, mountPos.relative(side, 2));
-                        glueAbsolute(level, mountPos.relative(side, 2), connectorPos);
+                        glueBlocks(level, mountPos, mountPos.relative(side, 2));
+                        glueBlocks(level, mountPos.relative(side, 2), connectorPos);
                     }
                     // the redstone that will raise the ring is part of the craft
                     level.setBlock(upperPos.north(), Blocks.OAK_PLANKS.defaultBlockState(), 3);
-                    glueAbsolute(level, motorPos.offset(-1, 0, -1), motorPos.offset(1, 0, 1));
-                    glueAbsolute(level, motorPos, mountPos);
-                    glueAbsolute(level, upperPos, upperPos.north());
+                    glueBlocks(level, motorPos.offset(-1, 0, -1), motorPos.offset(1, 0, 1));
+                    glueBlocks(level, motorPos, mountPos);
+                    glueBlocks(level, upperPos, upperPos.north());
                     final dev.simulated_team.simulated.content.blocks.swivel_bearing.SwivelBearingBlockEntity turntable =
                             (dev.simulated_team.simulated.content.blocks.swivel_bearing.SwivelBearingBlockEntity) level.getBlockEntity(turntablePos);
                     turntable.getBehaviour(ScrollValueBehaviour.TYPE).setValue(3);
@@ -2424,14 +2428,14 @@ public final class LinkageGameTests {
             level.setBlock(connectorPos, connector(edge), 3);
             helper.assertTrue(LinkManager.connect((LinkConnectorBlockEntity) level.getBlockEntity(connectorPos),
                     (RingBlockEntity) level.getBlockEntity(upperPos)) == LinkManager.Result.OK, "linking " + connectorPos);
-            glueAbsolute(level, mountPos, mountPos.relative(side, 2));
-            glueAbsolute(level, mountPos.relative(side, 2), connectorPos);
+            glueBlocks(level, mountPos, mountPos.relative(side, 2));
+            glueBlocks(level, mountPos.relative(side, 2), connectorPos);
         }
         // where the redstone that raises the ring will go, glued to the craft
         level.setBlock(upperPos.north(), Blocks.OAK_PLANKS.defaultBlockState(), 3);
-        glueAbsolute(level, motorPos.offset(-1, 0, -1), motorPos.offset(1, 0, 1));
-        glueAbsolute(level, motorPos, mountPos);
-        glueAbsolute(level, upperPos, upperPos.north());
+        glueBlocks(level, motorPos.offset(-1, 0, -1), motorPos.offset(1, 0, 1));
+        glueBlocks(level, motorPos, mountPos);
+        glueBlocks(level, upperPos, upperPos.north());
         final dev.simulated_team.simulated.content.blocks.swivel_bearing.SwivelBearingBlockEntity turntable =
                 (dev.simulated_team.simulated.content.blocks.swivel_bearing.SwivelBearingBlockEntity) level.getBlockEntity(turntablePos);
         turntable.getBehaviour(ScrollValueBehaviour.TYPE).setValue(3);
@@ -2464,7 +2468,10 @@ public final class LinkageGameTests {
         return found[0] != null && found[1] != null ? found : null;
     }
 
-    private static void glueAbsolute(final net.minecraft.server.level.ServerLevel level, final BlockPos from, final BlockPos to) {
+    /**
+     * Super glue over the box between two blocks, in the world or in the plot of a craft (absolute positions).
+     */
+    static void glueBlocks(final net.minecraft.server.level.ServerLevel level, final BlockPos from, final BlockPos to) {
         level.addFreshEntity(new com.simibubi.create.content.contraptions.glue.SuperGlueEntity(level,
                 new net.minecraft.world.phys.AABB(Math.min(from.getX(), to.getX()), Math.min(from.getY(), to.getY()), Math.min(from.getZ(), to.getZ()),
                         Math.max(from.getX(), to.getX()) + 1, Math.max(from.getY(), to.getY()) + 1, Math.max(from.getZ(), to.getZ()) + 1).deflate(0.05)));

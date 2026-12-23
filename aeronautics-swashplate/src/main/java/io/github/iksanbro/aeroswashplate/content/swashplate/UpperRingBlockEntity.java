@@ -9,7 +9,6 @@ import io.github.iksanbro.aeroswashplate.AeroSwashplate;
 import io.github.iksanbro.aeroswashplate.foundation.KeyedScrollOptionBehaviour;
 import io.github.iksanbro.aeroswashplate.foundation.KeyedScrollValueBehaviour;
 import io.github.iksanbro.aeroswashplate.foundation.RingFaceSlot;
-import io.github.iksanbro.aeroswashplate.foundation.RingLinkBehaviour;
 import net.minecraft.ChatFormatting;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
@@ -31,19 +30,19 @@ import java.util.Locale;
  * ring up (towards the rotor) and down, which changes the pitch of every blade at once (collective pitch: more or less
  * thrust). It sits on the lower ring and follows its tilt.
  * <p>
- * The signal comes from any side face, directly or through a frequency (two items, like Create's redstone link);
- * the stronger one counts. The ring is moved by its shaft: it only moves while the shaft turns and holds where it is when
- * the shaft stops. It moves evenly, about a second for its full stroke ({@link RingTravel}), and with it the thrust.
+ * A signal on its "+" face raises the ring, one on the "−" face opposite lowers it (reverse thrust); with both, the
+ * difference counts (see {@link InputRingBlockEntity}). The ring is moved by its shaft: it only moves while the shaft turns
+ * and holds where it is when the shaft stops. It moves evenly, about a second for its full stroke ({@link RingTravel}), and
+ * with it the thrust.
  */
-public class UpperRingBlockEntity extends RingBlockEntity {
+public class UpperRingBlockEntity extends InputRingBlockEntity {
     private static final BehaviourType<?> RANGE_TYPE = new BehaviourType<>("aeroswashplate_upper_range");
     private static final BehaviourType<?> MODE_TYPE = new BehaviourType<>("aeroswashplate_upper_mode");
-    private static final BehaviourType<?> LINK_TYPE = new BehaviourType<>("aeroswashplate_upper_link");
+    private static final BehaviourType<?> PLUS_TYPE = new BehaviourType<>("aeroswashplate_upper_link");
+    private static final BehaviourType<?> MINUS_TYPE = new BehaviourType<>("aeroswashplate_upper_link_minus");
     // assigned from addBehaviours (called by the super constructor): no field initializers!
     private KeyedScrollValueBehaviour pitchRange;
     private KeyedScrollOptionBehaviour<RangeMode> mode;
-    private RingLinkBehaviour link;
-    private int wireless;
 
     private double collective;
     private final Drawn drawnCollective = new Drawn();
@@ -60,7 +59,7 @@ public class UpperRingBlockEntity extends RingBlockEntity {
 
         this.pitchRange = new KeyedScrollValueBehaviour(
                 Component.translatable(AeroSwashplate.MOD_ID + ".upper_ring.pitch_range"), this,
-                new RingFaceSlot(14.4, 5, 0.26f, null), RANGE_TYPE, "PitchRange");
+                new RingFaceSlot(14.4, 4, 0.26f, null), RANGE_TYPE, "PitchRange");
         this.pitchRange.between(-45, 45);
         this.pitchRange.value = 10;
         this.pitchRange.withFormatter(v -> v + "°");
@@ -68,25 +67,13 @@ public class UpperRingBlockEntity extends RingBlockEntity {
 
         this.mode = new KeyedScrollOptionBehaviour<>(RangeMode.class,
                 Component.translatable(AeroSwashplate.MOD_ID + ".upper_ring.mode"), this,
-                new RingFaceSlot(14.4, 11, 0.26f, null), MODE_TYPE, "RangeMode");
+                new RingFaceSlot(14.4, 12, 0.26f, null), MODE_TYPE, "RangeMode");
         behaviours.add(this.mode);
 
-        this.link = new RingLinkBehaviour(this, LINK_TYPE, "Link",
-                new RingFaceSlot(11.6, 5, 0.28f, null), new RingFaceSlot(11.6, 11, 0.28f, null), this::setWireless)
-                .titled(Component.translatable(AeroSwashplate.MOD_ID + ".frequency.collective"));
-        behaviours.add(this.link);
-    }
-
-    private void setWireless(final int strength) {
-        if (this.wireless != strength) {
-            this.wireless = strength;
-            this.sendData();
-        }
-    }
-
-    @Override
-    public List<RingLinkBehaviour> frequencyInputs() {
-        return List.of(this.link);
+        // ("Link" is what older versions called the frequency of the only input)
+        this.addInputs(behaviours,
+                PLUS_TYPE, "Link", new Slots(11.6, 4, 12, 0.28f, ".frequency.thrust_plus"),
+                MINUS_TYPE, "LinkMinus", new Slots(11.6, 4, 12, 0.28f, ".frequency.thrust_minus"));
     }
 
     public void setPitchRange(final int degrees) {
@@ -95,10 +82,6 @@ public class UpperRingBlockEntity extends RingBlockEntity {
 
     public void setRangeMode(final RangeMode value) {
         this.mode.setValue(value.ordinal());
-    }
-
-    public RingLinkBehaviour getLink() {
-        return this.link;
     }
 
     @Override
@@ -121,20 +104,6 @@ public class UpperRingBlockEntity extends RingBlockEntity {
             this.setChanged();
             this.sendData();
         }
-    }
-
-    /**
-     * @return the signal, direct on a side face or through the frequency, whichever is stronger
-     */
-    public int getSignal() {
-        final Level level = this.getLevel();
-        int signal = this.wireless;
-        if (level != null) {
-            for (final Direction side : this.sides()) {
-                signal = Math.max(signal, level.getSignal(this.worldPosition.relative(side), side));
-            }
-        }
-        return signal;
     }
 
     /**
@@ -222,6 +191,7 @@ public class UpperRingBlockEntity extends RingBlockEntity {
                 .withStyle(ChatFormatting.WHITE)));
         tooltip.add(Component.literal("     ").append(Component.translatable(AeroSwashplate.MOD_ID + ".upper_ring.collective",
                 format(this.collective), format(this.target)).withStyle(ChatFormatting.GRAY)));
+        this.addInputsToTooltip(tooltip);
         if (this.getSpeed() == 0.0f) {
             tooltip.add(Component.literal("     ").append(Component.translatable(AeroSwashplate.MOD_ID + ".upper_ring.needs_rotation")
                     .withStyle(ChatFormatting.GOLD)));
@@ -245,7 +215,6 @@ public class UpperRingBlockEntity extends RingBlockEntity {
         tag.putDouble("Collective", this.collective);
         if (clientPacket) {
             tag.putDouble("Target", this.target);
-            tag.putInt("Wireless", this.wireless);
         }
     }
 
@@ -255,21 +224,21 @@ public class UpperRingBlockEntity extends RingBlockEntity {
         this.collective = tag.getDouble("Collective");
         if (clientPacket) {
             this.target = tag.getDouble("Target");
-            this.wireless = tag.getInt("Wireless");
         }
     }
 
     /**
-     * How the signal strength maps onto the ring.
+     * How the signal ("+" less "−") maps onto the ring.
      */
     public enum RangeMode implements INamedIconOptions {
         /**
-         * 0 leaves the ring where it was built, 15 raises it by the full pitch
+         * Two inputs: 0 leaves the ring where it was built, 15 raises it by the full pitch, -15 lowers it by as much (reverse
+         * thrust)
          */
         UP(AllIcons.I_PRIORITY_HIGH, "up"),
         /**
-         * 0 lowers it by the full pitch (reverse thrust), 7 is where it was built (no thrust), 15 raises it by the full
-         * pitch
+         * One input for both ways: 0 lowers it by the full pitch (reverse thrust), 7 is where it was built (no thrust), 15
+         * raises it by the full pitch
          */
         BOTH(AllIcons.I_TOOL_MOVE_Y, "both");
 
@@ -290,10 +259,10 @@ public class UpperRingBlockEntity extends RingBlockEntity {
          * @return the part of the pitch range for a signal, -1..1
          */
         public double map(final int signal) {
-            final int clamped = Math.max(0, Math.min(15, signal));
             if (this == UP) {
-                return clamped / 15.0;
+                return Math.max(-15, Math.min(15, signal)) / 15.0;
             }
+            final int clamped = Math.max(0, Math.min(15, signal));
             // a redstone signal has no middle between 7 and 8: 7 is exactly where the ring was built
             return clamped <= MIDDLE ? (clamped - MIDDLE) / (double) MIDDLE : (clamped - MIDDLE) / (double) (15 - MIDDLE);
         }

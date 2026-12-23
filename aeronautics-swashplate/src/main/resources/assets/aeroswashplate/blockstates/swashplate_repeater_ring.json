@@ -1,29 +1,113 @@
 {
   "variants": {
-    "axis=y,inverted=false": {
+    "axis=y,inverted=false,turn=0": {
       "model": "aeroswashplate:block/swashplate_repeater_ring/body"
     },
-    "axis=y,inverted=true": {
+    "axis=y,inverted=false,turn=1": {
+      "model": "aeroswashplate:block/swashplate_repeater_ring/body",
+      "y": 270
+    },
+    "axis=y,inverted=false,turn=2": {
+      "model": "aeroswashplate:block/swashplate_repeater_ring/body",
+      "y": 180
+    },
+    "axis=y,inverted=false,turn=3": {
+      "model": "aeroswashplate:block/swashplate_repeater_ring/body",
+      "y": 90
+    },
+    "axis=y,inverted=true,turn=0": {
+      "model": "aeroswashplate:block/swashplate_repeater_ring/body",
+      "x": 180,
+      "y": 180
+    },
+    "axis=y,inverted=true,turn=1": {
+      "model": "aeroswashplate:block/swashplate_repeater_ring/body",
+      "x": 180,
+      "y": 90
+    },
+    "axis=y,inverted=true,turn=2": {
       "model": "aeroswashplate:block/swashplate_repeater_ring/body",
       "x": 180
     },
-    "axis=x,inverted=false": {
+    "axis=y,inverted=true,turn=3": {
+      "model": "aeroswashplate:block/swashplate_repeater_ring/body",
+      "x": 180,
+      "y": 270
+    },
+    "axis=x,inverted=false,turn=0": {
+      "model": "aeroswashplate:block/swashplate_repeater_ring/body",
+      "x": 270,
+      "y": 270
+    },
+    "axis=x,inverted=false,turn=1": {
+      "model": "aeroswashplate:block/swashplate_repeater_ring/body_side",
+      "x": 90,
+      "y": 90
+    },
+    "axis=x,inverted=false,turn=2": {
       "model": "aeroswashplate:block/swashplate_repeater_ring/body",
       "x": 90,
       "y": 90
     },
-    "axis=x,inverted=true": {
+    "axis=x,inverted=false,turn=3": {
+      "model": "aeroswashplate:block/swashplate_repeater_ring/body_side",
+      "x": 270,
+      "y": 270
+    },
+    "axis=x,inverted=true,turn=0": {
+      "model": "aeroswashplate:block/swashplate_repeater_ring/body",
+      "x": 270,
+      "y": 90
+    },
+    "axis=x,inverted=true,turn=1": {
+      "model": "aeroswashplate:block/swashplate_repeater_ring/body_side",
+      "x": 270,
+      "y": 90
+    },
+    "axis=x,inverted=true,turn=2": {
       "model": "aeroswashplate:block/swashplate_repeater_ring/body",
       "x": 90,
       "y": 270
     },
-    "axis=z,inverted=false": {
+    "axis=x,inverted=true,turn=3": {
+      "model": "aeroswashplate:block/swashplate_repeater_ring/body_side",
+      "x": 90,
+      "y": 270
+    },
+    "axis=z,inverted=false,turn=0": {
+      "model": "aeroswashplate:block/swashplate_repeater_ring/body",
+      "x": 270
+    },
+    "axis=z,inverted=false,turn=1": {
+      "model": "aeroswashplate:block/swashplate_repeater_ring/body_side",
+      "x": 90,
+      "y": 180
+    },
+    "axis=z,inverted=false,turn=2": {
       "model": "aeroswashplate:block/swashplate_repeater_ring/body",
       "x": 90,
       "y": 180
     },
-    "axis=z,inverted=true": {
+    "axis=z,inverted=false,turn=3": {
+      "model": "aeroswashplate:block/swashplate_repeater_ring/body_side",
+      "x": 270
+    },
+    "axis=z,inverted=true,turn=0": {
       "model": "aeroswashplate:block/swashplate_repeater_ring/body",
+      "x": 270,
+      "y": 180
+    },
+    "axis=z,inverted=true,turn=1": {
+      "model": "aeroswashplate:block/swashplate_repeater_ring/body_side",
+      "x": 270,
+      "y": 180
+    },
+    "axis=z,inverted=true,turn=2": {
+      "model": "aeroswashplate:block/swashplate_repeater_ring/body",
+      "x": 90
+    },
+    "axis=z,inverted=true,turn=3": {
+      "model": "aeroswashplate:block/swashplate_repeater_ring/body_side",
       "x": 90
     }
   }

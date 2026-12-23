@@ -229,8 +229,10 @@ final class Helicopter {
      */
     Helicopter tune(final int id) {
         final ItemStack first = new ItemStack(net.minecraft.core.registries.BuiltInRegistries.ITEM.byId(20 + id));
-        this.thrustRing.getLink().setFrequency(true, first);
-        this.thrustRing.getLink().setFrequency(false, new ItemStack(Items.STONE));
+        this.thrustRing.getPlus().setFrequency(true, first);
+        this.thrustRing.getPlus().setFrequency(false, new ItemStack(Items.STONE));
+        this.thrustRing.getMinus().setFrequency(true, first);
+        this.thrustRing.getMinus().setFrequency(false, new ItemStack(Items.LAPIS_LAZULI));
         final Item4 marks = new Item4();
         for (final Direction side : Direction.Plane.HORIZONTAL) {
             this.tiltRing.getLink(side).setFrequency(true, first);
@@ -323,10 +325,11 @@ final class Helicopter {
     }
 
     /**
-     * Signals of the remote: thrust 0..15, tilt to the four sides 0..15, differential -15..15.
+     * Signals of the remote: thrust -15..15, tilt to the four sides 0..15, differential -15..15.
      */
     void control(final int thrust, final int north, final int east, final int south, final int west, final int differential) {
-        HardStressGameTests.receive(this.thrustRing.getLink(), thrust);
+        HardStressGameTests.receive(this.thrustRing.getPlus(), Math.max(0, thrust));
+        HardStressGameTests.receive(this.thrustRing.getMinus(), Math.max(0, -thrust));
         HardStressGameTests.receive(this.tiltRing.getLink(Direction.NORTH), north);
         HardStressGameTests.receive(this.tiltRing.getLink(Direction.EAST), east);
         HardStressGameTests.receive(this.tiltRing.getLink(Direction.SOUTH), south);

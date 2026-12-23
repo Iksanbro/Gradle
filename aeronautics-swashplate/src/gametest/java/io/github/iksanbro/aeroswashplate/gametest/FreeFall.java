@@ -118,10 +118,19 @@ final class FreeFall {
     }
 
     static Held hold(final ServerSubLevel craft, final List<RotorMountBlockEntity> mounts) {
-        final Held held = new Held(new Vector3d(craft.logicalPose().position()));
+        final List<ServerSubLevel> rotors = new ArrayList<>();
         for (final RotorMountBlockEntity mount : mounts) {
-            held.rotors.add((ServerSubLevel) SubLevelContainer.getContainer(craft.getLevel()).getSubLevel(mount.getSubLevelID()));
+            rotors.add((ServerSubLevel) SubLevelContainer.getContainer(craft.getLevel()).getSubLevel(mount.getSubLevelID()));
         }
+        return holdWith(craft, rotors);
+    }
+
+    /**
+     * @param parts what turns on the craft and moves along with it
+     */
+    static Held holdWith(final ServerSubLevel craft, final List<ServerSubLevel> parts) {
+        final Held held = new Held(new Vector3d(craft.logicalPose().position()));
+        held.rotors.addAll(parts);
         HELD.put(craft, held);
         return held;
     }

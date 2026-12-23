@@ -3,6 +3,7 @@ package io.github.iksanbro.aeroswashplate.content.swashplate;
 import com.simibubi.create.foundation.blockEntity.behaviour.BehaviourType;
 import com.simibubi.create.foundation.blockEntity.behaviour.BlockEntityBehaviour;
 import dev.ryanhcode.sable.Sable;
+import dev.simulated_team.simulated.content.blocks.swivel_bearing.SwivelBearingBlock;
 import io.github.iksanbro.aeroswashplate.AeroSwashplate;
 import io.github.iksanbro.aeroswashplate.content.mount.BladeHinge;
 import io.github.iksanbro.aeroswashplate.content.mount.RotorMountBlockEntity;
@@ -10,7 +11,6 @@ import io.github.iksanbro.aeroswashplate.content.rotor.SwivelPropellerBearingBlo
 import io.github.iksanbro.aeroswashplate.foundation.KeyedScrollOptionBehaviour;
 import io.github.iksanbro.aeroswashplate.foundation.KeyedScrollValueBehaviour;
 import io.github.iksanbro.aeroswashplate.foundation.RingFaceSlot;
-import io.github.iksanbro.aeroswashplate.foundation.RingLinkBehaviour;
 import net.minecraft.ChatFormatting;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
@@ -37,8 +37,10 @@ import java.util.Locale;
  * <p>
  * Differential pitch (yaw): its signals move this ring up and the source ring down by the same amount, so one rotor
  * gets more pitch and the other less; the thrust stays about the same and the torques of the two rotors no longer
- * cancel. The "plus" signal comes from any side face directly or from the frequency on the lower cap, the "minus"
- * signal from the frequency on the upper cap. Like the upper ring, it is moved by its shaft.
+ * cancel. The signal on its "+" face turns the craft one way, the one on the "−" face opposite the other way; with both,
+ * the difference counts (see {@link InputRingBlockEntity}). With reverse thrust the blades have negative pitch, and the ring
+ * goes the other way for the same signal: so each input always turns the craft the same way, whichever way the
+ * rotors push. Like the upper ring, it is moved by its shaft.
  * <p>
  * Reverse: the shaft beyond this ring turns the other way (no gearbox needed), and the rotor there gets mirrored
  * blades: it pushes the same way although it turns the other way. Its connectors go on its own leading edge, the
@@ -51,7 +53,7 @@ import java.util.Locale;
  * equal and opposite torques, which cancel, as in a real coaxial helicopter; nothing evens them out but the physics.
  * The pilot turns the craft with the differential.
  */
-public class RepeaterRingBlockEntity extends RingBlockEntity {
+public class RepeaterRingBlockEntity extends InputRingBlockEntity {
     private static final BehaviourType<?> RANGE_TYPE = new BehaviourType<>("aeroswashplate_repeater_range");
     private static final BehaviourType<?> PLUS_TYPE = new BehaviourType<>("aeroswashplate_repeater_plus");
     private static final BehaviourType<?> MINUS_TYPE = new BehaviourType<>("aeroswashplate_repeater_minus");
@@ -60,12 +62,13 @@ public class RepeaterRingBlockEntity extends RingBlockEntity {
      * How far down the shaft the source ring may be [blocks]
      */
     public static final int SEARCH = 8;
+    /**
+     * Negative pitch from which on the differential works the other way round [deg]; in between it changes over evenly
+     */
+    private static final double REVERSED_PITCH = 1.0;
     // assigned from addBehaviours (called by the super constructor): no field initializers!
     private KeyedScrollValueBehaviour range;
-    private RingLinkBehaviour plus;
-    private RingLinkBehaviour minus;
     private KeyedScrollOptionBehaviour<ReverseMode> reverse;
-    private int[] wireless;
     private boolean reattachKinetics;
 
     private double differential;
@@ -80,7 +83,6 @@ public class RepeaterRingBlockEntity extends RingBlockEntity {
     @Override
     public void addBehaviours(final List<BlockEntityBehaviour> behaviours) {
         super.addBehaviours(behaviours);
-        this.wireless = new int[2];
 
         this.range = new KeyedScrollValueBehaviour(
                 Component.translatable(AeroSwashplate.MOD_ID + ".repeater.range"), this,
@@ -90,14 +92,10 @@ public class RepeaterRingBlockEntity extends RingBlockEntity {
         this.range.withFormatter(v -> v + "°");
         behaviours.add(this.range);
 
-        this.plus = new RingLinkBehaviour(this, PLUS_TYPE, "LinkPlus",
-                new RingFaceSlot(1.5, 3.5, 0.24f, null), new RingFaceSlot(1.5, 12.5, 0.24f, null), s -> this.setWireless(0, s))
-                .titled(Component.translatable(AeroSwashplate.MOD_ID + ".frequency.plus"));
-        behaviours.add(this.plus);
-        this.minus = new RingLinkBehaviour(this, MINUS_TYPE, "LinkMinus",
-                new RingFaceSlot(14.5, 3.5, 0.24f, null), new RingFaceSlot(14.5, 12.5, 0.24f, null), s -> this.setWireless(1, s))
-                .titled(Component.translatable(AeroSwashplate.MOD_ID + ".frequency.minus"));
-        behaviours.add(this.minus);
+        // on the "+" face the frequency is on the lower cap and the marks on the upper one, on the "−" face the other way round
+        this.addInputs(behaviours,
+                PLUS_TYPE, "LinkPlus", new Slots(1.5, 3.5, 12.5, 0.24f, ".frequency.plus"),
+                MINUS_TYPE, "LinkMinus", new Slots(14.5, 3.5, 12.5, 0.24f, ".frequency.minus"));
 
         this.reverse = new KeyedScrollOptionBehaviour<>(ReverseMode.class,
                 Component.translatable(AeroSwashplate.MOD_ID + ".repeater.reverse"), this,
@@ -135,26 +133,6 @@ public class RepeaterRingBlockEntity extends RingBlockEntity {
         return 1.0f;
     }
 
-    private void setWireless(final int which, final int strength) {
-        if (this.wireless[which] != strength) {
-            this.wireless[which] = strength;
-            this.sendData();
-        }
-    }
-
-    @Override
-    public List<RingLinkBehaviour> frequencyInputs() {
-        return List.of(this.plus, this.minus);
-    }
-
-    public RingLinkBehaviour getPlus() {
-        return this.plus;
-    }
-
-    public RingLinkBehaviour getMinus() {
-        return this.minus;
-    }
-
     @Override
     public void tick() {
         super.tick();
@@ -166,8 +144,9 @@ public class RepeaterRingBlockEntity extends RingBlockEntity {
             this.reattachKinetics = false;
             this.attachKinetics();
         }
+        final RingBlockEntity source = this.findSource();
         if (!level.isClientSide || this.isVirtual()) {
-            this.target = (this.getPlusSignal() - this.getMinusSignal()) / 15.0 * this.range.getValue();
+            this.target = this.getSignal() / 15.0 * this.range.getValue() * sense(source);
             if (!this.isSettling()) {
                 this.differential = RingTravel.softly(this.differential, this.target, this.shaftTravel());
             }
@@ -179,25 +158,46 @@ public class RepeaterRingBlockEntity extends RingBlockEntity {
         }
         this.drawnDifferential.tick(this.differential);
         // the other rotor gets the other half of the differential
-        final RingBlockEntity source = this.findSource();
         if (source != null) {
             source.setFollowerOffset(-this.differential / 2.0);
         }
     }
 
-    public int getPlusSignal() {
-        final Level level = this.getLevel();
-        int signal = this.wireless[0];
-        if (level != null) {
-            for (final Direction side : this.sides()) {
-                signal = Math.max(signal, level.getSignal(this.worldPosition.relative(side), side));
-            }
-        }
-        return signal;
+    /**
+     * What turns the craft is that one rotor works harder than the other: its blades have more pitch, up or down.
+     *
+     * @return 1 if this ring has to go up to give its rotor more pitch, -1 with reverse thrust, where it has to go down
+     */
+    private static double sense(@Nullable final RingBlockEntity source) {
+        final double pitch = source != null ? source.basePitchState().collectiveDeg() : 0.0;
+        return 1.0 - 2.0 * Math.max(0.0, Math.min(1.0, -pitch / REVERSED_PITCH));
     }
 
-    public int getMinusSignal() {
-        return this.wireless[1];
+    /**
+     * The rotor of this ring gets more pitch from a "+" signal: the air on it turns the craft against its own direction.
+     *
+     * @return which way a "+" turns the craft, seen from above: 1 to the left, -1 to the right, 0 if it does not (the rotors
+     * stand, both turn the same way, or their shaft is not upright)
+     */
+    public int getPlusTurn() {
+        final RingBlockEntity source = this.findSource();
+        final SwivelPropellerBearingBlockEntity own = this.findBearing();
+        final SwivelPropellerBearingBlockEntity other = source != null ? source.findBearing() : null;
+        if (own == null || other == null || this.getAxis() != Direction.Axis.Y || this.range.getValue() == 0) {
+            return 0;
+        }
+        final int ownSpin = spin(own);
+        return ownSpin != 0 && spin(other) == -ownSpin ? -ownSpin * Integer.signum(this.range.getValue()) : 0;
+    }
+
+    /**
+     * @return 1 if the rotor turns counter-clockwise seen from above (or from the positive end of its shaft), -1 if clockwise
+     */
+    private static int spin(final SwivelPropellerBearingBlockEntity bearing) {
+        if (!bearing.isAssembled() || Math.abs(bearing.getRotorRpm()) < 1.0f) {
+            return 0;
+        }
+        return (int) Math.signum(bearing.getRotorRpm()) * bearing.getBlockState().getValue(SwivelBearingBlock.FACING).getAxisDirection().getStep();
     }
 
     /**
@@ -307,6 +307,12 @@ public class RepeaterRingBlockEntity extends RingBlockEntity {
         }
         tooltip.add(Component.literal("     ").append(Component.translatable(AeroSwashplate.MOD_ID + ".repeater.differential",
                 format(this.differential), format(this.target)).withStyle(ChatFormatting.GRAY)));
+        this.addInputsToTooltip(tooltip);
+        final int plusTurn = this.getPlusTurn();
+        if (plusTurn != 0) {
+            tooltip.add(Component.literal("     ").append(Component.translatable(AeroSwashplate.MOD_ID + ".repeater.turns."
+                    + (plusTurn > 0 ? "left" : "right")).withStyle(ChatFormatting.GRAY)));
+        }
         if (this.getSpeed() == 0.0f) {
             tooltip.add(Component.literal("     ").append(Component.translatable(AeroSwashplate.MOD_ID + ".upper_ring.needs_rotation")
                     .withStyle(ChatFormatting.GOLD)));
@@ -326,7 +332,6 @@ public class RepeaterRingBlockEntity extends RingBlockEntity {
         tag.putDouble("Differential", this.differential);
         if (clientPacket) {
             tag.putDouble("Target", this.target);
-            tag.putIntArray("Wireless", this.wireless);
         }
     }
 
@@ -338,8 +343,6 @@ public class RepeaterRingBlockEntity extends RingBlockEntity {
         this.differential = tag.getDouble("Differential");
         if (clientPacket) {
             this.target = tag.getDouble("Target");
-            final int[] read = tag.getIntArray("Wireless");
-            System.arraycopy(read, 0, this.wireless, 0, Math.min(read.length, this.wireless.length));
         }
     }
 }

@@ -4,29 +4,25 @@ import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import com.simibubi.create.content.kinetics.base.KineticBlockEntityRenderer;
 import com.simibubi.create.content.kinetics.transmission.SplitShaftRenderer;
-import com.simibubi.create.foundation.blockEntity.behaviour.ValueBoxRenderer;
 import io.github.iksanbro.aeroswashplate.content.linkage.Link;
 import io.github.iksanbro.aeroswashplate.content.linkage.LinkConnectorBlockEntity;
 import io.github.iksanbro.aeroswashplate.content.linkage.LinkEnd;
 import io.github.iksanbro.aeroswashplate.content.linkage.LinkRegistry;
+import io.github.iksanbro.aeroswashplate.content.swashplate.AbstractRingBlock;
+import io.github.iksanbro.aeroswashplate.content.swashplate.InputRingBlockEntity;
 import io.github.iksanbro.aeroswashplate.content.swashplate.RepeaterRingBlockEntity;
 import io.github.iksanbro.aeroswashplate.content.swashplate.RingBlockEntity;
 import io.github.iksanbro.aeroswashplate.content.swashplate.SwashplateBlockEntity;
 import io.github.iksanbro.aeroswashplate.content.swashplate.UpperRingBlockEntity;
-import io.github.iksanbro.aeroswashplate.foundation.RingFaceSlot;
-import io.github.iksanbro.aeroswashplate.foundation.RingLinkBehaviour;
 import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.client.renderer.blockentity.BlockEntityRenderer;
 import net.minecraft.client.renderer.blockentity.BlockEntityRendererProvider;
 import net.minecraft.client.renderer.texture.TextureAtlasSprite;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
-import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.phys.AABB;
 import org.joml.Vector3d;
 
-import java.util.ArrayList;
-import java.util.List;
 
 /**
  * The rings of the swashplate:
@@ -57,6 +53,11 @@ public class SwashplateRenderer<T extends RingBlockEntity> implements BlockEntit
      * the tie rods of a repeater ring run just outside the corners of the blocks, between the roots of the blades
      */
     private static final double TIE_ROD_RADIUS = 12.0 * PX;
+
+    /**
+     * just in front of the signs of the block model [px]
+     */
+    private static final double SIGN_DEPTH = 0.38;
 
     // two half shafts: a reversing repeater ring turns one of them the other way
     private final SplitShaftRenderer shaft;
@@ -125,8 +126,43 @@ public class SwashplateRenderer<T extends RingBlockEntity> implements BlockEntit
             }
         }
         this.balls(consumer, pose, ring, t, twist, brass, light);
+        if (ring instanceof final InputRingBlockEntity inputs) {
+            signs(consumer, pose, inputs, light);
+        }
 
-        this.frequencies(ring, poseStack, buffers, light, overlay);
+        FrequencyItems.render(ring, poseStack, buffers, light, overlay);
+    }
+
+    /**
+     * The "+" and the "−" on the faces that take a signal light up with it (their plates and the dark signs are part of the
+     * block model, see {@code tools/ring_models.py}).
+     */
+    private static void signs(final VertexConsumer consumer, final PoseStack.Pose pose, final InputRingBlockEntity ring, final int light) {
+        final TextureAtlasSprite lit = BoxDrawer.sprite(FacePainter.LIT);
+        final Direction top = AbstractRingBlock.rotorSide(ring.getBlockState());
+        for (final boolean plus : new boolean[]{true, false}) {
+            final int signal = plus ? ring.getPlusSignal() : ring.getMinusSignal();
+            if (signal <= 0) {
+                continue;
+            }
+            final FacePainter face = new FacePainter(consumer, pose, ring.inputSide(plus), top, light);
+            final int tint = FacePainter.tint(signal);
+            if (ring instanceof RepeaterRingBlockEntity) {
+                sign(face, lit, plus, plus ? 14.5 : 1.5, 3.5, tint);
+                sign(face, lit, plus, plus ? 14.5 : 1.5, 12.5, tint);
+            } else {
+                sign(face, lit, plus, 13.0, 8.0, tint);
+            }
+        }
+    }
+
+    private static void sign(final FacePainter face, final TextureAtlasSprite lit, final boolean plus, final double along, final double across,
+                             final int tint) {
+        face.paint(lit, along - 0.5, along + 0.5, across - 1.5, across + 1.5, SIGN_DEPTH, 6, 5, tint);
+        if (plus) {
+            face.paint(lit, along + 0.5, along + 1.5, across - 0.5, across + 0.5, SIGN_DEPTH, 7, 4, tint);
+            face.paint(lit, along - 1.5, along - 0.5, across - 0.5, across + 0.5, SIGN_DEPTH, 7, 6, tint);
+        }
     }
 
     /**
@@ -215,29 +251,6 @@ public class SwashplateRenderer<T extends RingBlockEntity> implements BlockEntit
                 final Vector3d direction = ring.ringDirection(end.azimuth() + twist);
                 final Vector3d ball = point(direction, RingBlockEntity.RING_RADIUS, t, ring.ringLift(direction, this.partialTicks) + ring.restOffset());
                 BoxDrawer.cube(consumer, pose, ball, 1.25 * PX, sprite, WHITE, light);
-            }
-        }
-    }
-
-    private void frequencies(final T ring, final PoseStack poseStack, final MultiBufferSource buffers, final int light, final int overlay) {
-        final List<Direction> sides = new ArrayList<>(ring.sides());
-        for (final RingLinkBehaviour link : ring.frequencyInputs()) {
-            for (final boolean first : new boolean[]{true, false}) {
-                final ItemStack stack = link.frequency(first);
-                if (stack.isEmpty()) {
-                    continue;
-                }
-                final RingFaceSlot slot = link.slot(first);
-                for (final Direction side : sides) {
-                    if (slot.fixedSide() != null && slot.fixedSide() != side) {
-                        continue;
-                    }
-                    slot.fromSide(side);
-                    poseStack.pushPose();
-                    slot.transform(ring.getLevel(), ring.getBlockPos(), ring.getBlockState(), poseStack);
-                    ValueBoxRenderer.renderItemIntoValueBox(stack, poseStack, buffers, light, overlay);
-                    poseStack.popPose();
-                }
             }
         }
     }

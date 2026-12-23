@@ -9,7 +9,7 @@ import net.minecraft.world.phys.shapes.VoxelShape;
 /**
  * Repeater ring: the swashplate of the upper rotor of a coaxial pair, see {@link RepeaterRingBlockEntity}.
  */
-public class RepeaterRingBlock extends AbstractRingBlock<RepeaterRingBlockEntity> {
+public class RepeaterRingBlock extends InputRingBlock<RepeaterRingBlockEntity> {
 
     /**
      * a casing at both ends, the two rings between them

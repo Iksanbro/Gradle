@@ -4,9 +4,11 @@ import com.mojang.logging.LogUtils;
 import com.simibubi.create.api.stress.BlockStressValues;
 import dev.ryanhcode.sable.platform.SableEventPlatform;
 import io.github.iksanbro.aeroswashplate.content.linkage.LinkInteractions;
-import io.github.iksanbro.aeroswashplate.content.swashplate.FrequencySlots;
 import io.github.iksanbro.aeroswashplate.content.rotor.RotorAerodynamics;
+import io.github.iksanbro.aeroswashplate.content.rotor.RotorColliders;
 import io.github.iksanbro.aeroswashplate.content.rotor.RotorRegistry;
+import io.github.iksanbro.aeroswashplate.foundation.FrequencySlots;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.Level;
 import net.neoforged.bus.api.IEventBus;
 import net.neoforged.fml.ModContainer;
@@ -37,6 +39,7 @@ public final class AeroSwashplate {
         LinkInteractions.register();
         NeoForge.EVENT_BUS.addListener(FrequencySlots::onRightClickBlock);
 
+        SableEventPlatform.INSTANCE.onSubLevelContainerReady(RotorColliders::watch);
         SableEventPlatform.INSTANCE.onPhysicsTick(RotorAerodynamics::prePhysicsTick);
         SableEventPlatform.INSTANCE.onPostPhysicsTick(RotorAerodynamics::postPhysicsTick);
     }
@@ -61,6 +64,9 @@ public final class AeroSwashplate {
     private static void onLevelUnload(final LevelEvent.Unload event) {
         if (event.getLevel() instanceof final Level level) {
             RotorRegistry.clear(level);
+            if (level instanceof final ServerLevel serverLevel) {
+                RotorColliders.clear(serverLevel);
+            }
         }
     }
 }

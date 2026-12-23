@@ -335,7 +335,7 @@ public final class DupeGameTests {
                 .thenSucceed();
     }
 
-    private static void check(final GameTestHelper helper, final String what, final Map<String, Integer> before, final Map<String, Integer> after) {
+    static void check(final GameTestHelper helper, final String what, final Map<String, Integer> before, final Map<String, Integer> after) {
         final List<String> gained = new ArrayList<>();
         for (final Map.Entry<String, Integer> entry : after.entrySet()) {
             final int had = before.getOrDefault(entry.getKey(), 0);

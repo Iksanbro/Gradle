@@ -9,7 +9,7 @@ import net.minecraft.world.phys.shapes.VoxelShape;
 /**
  * Upper ring of the swashplate: between the lower ring and the rotor bearing, on the same shaft.
  */
-public class UpperRingBlock extends AbstractRingBlock<UpperRingBlockEntity> {
+public class UpperRingBlock extends InputRingBlock<UpperRingBlockEntity> {
 
     /**
      * the casing at the end facing the rotor, the sleeve round the shaft down to the other end, where the ring is

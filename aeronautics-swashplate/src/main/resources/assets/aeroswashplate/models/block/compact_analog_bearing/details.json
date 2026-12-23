@@ -1,0 +1,239 @@
+{
+  "parent": "block/block",
+  "render_type": "minecraft:cutout_mipped",
+  "textures": {
+    "frame": "create:block/brass_block",
+    "gauge": "create:block/threshold_switch/level_0",
+    "particle": "create:block/brass_block"
+  },
+  "elements": [
+    {
+      "from": [
+        -0.25,
+        0,
+        5
+      ],
+      "to": [
+        0,
+        12,
+        11
+      ],
+      "shade": true,
+      "faces": {
+        "west": {
+          "uv": [
+            5,
+            2,
+            11,
+            14
+          ],
+          "texture": "#frame"
+        },
+        "north": {
+          "uv": [
+            0,
+            0,
+            5,
+            1
+          ],
+          "texture": "#frame"
+        },
+        "south": {
+          "uv": [
+            0,
+            0,
+            5,
+            1
+          ],
+          "texture": "#frame"
+        },
+        "up": {
+          "uv": [
+            0,
+            0,
+            5,
+            1
+          ],
+          "texture": "#frame"
+        },
+        "down": {
+          "uv": [
+            0,
+            0,
+            5,
+            1
+          ],
+          "texture": "#frame"
+        }
+      }
+    },
+    {
+      "from": [
+        -0.3,
+        1,
+        6
+      ],
+      "to": [
+        -0.25,
+        11,
+        10
+      ],
+      "shade": true,
+      "faces": {
+        "west": {
+          "uv": [
+            6,
+            3,
+            10,
+            13
+          ],
+          "texture": "#gauge"
+        }
+      }
+    },
+    {
+      "from": [
+        16,
+        0,
+        5
+      ],
+      "to": [
+        16.25,
+        12,
+        11
+      ],
+      "shade": true,
+      "faces": {
+        "east": {
+          "uv": [
+            5,
+            2,
+            11,
+            14
+          ],
+          "texture": "#frame"
+        },
+        "north": {
+          "uv": [
+            0,
+            0,
+            5,
+            1
+          ],
+          "texture": "#frame"
+        },
+        "south": {
+          "uv": [
+            0,
+            0,
+            5,
+            1
+          ],
+          "texture": "#frame"
+        },
+        "up": {
+          "uv": [
+            0,
+            0,
+            5,
+            1
+          ],
+          "texture": "#frame"
+        },
+        "down": {
+          "uv": [
+            0,
+            0,
+            5,
+            1
+          ],
+          "texture": "#frame"
+        }
+      }
+    },
+    {
+      "from": [
+        16.25,
+        1,
+        6
+      ],
+      "to": [
+        16.3,
+        11,
+        10
+      ],
+      "shade": true,
+      "faces": {
+        "east": {
+          "uv": [
+            6,
+            3,
+            10,
+            13
+          ],
+          "texture": "#gauge"
+        }
+      }
+    },
+    {
+      "from": [
+        7,
+        9.5,
+        -0.25
+      ],
+      "to": [
+        9,
+        12,
+        0
+      ],
+      "shade": true,
+      "faces": {
+        "north": {
+          "uv": [
+            7,
+            4,
+            9,
+            6.5
+          ],
+          "texture": "#gauge"
+        },
+        "west": {
+          "uv": [
+            0,
+            0,
+            5,
+            1
+          ],
+          "texture": "#gauge"
+        },
+        "east": {
+          "uv": [
+            0,
+            0,
+            5,
+            1
+          ],
+          "texture": "#gauge"
+        },
+        "up": {
+          "uv": [
+            0,
+            0,
+            5,
+            1
+          ],
+          "texture": "#gauge"
+        },
+        "down": {
+          "uv": [
+            0,
+            0,
+            5,
+            1
+          ],
+          "texture": "#gauge"
+        }
+      }
+    }
+  ]
+}

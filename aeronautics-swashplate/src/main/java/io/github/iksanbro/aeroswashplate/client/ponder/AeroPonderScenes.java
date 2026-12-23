@@ -1,6 +1,9 @@
 package io.github.iksanbro.aeroswashplate.client.ponder;
 
+import com.simibubi.create.content.redstone.analogLever.AnalogLeverBlockEntity;
 import com.simibubi.create.foundation.ponder.CreateSceneBuilder;
+import dev.simulated_team.simulated.content.blocks.swivel_bearing.SwivelBearingBlock;
+import io.github.iksanbro.aeroswashplate.content.analog.AnalogBearingBlockEntity;
 import io.github.iksanbro.aeroswashplate.content.linkage.LinkConnectorBlockEntity;
 import io.github.iksanbro.aeroswashplate.content.swashplate.RepeaterRingBlockEntity;
 import io.github.iksanbro.aeroswashplate.content.swashplate.RingBlockEntity;
@@ -10,10 +13,15 @@ import net.createmod.ponder.api.element.WorldSectionElement;
 import net.createmod.ponder.api.scene.SceneBuilder;
 import net.createmod.ponder.api.scene.SceneBuildingUtil;
 import net.createmod.ponder.api.scene.Selection;
+import net.createmod.ponder.foundation.PonderScene;
+import net.createmod.ponder.foundation.instruction.TickingInstruction;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.RedStoneWireBlock;
 import net.minecraft.world.phys.Vec3;
+
+import java.util.List;
 
 /**
  * The Ponder scenes. The structures are written by tools/ponder_schematics.py with the same positions.
@@ -44,7 +52,7 @@ public final class AeroPonderScenes {
         scene.idle(15);
 
         scene.overlay().showText(90)
-                .text("The shaft runs straight through the Rotor Mount. Its middle stays where it is, each of its four sides is a free bearing")
+                .text("The shaft runs straight through the Rotor Mount. Its middle stays where it is, each of its four sides is a bearing for a blade")
                 .pointAt(util.vector().blockSurface(mount, Direction.WEST))
                 .placeNearTarget()
                 .attachKeyFrame();
@@ -133,7 +141,7 @@ public final class AeroPonderScenes {
         scene.world().showSection(util.select().position(lower.north()), Direction.SOUTH);
         scene.idle(10);
         scene.overlay().showText(110)
-                .text("Every side reads redstone. A powered side moves away from the rotor, so the ring leans towards it: cyclic pitch. Equal signals on all sides move the whole ring")
+                .text("Every side reads redstone. A powered side moves away from the rotor, so the ring leans towards it: cyclic pitch, and the craft tilts that way. Equal signals on all sides move the whole ring towards the rotor")
                 .pointAt(util.vector().blockSurface(lower, Direction.NORTH))
                 .placeNearTarget()
                 .attachKeyFrame();
@@ -159,15 +167,47 @@ public final class AeroPonderScenes {
                 .attachKeyFrame();
         scene.idle(120);
 
-        scene.world().setBlock(upper.north(), Blocks.REDSTONE_BLOCK.defaultBlockState(), false);
-        scene.world().showSection(util.select().position(upper.north()), Direction.SOUTH);
-        scene.idle(10);
-        scene.overlay().showText(190)
-                .text("Redstone on any side of the thrust ring, or its frequency, lifts both rings together: more pitch for every blade, and the thrust grows with it, evenly: about a second for the full way, and only while the shaft turns. The tilt ring under it only tilts, the thrust stays")
-                .pointAt(util.vector().blockSurface(upper, Direction.NORTH))
+        // the marks are on the casing
+        final Vec3 plusMark = util.vector().blockSurface(upper, Direction.WEST).add(0, 5 / 16.0, 0);
+        final BlockPos plusWire = upper.west();
+        final BlockPos minusWire = upper.east();
+        scene.overlay().showText(110)
+                .text("It has two redstone inputs on opposite faces, marked + and −. Each also has two frequency slots of its own. A wrench used on another side face moves the + there")
+                .pointAt(plusMark)
                 .placeNearTarget()
                 .attachKeyFrame();
-        scene.idle(200);
+        scene.idle(120);
+
+        scene.world().showSection(util.select().fromTo(plusWire.west().below(2), plusWire), Direction.EAST);
+        scene.idle(15);
+        signal(scene, util, plusWire, plusWire.west(), 15);
+        scene.idle(10);
+        scene.overlay().showText(170)
+                .text("A signal on the + face lifts both rings together: more pitch for every blade, and the thrust grows with it, evenly: about a second for the full way, and only while the shaft turns. The tilt ring under it only tilts, the thrust stays")
+                .pointAt(plusMark)
+                .placeNearTarget()
+                .attachKeyFrame();
+        scene.idle(180);
+
+        scene.world().showSection(util.select().fromTo(minusWire.below(2), minusWire.east()), Direction.WEST);
+        scene.idle(15);
+        signal(scene, util, minusWire, minusWire.east(), 15);
+        scene.idle(10);
+        scene.overlay().showText(110)
+                .text("The − face works against it, and what counts is the difference: with the same signal on both, the rings stand as they were built, without thrust")
+                .pointAt(util.vector().centerOf(minusWire))
+                .placeNearTarget()
+                .attachKeyFrame();
+        scene.idle(120);
+
+        signal(scene, util, plusWire, plusWire.west(), 0);
+        scene.idle(10);
+        scene.overlay().showText(90)
+                .text("Alone, the − lowers the rings: reverse thrust")
+                .pointAt(util.vector().blockSurface(upper, Direction.WEST))
+                .placeNearTarget()
+                .attachKeyFrame();
+        scene.idle(100);
         scene.markAsFinished();
     }
 
@@ -203,7 +243,7 @@ public final class AeroPonderScenes {
         scene.world().showSection(util.select().fromTo(mount1.above(), repeater), Direction.DOWN);
         scene.idle(10);
         scene.overlay().showText(140)
-                .text("The Repeater Ring goes on the shaft of the lower rotor, right under the upper Rotor Mount; two shafts between it and the lower mount keep the rotors four blocks apart. It has two rings on each other: rods along the shaft tie the lower one to the turning ring of the lower rotor, so it stays parallel to it, and the upper one turns with the upper rotor and takes its links")
+                .text("The Repeater Ring goes on the shaft of the lower rotor, right under the upper Rotor Mount. It can sit right on the lower mount, or with shafts between them as here. It has two rings on each other: rods along the shaft tie the lower one to the turning ring of the lower rotor, so it stays parallel to it, and the upper one turns with the upper rotor and takes its links")
                 .pointAt(util.vector().blockSurface(repeater, Direction.WEST))
                 .placeNearTarget()
                 .attachKeyFrame();
@@ -244,23 +284,149 @@ public final class AeroPonderScenes {
                 .attachKeyFrame();
         scene.idle(140);
 
-        scene.world().setBlock(repeater.north(), Blocks.REDSTONE_BLOCK.defaultBlockState(), false);
-        scene.world().showSection(util.select().position(repeater.north()), Direction.SOUTH);
+        // (the "+" is in the west, on the upper cap)
+        scene.world().setBlock(repeater.west(), Blocks.REDSTONE_BLOCK.defaultBlockState(), false);
+        scene.world().showSection(util.select().position(repeater.west()), Direction.EAST);
         scene.overlay().showText(140)
-                .text("Differential pitch: a plus signal (any side directly, or the frequency on the lower cap) raises the upper rotor and lowers the lower one; minus (the frequency on the upper cap) does the opposite. Their torques no longer cancel and the craft turns")
-                .pointAt(util.vector().blockSurface(repeater, Direction.NORTH))
+                .text("Differential pitch: the repeater has two inputs on opposite faces too. A signal on the + face gives the upper rotor more pitch and the lower one less. Their torques no longer cancel, and the craft turns")
+                .pointAt(util.vector().blockSurface(repeater, Direction.WEST).add(0, 6.5 / 16.0, 0))
                 .placeNearTarget()
                 .attachKeyFrame();
-        scene.world().rotateSection(rotor1, 0, 360, 0, 140);
-        scene.world().rotateSection(rotor2, 0, -360, 0, 140);
-        scene.idle(140);
-        scene.world().rotateSection(rotor1, 0, 360, 0, 100);
-        scene.world().rotateSection(rotor2, 0, -360, 0, 100);
-        scene.idle(100);
+        scene.world().rotateSection(rotor1, 0, 360, 0, 150);
+        scene.world().rotateSection(rotor2, 0, -360, 0, 150);
+        scene.idle(150);
+
+        scene.world().hideSection(util.select().position(repeater.west()), Direction.WEST);
+        scene.world().rotateSection(rotor1, 0, 48, 0, 20);
+        scene.world().rotateSection(rotor2, 0, -48, 0, 20);
+        scene.idle(20);
+        scene.world().setBlock(repeater.west(), Blocks.AIR.defaultBlockState(), false);
+        scene.world().setBlock(repeater.east(), Blocks.REDSTONE_BLOCK.defaultBlockState(), false);
+        scene.world().showSection(util.select().position(repeater.east()), Direction.WEST);
+        scene.overlay().showText(110)
+                .text("A signal on the − face turns it the other way. With signals on both, the difference counts")
+                .pointAt(util.vector().centerOf(repeater.east()))
+                .placeNearTarget()
+                .attachKeyFrame();
+        scene.world().rotateSection(rotor1, 0, 312, 0, 130);
+        scene.world().rotateSection(rotor2, 0, -312, 0, 130);
+        scene.idle(130);
         scene.markAsFinished();
     }
 
     // ------------------------------------------------------------------------------------------------------------
+
+    public static void analogBearing(final SceneBuilder builder, final SceneBuildingUtil util) {
+        final CreateSceneBuilder scene = new CreateSceneBuilder(builder);
+        scene.title("analog_bearing", "Compact analog swivel bearing: an angle from redstone");
+        scene.configureBasePlate(0, 0, 5);
+        scene.showBasePlate();
+        scene.idle(10);
+
+        final BlockPos bearing = util.grid().at(2, 1, 2);
+        final BlockPos plate = bearing.above();
+        final BlockPos westWire = bearing.west();
+        final BlockPos eastWire = bearing.east();
+        scene.world().showSection(util.select().position(bearing), Direction.DOWN);
+        scene.idle(15);
+        // (in the structure the plate and the rudder are one block higher)
+        final ElementLink<WorldSectionElement> rudder = scene.world().showIndependentSection(
+                util.select().fromTo(plate.above().north(2), plate.above(2)), Direction.DOWN);
+        scene.world().moveSection(rudder, new Vec3(0, -1, 0), 0);
+        scene.world().configureCenterOfRotation(rudder, util.vector().centerOf(plate.above()));
+        scene.idle(15);
+        scene.overlay().showText(90)
+                .text("What is on this bearing turns with its plate, like on a swivel bearing. But it needs no cogwheel: redstone sets the angle")
+                .pointAt(util.vector().blockSurface(bearing, Direction.WEST))
+                .placeNearTarget()
+                .attachKeyFrame();
+        scene.idle(100);
+
+        scene.overlay().showText(100)
+                .text("Two opposite faces read a signal, the ones with a gauge. Each also has two frequency slots of its own, like a redstone link")
+                .pointAt(util.vector().blockSurface(bearing, Direction.WEST))
+                .placeNearTarget()
+                .attachKeyFrame();
+        scene.idle(110);
+
+        scene.world().showSection(util.select().fromTo(westWire.west(), westWire), Direction.EAST);
+        scene.world().showSection(util.select().fromTo(eastWire, eastWire.east()), Direction.WEST);
+        scene.idle(15);
+        // it assembles by itself: from now on the plate is a part of what turns
+        scene.world().modifyBlock(bearing, state -> state.setValue(SwivelBearingBlock.ASSEMBLED, true), false);
+        final ElementLink<WorldSectionElement> top = scene.world().showIndependentSectionImmediately(util.select().position(plate));
+        scene.world().moveSection(top, new Vec3(0, -1, 0), 0);
+        scene.world().configureCenterOfRotation(top, util.vector().centerOf(plate));
+        scene.addInstruction(new FollowBearing(bearing, 460, List.of(rudder, top)));
+        signal(scene, util, westWire, westWire.west(), 15);
+        scene.overlay().showText(120)
+                .text("It turns towards the face with the stronger signal and stays there as long as the signal does. A signal of 15 gives the angle that is set, a weaker one less in proportion")
+                .pointAt(util.vector().blockSurface(bearing, Direction.WEST))
+                .placeNearTarget()
+                .attachKeyFrame();
+        scene.idle(65);
+        signal(scene, util, westWire, westWire.west(), 5);
+        scene.idle(65);
+
+        signal(scene, util, eastWire, eastWire.east(), 15);
+        scene.overlay().showText(100)
+                .text("With signals on both faces the difference counts: 15 against 5 turns it like a signal of 10")
+                .pointAt(util.vector().centerOf(eastWire))
+                .placeNearTarget()
+                .attachKeyFrame();
+        scene.idle(110);
+
+        signal(scene, util, westWire, westWire.west(), 15);
+        scene.overlay().showText(80)
+                .text("Equal signals, or none, bring the pointer on the plate back to the mark on the casing")
+                .pointAt(util.vector().blockSurface(bearing, Direction.NORTH).add(0, 4 / 16.0, 0))
+                .placeNearTarget()
+                .attachKeyFrame();
+        scene.idle(90);
+
+        scene.overlay().showText(90)
+                .text("The other two faces have the settings: the angle at a difference of 15, and how fast it turns")
+                .pointAt(util.vector().blockSurface(bearing, Direction.NORTH))
+                .placeNearTarget()
+                .attachKeyFrame();
+        scene.idle(100);
+        scene.markAsFinished();
+    }
+
+    /**
+     * Keeps what stands on the plate of an analog bearing at the angle the bearing has in the scene.
+     */
+    private static final class FollowBearing extends TickingInstruction {
+        private final BlockPos bearing;
+        private final List<ElementLink<WorldSectionElement>> parts;
+
+        private FollowBearing(final BlockPos bearing, final int ticks, final List<ElementLink<WorldSectionElement>> parts) {
+            super(false, ticks);
+            this.bearing = bearing;
+            this.parts = parts;
+        }
+
+        @Override
+        public void tick(final PonderScene scene) {
+            super.tick(scene);
+            if (scene.getWorld().getBlockEntity(this.bearing) instanceof final AnalogBearingBlockEntity analog) {
+                for (final ElementLink<WorldSectionElement> part : this.parts) {
+                    scene.resolveOptional(part).ifPresent(section -> section.setAnimatedRotation(new Vec3(0, analog.getAngle(), 0), false));
+                }
+            }
+        }
+    }
+
+    // ------------------------------------------------------------------------------------------------------------
+
+    /**
+     * Turns an analog lever to a signal, which goes on to the wire next to it.
+     */
+    private static void signal(final CreateSceneBuilder scene, final SceneBuildingUtil util, final BlockPos wire, final BlockPos lever, final int strength) {
+        scene.effects().indicateRedstone(lever);
+        scene.world().modifyBlockEntityNBT(util.select().position(lever), AnalogLeverBlockEntity.class, tag -> tag.putInt("State", strength));
+        scene.world().modifyBlock(wire, state -> state.setValue(RedStoneWireBlock.POWER, strength), false);
+    }
 
     private static Selection blades(final SceneBuildingUtil util, final BlockPos mount, final int length) {
         Selection selection = null;

@@ -20,13 +20,16 @@ import java.util.function.Function;
  * A {@link ScrollValueBehaviour} with its own behaviour type and NBT key, so several of them can live on one block
  * entity (Create keys behaviours by type and every scroll value saves under the same "ScrollValue" key).
  * <p>
- * Create's settings screen only picks values from 0 up; a setting that goes below 0 gets two rows, "+" and "-".
+ * Create's settings screen only picks values from 0 up; a setting that goes below 0 gets two rows, "+" and "-". It also
+ * only shows bare numbers in steps of 10: this one shows them as they are on the block.
  */
 public class KeyedScrollValueBehaviour extends ScrollValueBehaviour {
     private final BehaviourType<?> type;
     private final String key;
     private int lowest;
     private Function<Integer, String> format = String::valueOf;
+    private int milestones;
+    private Component unit = Component.empty();
 
     public KeyedScrollValueBehaviour(final Component label, final SmartBlockEntity be, final ValueBoxTransform slot,
                                      final BehaviourType<?> type, final String key) {
@@ -47,14 +50,30 @@ public class KeyedScrollValueBehaviour extends ScrollValueBehaviour {
         return super.withFormatter(formatter);
     }
 
-    private boolean signed() {
+    /**
+     * How a setting that does not go below 0 looks in the settings screen.
+     *
+     * @param interval values between two marks: with Shift held only the marks are picked
+     * @param unit     what the numbers are, in front of the row
+     */
+    public KeyedScrollValueBehaviour marked(final int interval, final Component unit) {
+        this.milestones = interval;
+        this.unit = unit;
+        return this;
+    }
+
+    /**
+     * @return whether the setting goes below 0
+     */
+    public boolean signed() {
         return this.lowest < 0;
     }
 
     @Override
     public ValueSettingsBoard createBoard(final Player player, final BlockHitResult hitResult) {
         if (!this.signed()) {
-            return super.createBoard(player, hitResult);
+            return new ValueSettingsBoard(this.label, this.max, this.milestones > 0 ? this.milestones : 10, ImmutableList.of(this.unit),
+                    new ValueSettingsFormatter(settings -> Component.literal(this.format.apply(Math.max(this.lowest, settings.value())))));
         }
         final int most = Math.max(this.max, -this.lowest);
         return new ValueSettingsBoard(this.label, most, most > 90 ? 30 : 5,

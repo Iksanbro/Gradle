@@ -80,6 +80,49 @@ class HullTurningTest {
         assertEquals(0.0, HullTurning.faulty(handed, moments, STEP, new Vector3d()).y, 1.0e-9);
     }
 
+    /**
+     * A joint turns two bodies against each other, as the engine does it: with the inertia of the pose before the step.
+     *
+     * @param mend whether what it made is put right after every step
+     * @return how large the angular momentum of the two together became, as a share of what each of them had at most
+     */
+    private static double jointLeaves(final boolean mend) {
+        final Matrix3d[] inertia = {LONG, SKEW};
+        final Quaterniond[] frame = {new Quaterniond(), new Quaterniond().rotationXYZ(0.3, 0.5, -0.2)};
+        final Vector3d[] rate = {new Vector3d(), new Vector3d()};
+        double most = 0.0;
+        double left = 0.0;
+        for (int i = 0; i < 80; i++) {
+            // back and forth about an axis that goes along with the first body
+            final Vector3d push = frame[0].transform(new Vector3d(0.2, 1.0, 0.4)).mul(6.0 * Math.cos(i * Math.PI / 20.0));
+            final Vector3d together = new Vector3d();
+            for (int body = 0; body < 2; body++) {
+                final Vector3d local = frame[body].transformInverse(new Vector3d(push).mul(body == 0 ? 1.0 : -1.0));
+                final Vector3d free = HullTurning.right(rate[body], inertia[body], STEP, new Vector3d());
+                final Vector3d made = inertia[body].invert(new Matrix3d()).transform(local).add(free);
+                final Vector3d space = frame[body].transform(new Vector3d(made));
+                final double angle = space.length() * STEP;
+                final Vector3d axis = new Vector3d(space).normalize();
+                final Quaterniond after = new Quaterniond().rotationAxis(angle, axis.x, axis.y, axis.z).mul(frame[body]);
+                rate[body] = mend ? HullTurning.kept(rate[body], free, made, frame[body], after, inertia[body])
+                        : after.transformInverse(space, new Vector3d());
+                frame[body] = after;
+                final Vector3d momentum = frame[body].transform(inertia[body].transform(new Vector3d(rate[body])));
+                most = Math.max(most, momentum.length());
+                together.add(momentum);
+            }
+            left = Math.max(left, together.length());
+        }
+        return left / most;
+    }
+
+    @Test
+    void aJointGivesOneBodyWhatItTakesFromTheOther() {
+        assertEquals(0.0, jointLeaves(true), 1.0e-9);
+        // if this ever fails the line above proves nothing
+        assertTrue(jointLeaves(false) > 0.01, "without it: " + jointLeaves(false));
+    }
+
     @Test
     void theMomentsComeSorted() {
         final Vector3d plain = HullTurning.principalMoments(LONG, new Vector3d());

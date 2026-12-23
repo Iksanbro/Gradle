@@ -263,9 +263,9 @@ public final class StressGameTests {
         final boolean single = kind == Kind.SINGLE;
         final BlockPos turntablePos = new BlockPos(4, 1, 4);
         final SwivelBearingBlockEntity turntable = LinkageGameTests.buildCoaxialCraft(helper, !single, false, true, false, null, false, single);
-        // balanced: the redstone block that raises the thrust ring on the north side, one more on the south
+        // balanced: the redstone block that raises the thrust ring on the north side, a block as heavy on the south
         final BlockPos thrustRing = turntablePos.above(3);
-        helper.setBlock(thrustRing.south(), Blocks.REDSTONE_BLOCK);
+        helper.setBlock(thrustRing.south(), Blocks.IRON_BLOCK);
         glue(level, helper.absolutePos(thrustRing), helper.absolutePos(thrustRing.south()));
         // held still while the rotors spin up
         turntable.getBehaviour(ScrollValueBehaviour.TYPE).setValue(0);

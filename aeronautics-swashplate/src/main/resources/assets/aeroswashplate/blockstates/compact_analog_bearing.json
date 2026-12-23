@@ -1,0 +1,376 @@
+{
+  "multipart": [
+    {
+      "when": {
+        "facing": "up"
+      },
+      "apply": {
+        "model": "create:block/clockwork_bearing"
+      }
+    },
+    {
+      "when": {
+        "facing": "up",
+        "assembled": "false"
+      },
+      "apply": {
+        "model": "simulated:block/swivel_bearing/bearing_plate"
+      }
+    },
+    {
+      "when": {
+        "facing": "up",
+        "turn": "0"
+      },
+      "apply": {
+        "model": "aeroswashplate:block/compact_analog_bearing/details"
+      }
+    },
+    {
+      "when": {
+        "facing": "up",
+        "turn": "1"
+      },
+      "apply": {
+        "model": "aeroswashplate:block/compact_analog_bearing/details",
+        "y": 270
+      }
+    },
+    {
+      "when": {
+        "facing": "up",
+        "turn": "2"
+      },
+      "apply": {
+        "model": "aeroswashplate:block/compact_analog_bearing/details",
+        "y": 180
+      }
+    },
+    {
+      "when": {
+        "facing": "up",
+        "turn": "3"
+      },
+      "apply": {
+        "model": "aeroswashplate:block/compact_analog_bearing/details",
+        "y": 90
+      }
+    },
+    {
+      "when": {
+        "facing": "down"
+      },
+      "apply": {
+        "model": "create:block/clockwork_bearing",
+        "x": 180
+      }
+    },
+    {
+      "when": {
+        "facing": "down",
+        "assembled": "false"
+      },
+      "apply": {
+        "model": "simulated:block/swivel_bearing/bearing_plate",
+        "x": 180
+      }
+    },
+    {
+      "when": {
+        "facing": "down",
+        "turn": "0"
+      },
+      "apply": {
+        "model": "aeroswashplate:block/compact_analog_bearing/details",
+        "x": 180,
+        "y": 180
+      }
+    },
+    {
+      "when": {
+        "facing": "down",
+        "turn": "1"
+      },
+      "apply": {
+        "model": "aeroswashplate:block/compact_analog_bearing/details",
+        "x": 180,
+        "y": 270
+      }
+    },
+    {
+      "when": {
+        "facing": "down",
+        "turn": "2"
+      },
+      "apply": {
+        "model": "aeroswashplate:block/compact_analog_bearing/details",
+        "x": 180
+      }
+    },
+    {
+      "when": {
+        "facing": "down",
+        "turn": "3"
+      },
+      "apply": {
+        "model": "aeroswashplate:block/compact_analog_bearing/details",
+        "x": 180,
+        "y": 90
+      }
+    },
+    {
+      "when": {
+        "facing": "north"
+      },
+      "apply": {
+        "model": "create:block/clockwork_bearing",
+        "x": 90
+      }
+    },
+    {
+      "when": {
+        "facing": "north",
+        "assembled": "false"
+      },
+      "apply": {
+        "model": "simulated:block/swivel_bearing/bearing_plate",
+        "x": 90
+      }
+    },
+    {
+      "when": {
+        "facing": "north",
+        "turn": "0"
+      },
+      "apply": {
+        "model": "aeroswashplate:block/compact_analog_bearing/details",
+        "x": 270,
+        "y": 180
+      }
+    },
+    {
+      "when": {
+        "facing": "north",
+        "turn": "1"
+      },
+      "apply": {
+        "model": "aeroswashplate:block/compact_analog_bearing/details_side",
+        "x": 90
+      }
+    },
+    {
+      "when": {
+        "facing": "north",
+        "turn": "2"
+      },
+      "apply": {
+        "model": "aeroswashplate:block/compact_analog_bearing/details",
+        "x": 90
+      }
+    },
+    {
+      "when": {
+        "facing": "north",
+        "turn": "3"
+      },
+      "apply": {
+        "model": "aeroswashplate:block/compact_analog_bearing/details_side",
+        "x": 270,
+        "y": 180
+      }
+    },
+    {
+      "when": {
+        "facing": "east"
+      },
+      "apply": {
+        "model": "create:block/clockwork_bearing",
+        "x": 90,
+        "y": 90
+      }
+    },
+    {
+      "when": {
+        "facing": "east",
+        "assembled": "false"
+      },
+      "apply": {
+        "model": "simulated:block/swivel_bearing/bearing_plate",
+        "x": 90,
+        "y": 90
+      }
+    },
+    {
+      "when": {
+        "facing": "east",
+        "turn": "0"
+      },
+      "apply": {
+        "model": "aeroswashplate:block/compact_analog_bearing/details",
+        "x": 270,
+        "y": 270
+      }
+    },
+    {
+      "when": {
+        "facing": "east",
+        "turn": "1"
+      },
+      "apply": {
+        "model": "aeroswashplate:block/compact_analog_bearing/details_side",
+        "x": 90,
+        "y": 90
+      }
+    },
+    {
+      "when": {
+        "facing": "east",
+        "turn": "2"
+      },
+      "apply": {
+        "model": "aeroswashplate:block/compact_analog_bearing/details",
+        "x": 90,
+        "y": 90
+      }
+    },
+    {
+      "when": {
+        "facing": "east",
+        "turn": "3"
+      },
+      "apply": {
+        "model": "aeroswashplate:block/compact_analog_bearing/details_side",
+        "x": 270,
+        "y": 270
+      }
+    },
+    {
+      "when": {
+        "facing": "south"
+      },
+      "apply": {
+        "model": "create:block/clockwork_bearing",
+        "x": 90,
+        "y": 180
+      }
+    },
+    {
+      "when": {
+        "facing": "south",
+        "assembled": "false"
+      },
+      "apply": {
+        "model": "simulated:block/swivel_bearing/bearing_plate",
+        "x": 90,
+        "y": 180
+      }
+    },
+    {
+      "when": {
+        "facing": "south",
+        "turn": "0"
+      },
+      "apply": {
+        "model": "aeroswashplate:block/compact_analog_bearing/details",
+        "x": 270
+      }
+    },
+    {
+      "when": {
+        "facing": "south",
+        "turn": "1"
+      },
+      "apply": {
+        "model": "aeroswashplate:block/compact_analog_bearing/details_side",
+        "x": 90,
+        "y": 180
+      }
+    },
+    {
+      "when": {
+        "facing": "south",
+        "turn": "2"
+      },
+      "apply": {
+        "model": "aeroswashplate:block/compact_analog_bearing/details",
+        "x": 90,
+        "y": 180
+      }
+    },
+    {
+      "when": {
+        "facing": "south",
+        "turn": "3"
+      },
+      "apply": {
+        "model": "aeroswashplate:block/compact_analog_bearing/details_side",
+        "x": 270
+      }
+    },
+    {
+      "when": {
+        "facing": "west"
+      },
+      "apply": {
+        "model": "create:block/clockwork_bearing",
+        "x": 90,
+        "y": 270
+      }
+    },
+    {
+      "when": {
+        "facing": "west",
+        "assembled": "false"
+      },
+      "apply": {
+        "model": "simulated:block/swivel_bearing/bearing_plate",
+        "x": 90,
+        "y": 270
+      }
+    },
+    {
+      "when": {
+        "facing": "west",
+        "turn": "0"
+      },
+      "apply": {
+        "model": "aeroswashplate:block/compact_analog_bearing/details",
+        "x": 270,
+        "y": 90
+      }
+    },
+    {
+      "when": {
+        "facing": "west",
+        "turn": "1"
+      },
+      "apply": {
+        "model": "aeroswashplate:block/compact_analog_bearing/details_side",
+        "x": 90,
+        "y": 270
+      }
+    },
+    {
+      "when": {
+        "facing": "west",
+        "turn": "2"
+      },
+      "apply": {
+        "model": "aeroswashplate:block/compact_analog_bearing/details",
+        "x": 90,
+        "y": 270
+      }
+    },
+    {
+      "when": {
+        "facing": "west",
+        "turn": "3"
+      },
+      "apply": {
+        "model": "aeroswashplate:block/compact_analog_bearing/details_side",
+        "x": 270,
+        "y": 90
+      }
+    }
+  ]
+}

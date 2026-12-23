@@ -16,7 +16,7 @@ import java.util.function.IntConsumer;
 /**
  * A redstone link receiver (two frequency items, like Create's redstone link) that can exist several times in one
  * block entity: each has its own behaviour type and its own NBT key. Create's own click handling and rendering only
- * know the single standard link behaviour, so these slots are handled by {@code FrequencySlots}.
+ * know the single standard link behaviour, so these slots are handled by {@link FrequencySlots}.
  * <p>
  * A receiver without any frequency item ignores the network: by default only direct redstone counts.
  */
@@ -24,12 +24,12 @@ public class RingLinkBehaviour extends LinkBehaviour {
     private final BehaviourType<?> type;
     private final String key;
     private final IntConsumer callback;
-    private final RingFaceSlot first;
-    private final RingFaceSlot second;
+    private final FaceSlot first;
+    private final FaceSlot second;
     private Component title;
 
     public RingLinkBehaviour(final SmartBlockEntity blockEntity, final BehaviourType<?> type, final String key,
-                             final RingFaceSlot first, final RingFaceSlot second, final IntConsumer callback) {
+                             final FaceSlot first, final FaceSlot second, final IntConsumer callback) {
         super(blockEntity, Pair.of(first, second));
         this.type = type;
         this.key = key;
@@ -50,7 +50,7 @@ public class RingLinkBehaviour extends LinkBehaviour {
         return this.title != null ? this.title : Component.translatable("create.logistics.frequency");
     }
 
-    public RingFaceSlot slot(final boolean firstSlot) {
+    public FaceSlot slot(final boolean firstSlot) {
         return firstSlot ? this.first : this.second;
     }
 

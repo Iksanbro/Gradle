@@ -17,6 +17,7 @@ import io.github.iksanbro.aeroswashplate.content.linkage.LinkPoint;
 import io.github.iksanbro.aeroswashplate.content.linkage.LinkRegistry;
 import io.github.iksanbro.aeroswashplate.content.rotor.SwivelPropellerBearingBlockEntity;
 import io.github.iksanbro.aeroswashplate.foundation.EarlyTicks;
+import io.github.iksanbro.aeroswashplate.foundation.FrequencyInputs;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.HolderLookup;
@@ -33,7 +34,6 @@ import org.joml.Vector3dc;
 
 import java.util.List;
 import java.util.UUID;
-import java.util.function.BiPredicate;
 
 /**
  * A ring of the swashplate on the rotor shaft (the lower ring tilts, the upper ring moves up and down and turns with
@@ -50,10 +50,6 @@ public abstract class RingBlockEntity extends SplitShaftBlockEntity implements L
      * ring stays inside its gap for the usual pitch ranges.
      */
     public static final double RING_ARM = 0.5;
-
-    public static final BiPredicate<BlockState, Direction> SIDES =
-            (state, direction) -> state.hasProperty(RotatedPillarKineticBlock.AXIS)
-                    && direction.getAxis() != state.getValue(RotatedPillarKineticBlock.AXIS);
 
     /**
      * Pitch a ring moved by its shaft can move at most per game tick and per RPM of the shaft [deg]

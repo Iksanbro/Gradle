@@ -81,8 +81,8 @@ public final class LiftGameTests {
             this.thrust = helper.getBlockEntity(thrustPos);
             this.tilt = helper.getBlockEntity(tiltPos);
             this.mount = helper.getBlockEntity(mountPos);
-            this.thrust.getLink().setFrequency(true, new ItemStack(Items.IRON_INGOT));
-            this.thrust.getLink().setFrequency(false, new ItemStack(Items.STONE));
+            this.thrust.getPlus().setFrequency(true, new ItemStack(Items.IRON_INGOT));
+            this.thrust.getPlus().setFrequency(false, new ItemStack(Items.STONE));
             tune(this.tilt);
             for (final Direction side : Direction.Plane.HORIZONTAL) {
                 for (int r = 1; r <= length; r++) {
@@ -105,7 +105,7 @@ public final class LiftGameTests {
         }
 
         void raise(final int signal) {
-            HardStressGameTests.receive(this.thrust.getLink(), signal);
+            HardStressGameTests.receive(this.thrust.getPlus(), signal);
         }
 
         void tilt(final int north, final int others) {
@@ -783,6 +783,43 @@ public final class LiftGameTests {
             final double low = (climb(flown, 9) - climb(flown, 6)) / 3.0;
             final double high = (climb(flown, 15) - climb(flown, 9)) / 6.0;
             helper.assertTrue(low > 0.1 && high > 0.8 * low && high < 1.2 * low, "every step up should add the same climb speed: " + low + " m/s below signal 9, " + high + " above");
+        });
+    }
+
+    /**
+     * The two inputs of the repeater turn the craft their own ways however it flies: climbing, hovering, sinking, falling with
+     * a little pitch, and pushed down by reverse thrust.
+     */
+    @GameTest(template = FIELD, batch = "lift_differential", timeoutTicks = 3000)
+    public static void theDifferentialTurnsItsWayInEveryFlight(final GameTestHelper helper) {
+        final FlightGameTests.Plan plan = new FlightGameTests.Plan("differential", 25).takeOff(256);
+        final int[] signals = {15, 6, 3, 2, 1, -2, -8};
+        for (final int signal : signals) {
+            for (final int differential : new int[]{12, -12}) {
+                plan.add(FlightGameTests.leg("to " + signal, 50).thrust(signal).first(f -> f.shift(0.0, 180.0 - (f.heli.position().y - f.heli.ground.getY()), 0.0)));
+                plan.add(FlightGameTests.leg("turn " + signal + " " + differential, 16).thrust(signal).differential(differential));
+                plan.add(FlightGameTests.leg("stop " + signal, 40).thrust(6));
+            }
+        }
+        FlightGameTests.fly(helper, plan, f -> {
+            // what the signal adds to the rate the craft turns with already
+            final List<String> report = new ArrayList<>();
+            final List<double[]> changes = new ArrayList<>();
+            for (int i = 1; i < f.flown.size(); i++) {
+                final FlightGameTests.Flown turn = f.flown.get(i);
+                if (turn.leg.name.startsWith("turn ")) {
+                    final double change = turn.yawRate - f.flown.get(i - 1).yawRate;
+                    changes.add(new double[]{turn.leg.differential, change});
+                    report.add(String.format(Locale.ROOT, "%s: climbs %.1f m/s, %+.2f°/s", turn.leg.name, turn.climb, change));
+                }
+            }
+            AeroSwashplate.LOGGER.info("[gametest] differential in flight | {}", String.join(" | ", report));
+            helper.assertTrue(changes.size() == 2 * signals.length, "all of it should be flown, " + report);
+            final double way = Math.signum(changes.get(0)[1]);
+            for (int i = 0; i < changes.size(); i++) {
+                // (next to no pitch while it falls: next to no torque either)
+                helper.assertTrue(changes.get(i)[1] * way * Math.signum(changes.get(i)[0]) > 0.05, "each input should turn the craft its own way, " + report.get(i) + " of " + report);
+            }
         });
     }
 

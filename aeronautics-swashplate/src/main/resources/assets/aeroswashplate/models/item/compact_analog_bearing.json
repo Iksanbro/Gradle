@@ -1,0 +1,24 @@
+{
+  "parent": "block/block",
+  "loader": "neoforge:composite",
+  "children": {
+    "casing": {
+      "parent": "create:block/clockwork_bearing"
+    },
+    "details": {
+      "parent": "aeroswashplate:block/compact_analog_bearing/details"
+    },
+    "plate": {
+      "parent": "simulated:block/swivel_bearing/bearing_plate"
+    },
+    "parts": {
+      "parent": "aeroswashplate:block/compact_analog_bearing/item_parts"
+    }
+  },
+  "item_render_order": [
+    "casing",
+    "details",
+    "plate",
+    "parts"
+  ]
+}

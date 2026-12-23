@@ -16,6 +16,7 @@ import io.github.iksanbro.aeroswashplate.content.linkage.LinkManager;
 import io.github.iksanbro.aeroswashplate.content.mount.BladeHinge;
 import io.github.iksanbro.aeroswashplate.content.mount.RotorMountBlockEntity;
 import io.github.iksanbro.aeroswashplate.content.mount.RotorMountHubBlockEntity;
+import io.github.iksanbro.aeroswashplate.content.swashplate.InputRingBlockEntity;
 import io.github.iksanbro.aeroswashplate.content.swashplate.RepeaterRingBlockEntity;
 import io.github.iksanbro.aeroswashplate.content.swashplate.SwashplateBlockEntity;
 import io.github.iksanbro.aeroswashplate.content.swashplate.UpperRingBlockEntity;
@@ -54,7 +55,8 @@ import java.util.List;
 public final class VisualCheck {
     private static final boolean ENABLED = Boolean.getBoolean("aeroswashplate.visualCheck");
     /**
-     * "flight": only the helicopter, "goggles": only what the goggles show
+     * "flight": only the helicopter, "goggles": only what the goggles show, "signals": only what shows a signal, "ponder": only
+     * the Ponder scenes
      */
     private static final String PART = System.getProperty("aeroswashplate.visualCheck.part", "");
 
@@ -87,14 +89,30 @@ public final class VisualCheck {
         }
         final ServerPlayer player = players.get(0);
         final ServerLevel level = server.overworld();
+        if (signalTicks >= 0) {
+            SignalVisuals.tick(level, player, signalTicks);
+            if (++signalTicks > SignalVisuals.END) {
+                signalTicks = -1;
+                nextPart("signals");
+            }
+            return;
+        }
         if (flightTicks >= 0) {
             flight(level, player, flightTicks++);
             return;
         }
         final int t = ++serverTicks;
         if (t == 21 && !PART.isEmpty()) {
-            flightTicks = PART.equals("goggles") ? FLIGHT_END : 0;
             motor(level, 128);
+            switch (PART) {
+                case "goggles" -> flightTicks = FLIGHT_END;
+                case "signals" -> signalTicks = 0;
+                case "ponder" -> ponderTicks = 0;
+                default -> flightTicks = 0;
+            }
+            return;
+        }
+        if (ponderTicks >= 0) {
             return;
         }
 
@@ -113,7 +131,7 @@ public final class VisualCheck {
             case 260 -> look(level, player, upper, 3.4, 1.0, 4.2);
             case 275 -> shot("4_turning_neutral");
             // the upper ring goes up: every blade pitches the same way
-            case 280 -> level.setBlock(upper.south(), Blocks.REDSTONE_BLOCK.defaultBlockState(), 3);
+            case 280 -> power(level, upper, Direction.SOUTH);
             case 320 -> look(level, player, upper, 1.2, 0.1, 1.5);
             case 335 -> shot("5_upper_raised");
             // and the lower ring leans towards its powered side
@@ -139,7 +157,7 @@ public final class VisualCheck {
             case 522 -> shot("13_tie_rods");
             case 528 -> look(level, player, pairTilt, 1.5, 0.7, 1.1);
             case 542 -> shot("14_pair_rest");
-            case 543 -> level.setBlock(pairTilt.above().east(), Blocks.REDSTONE_BLOCK.defaultBlockState(), 3);
+            case 543 -> power(level, pairTilt.above(), Direction.EAST);
             case 580 -> shot("15_pair_up");
             case 581 -> {
                 if (level.getBlockEntity(pairTilt.above()) instanceof final UpperRingBlockEntity pairThrust) {
@@ -176,6 +194,34 @@ public final class VisualCheck {
         }
     }
 
+    /**
+     * A redstone block on the "+" face of a ring, which is put on that side.
+     */
+    private static void power(final ServerLevel level, final BlockPos ring, final Direction side) {
+        if (level.getBlockEntity(ring) instanceof final InputRingBlockEntity inputs) {
+            inputs.setPlusSide(side);
+        }
+        level.setBlock(ring.relative(side), Blocks.REDSTONE_BLOCK.defaultBlockState(), 3);
+    }
+
+    /**
+     * After the last part that needs the world the Ponder screens follow. They pause the game, so they run on client ticks.
+     */
+    private static void nextPart(final String done) {
+        if (!PART.isEmpty()) {
+            finished = true;
+        } else if (done.equals("goggles")) {
+            signalTicks = 0;
+        } else {
+            ponderTicks = 0;
+        }
+    }
+
+    static void showGui(final boolean show) {
+        showGui = show;
+    }
+
+    private static int signalTicks = -1;
     private static final int FLIGHT_END = 502;
     private static int flightTicks = -1;
     private static @Nullable Helicopter heli;
@@ -252,12 +298,8 @@ public final class VisualCheck {
             case 104 -> {
                 showGui = false;
                 player.setGameMode(GameType.SPECTATOR);
-                if (PART.isEmpty()) {
-                    // Ponder screens pause the game: the rest runs on client ticks
-                    ponderTicks = 0;
-                } else {
-                    finished = true;
-                }
+                flightTicks = -1;
+                nextPart("goggles");
             }
             default -> {
             }
@@ -285,24 +327,54 @@ public final class VisualCheck {
 
     private static int ponderTicks = -1;
 
+    /**
+     * A moment of a Ponder scene
+     */
+    private record Moment(String item, int time, String name) {
+    }
+
+    private static final Moment[] MOMENTS = {
+            new Moment("link_connector", 139, "p1_mount_intro"), new Moment("link_connector", 389, "p2_mount_links"),
+            new Moment("link_connector", 689, "p3_mount_turning"),
+            new Moment("swashplate", 160, "p4_rings_lower"), new Moment("swashplate", 640, "p5_rings_marks"),
+            new Moment("swashplate", 830, "p6_rings_plus"), new Moment("swashplate", 1010, "p7_rings_both"),
+            new Moment("swashplate", 1150, "p8_rings_minus"),
+            new Moment("swashplate_repeater_ring", 300, "p9_coaxial_reverse"), new Moment("swashplate_repeater_ring", 480, "p10_coaxial_mirror"),
+            new Moment("swashplate_repeater_ring", 570, "p11_coaxial_balance"), new Moment("swashplate_repeater_ring", 740, "p12_coaxial_plus"),
+            new Moment("swashplate_repeater_ring", 900, "p13_coaxial_minus"),
+            new Moment("compact_analog_bearing", 90, "p14_bearing_intro"), new Moment("compact_analog_bearing", 200, "p15_bearing_inputs"),
+            new Moment("compact_analog_bearing", 320, "p16_bearing_full"), new Moment("compact_analog_bearing", 380, "p17_bearing_third"),
+            new Moment("compact_analog_bearing", 470, "p18_bearing_difference"), new Moment("compact_analog_bearing", 570, "p19_bearing_equal"),
+            new Moment("compact_analog_bearing", 660, "p20_bearing_settings"),
+    };
+    private static final int MOMENT_TICKS = 34;
+
+    /**
+     * Jumps from one moment of the Ponder scenes to the next.
+     */
     private static void ponderTimeline() {
         if (ponderTicks < 0) {
             return;
         }
-        switch (ponderTicks++) {
-            case 1 -> ponder("aeroswashplate:link_connector");
-            case 140 -> shot("p1_mount_intro");
-            case 390 -> shot("p2_mount_links");
-            case 690 -> shot("p3_mount_turning");
-            case 700 -> ponder("aeroswashplate:swashplate");
-            case 860 -> shot("p4_rings_lower");
-            case 1200 -> shot("p5_rings_upper");
-            case 1210 -> ponder("aeroswashplate:swashplate_repeater_ring");
-            case 1510 -> shot("p6_coaxial_reverse");
-            case 1690 -> shot("p7_coaxial_mirror");
-            case 1780 -> shot("p8_coaxial_balance");
-            case 1920 -> shot("p9_coaxial_differential");
-            case 1930 -> finished = true;
+        final int index = ponderTicks / MOMENT_TICKS;
+        if (index >= MOMENTS.length) {
+            finished = true;
+            return;
+        }
+        final Moment moment = MOMENTS[index];
+        switch (ponderTicks++ % MOMENT_TICKS) {
+            case 1 -> {
+                if (index == 0 || !MOMENTS[index - 1].item.equals(moment.item)) {
+                    ponder(AeroSwashplate.MOD_ID + ":" + moment.item);
+                }
+            }
+            case 12 -> {
+                if (Minecraft.getInstance().screen instanceof final net.createmod.ponder.foundation.ui.PonderUI ui) {
+                    ui.seekToTime(moment.time);
+                }
+            }
+            // (the text fades in again after the jump)
+            case 32 -> shot(moment.name);
             default -> {
             }
         }
@@ -336,7 +408,7 @@ public final class VisualCheck {
                         net.minecraft.resources.ResourceLocation.parse(item))))));
     }
 
-    private static void shot(final String name) {
+    static void shot(final String name) {
         pendingShot = name;
     }
 
@@ -378,8 +450,8 @@ public final class VisualCheck {
             for (final LinkConnectorBlockEntity connector : connectors) {
                 AeroSwashplate.LOGGER.info("[visual] link {}: {}", connector.getBlockPos(), LinkManager.connect(connector, upperBe));
             }
-            upperBe.getLink().setFrequency(true, new ItemStack(Items.REDSTONE));
-            upperBe.getLink().setFrequency(false, new ItemStack(Items.GOLD_INGOT));
+            upperBe.getPlus().setFrequency(true, new ItemStack(Items.REDSTONE));
+            upperBe.getPlus().setFrequency(false, new ItemStack(Items.GOLD_INGOT));
         }
         if (level.getBlockEntity(ring) instanceof final SwashplateBlockEntity ringBe) {
             for (final Direction side : Direction.Plane.HORIZONTAL) {
@@ -429,7 +501,7 @@ public final class VisualCheck {
         if (level.getBlockEntity(horizontalMount.west(3)) instanceof final SmartBlockEntity horizontalMotor) {
             horizontalMotor.getBehaviour(ScrollValueBehaviour.TYPE).setValue(8);
         }
-        level.setBlock(horizontalMount.west().north(), Blocks.REDSTONE_BLOCK.defaultBlockState(), 3);
+        power(level, horizontalMount.west(), Direction.NORTH);
 
         // a coaxial stack: the tie rods from the upper ring of the lower rotor to the repeater ring of the upper one
         coaxialRepeater = base.offset(6, 4, -5);
@@ -448,7 +520,7 @@ public final class VisualCheck {
         if (level.getBlockEntity(coaxialRepeater.below(4)) instanceof final SmartBlockEntity coaxialMotor) {
             coaxialMotor.getBehaviour(ScrollValueBehaviour.TYPE).setValue(6);
         }
-        level.setBlock(coaxialRepeater.below(2).west(), Blocks.REDSTONE_BLOCK.defaultBlockState(), 3);
+        power(level, coaxialRepeater.below(2), Direction.WEST);
 
         // a tilt ring with a thrust ring on it and a long travel: the two rings must move as one, across the joint
         pairTilt = base.offset(-6, 0, -6);
@@ -507,7 +579,7 @@ public final class VisualCheck {
         }
     }
 
-    private static void look(final ServerLevel level, final ServerPlayer player, final BlockPos target,
+    static void look(final ServerLevel level, final ServerPlayer player, final BlockPos target,
                              final double ox, final double oy, final double oz) {
         final double x = target.getX() + 0.5 + ox;
         final double z = target.getZ() + 0.5 + oz;

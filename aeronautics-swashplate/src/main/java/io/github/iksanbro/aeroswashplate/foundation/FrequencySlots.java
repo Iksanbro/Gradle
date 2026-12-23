@@ -1,9 +1,7 @@
-package io.github.iksanbro.aeroswashplate.content.swashplate;
+package io.github.iksanbro.aeroswashplate.foundation;
 
 import com.simibubi.create.AllItems;
 import io.github.iksanbro.aeroswashplate.content.linkage.LinkItem;
-import io.github.iksanbro.aeroswashplate.foundation.RingFaceSlot;
-import io.github.iksanbro.aeroswashplate.foundation.RingLinkBehaviour;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.sounds.SoundEvents;
@@ -19,8 +17,8 @@ import net.neoforged.neoforge.event.entity.player.PlayerInteractEvent;
 import org.jetbrains.annotations.Nullable;
 
 /**
- * Clicking the frequency slots of the swashplate rings with an item sets the frequency (like on Create's redstone
- * link; an empty hand clears it).
+ * Clicking the frequency slots of a block ({@link FrequencyInputs}) with an item sets the frequency, like on Create's
+ * redstone link; an empty hand clears it.
  */
 public final class FrequencySlots {
     private FrequencySlots() {
@@ -29,7 +27,7 @@ public final class FrequencySlots {
     /**
      * A slot that was hit
      */
-    public record Hit(RingLinkBehaviour behaviour, boolean first, RingFaceSlot slot) {
+    public record Hit(RingLinkBehaviour behaviour, boolean first, FaceSlot slot) {
     }
 
     /**
@@ -44,14 +42,11 @@ public final class FrequencySlots {
         final Vec3 local = location.subtract(Vec3.atLowerCornerOf(pos));
         for (final RingLinkBehaviour behaviour : inputs.frequencyInputs()) {
             for (final boolean first : new boolean[]{true, false}) {
-                final RingFaceSlot slot = behaviour.slot(first);
-                if (slot.fixedSide() != null && slot.fixedSide() != face) {
+                final FaceSlot slot = behaviour.slot(first);
+                if (!slot.isOn(state, face)) {
                     continue;
                 }
                 slot.fromSide(face);
-                if (!RingBlockEntity.SIDES.test(state, face)) {
-                    continue;
-                }
                 final Vec3 offset = slot.getLocalOffset(blockEntity.getLevel(), pos, state);
                 if (offset != null && local.distanceTo(offset) < slot.getScale() / 2.0) {
                     return new Hit(behaviour, first, slot);

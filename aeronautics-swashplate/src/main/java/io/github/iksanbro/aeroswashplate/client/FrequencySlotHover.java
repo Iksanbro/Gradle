@@ -3,10 +3,9 @@ package io.github.iksanbro.aeroswashplate.client;
 import com.mojang.datafixers.util.Pair;
 import com.simibubi.create.CreateClient;
 import com.simibubi.create.foundation.blockEntity.behaviour.ValueBox;
-import io.github.iksanbro.aeroswashplate.content.swashplate.FrequencyInputs;
-import io.github.iksanbro.aeroswashplate.content.swashplate.FrequencySlots;
-import io.github.iksanbro.aeroswashplate.content.swashplate.RingBlockEntity;
-import io.github.iksanbro.aeroswashplate.foundation.RingFaceSlot;
+import io.github.iksanbro.aeroswashplate.foundation.FaceSlot;
+import io.github.iksanbro.aeroswashplate.foundation.FrequencyInputs;
+import io.github.iksanbro.aeroswashplate.foundation.FrequencySlots;
 import io.github.iksanbro.aeroswashplate.foundation.RingLinkBehaviour;
 import net.createmod.catnip.outliner.Outliner;
 import net.minecraft.client.Minecraft;
@@ -25,7 +24,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * Outlines of the frequency slots of the swashplate rings while the player looks at them, like Create's redstone link.
+ * Outlines of the frequency slots of a block while the player looks at them, like Create's redstone link.
  */
 public final class FrequencySlotHover {
     private FrequencySlotHover() {
@@ -43,14 +42,11 @@ public final class FrequencySlotHover {
             return;
         }
         final Direction face = hit.getDirection();
-        if (!RingBlockEntity.SIDES.test(blockEntity.getBlockState(), face)) {
-            return;
-        }
         final FrequencySlots.Hit hovered = FrequencySlots.find(blockEntity, face, hit.getLocation());
         for (final RingLinkBehaviour link : inputs.frequencyInputs()) {
             for (final boolean first : new boolean[]{true, false}) {
-                final RingFaceSlot slot = link.slot(first);
-                if (slot.fixedSide() != null && slot.fixedSide() != face) {
+                final FaceSlot slot = link.slot(first);
+                if (!slot.isOn(blockEntity.getBlockState(), face)) {
                     continue;
                 }
                 slot.fromSide(face);

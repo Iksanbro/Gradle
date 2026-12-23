@@ -115,6 +115,7 @@ public final class HardStressGameTests {
     }
 
     static final class Result {
+        int plusTurn;
         final List<String> steps = new ArrayList<>();
         /** per step: the turn during it [deg] and the rate of turning at its end [deg/s] */
         final List<double[]> turns = new ArrayList<>();
@@ -209,6 +210,26 @@ public final class HardStressGameTests {
                     "the differential should turn the craft one way and the other, " + result.describe());
             helper.assertTrue(Math.abs(result.turns.get(2)[1]) < 1.0 && Math.abs(result.turns.get(4)[1]) < 1.0,
                     "without the differential the craft should stop turning, " + result.describe());
+        });
+    }
+
+    /**
+     * The same with reverse thrust
+     */
+    @GameTest(template = TALL, batch = BATCH, timeoutTicks = 900)
+    public static void differentialTurnsTheSameWayWithReverseThrust(final GameTestHelper helper) {
+        run(helper, 22, false, Hold.TURN, false, List.of(
+                new Step(30, 15, null, 128), new Step(40, 15, null, 128, 15), new Step(100, 15, null, 128),
+                new Step(40, -15, null, 128), new Step(40, -15, null, 128, 15), new Step(100, -15, null, 128),
+                new Step(40, -15, null, 128, -15)), result -> {
+            final double[] up = result.turns.get(1);
+            final double[] down = result.turns.get(4);
+            final double[] downMinus = result.turns.get(6);
+            helper.assertTrue(Math.abs(up[0]) > 10.0 && Math.abs(down[0]) > 10.0 && Math.signum(up[0]) == Math.signum(down[0])
+                            && Math.signum(downMinus[0]) == -Math.signum(up[0]),
+                    "each input should turn the craft its own way with thrust up and down, " + result.describe());
+            // (what the goggles say)
+            helper.assertTrue(result.plusTurn == Math.signum(up[0]), "\"+\" turns to " + result.plusTurn + ", " + result.describe());
         });
     }
 
@@ -348,8 +369,10 @@ public final class HardStressGameTests {
         final ItemStack first = new ItemStack(DyeItem.byColor(DyeColor.byId(id % 16)));
         final ItemStack second = new ItemStack(DyeItem.byColor(DyeColor.byId((id * 7 + 3) % 16)));
         final UpperRingBlockEntity thrustRingBefore = helper.getBlockEntity(thrustRingPos);
-        thrustRingBefore.getLink().setFrequency(true, first);
-        thrustRingBefore.getLink().setFrequency(false, second);
+        thrustRingBefore.getPlus().setFrequency(true, first);
+        thrustRingBefore.getPlus().setFrequency(false, second);
+        thrustRingBefore.getMinus().setFrequency(true, second);
+        thrustRingBefore.getMinus().setFrequency(false, first);
         if (both) {
             thrustRingBefore.setRangeMode(UpperRingBlockEntity.RangeMode.BOTH);
         }
@@ -428,6 +451,9 @@ public final class HardStressGameTests {
                 step[4]++;
             }
             measureBlades(level, mounts, result);
+            if (repeater[0] != null) {
+                result.plusTurn = repeater[0].getPlusTurn();
+            }
 
             if (clock[0] >= clock[2]) {
                 result.steps.add(String.format(Locale.ROOT, "%d: thrust %d %s %d rpm%s: turned %.2f° (%.1f°/s at most, %.2f°/s at the end), torques off by %.1f (%.1f at most)",
@@ -545,7 +571,8 @@ public final class HardStressGameTests {
      */
     private static void control(final UpperRingBlockEntity thrustRing, final SwashplateBlockEntity tiltRing,
                                 @Nullable final io.github.iksanbro.aeroswashplate.content.swashplate.RepeaterRingBlockEntity repeater, final Step step) {
-        receive(thrustRing.getLink(), step.thrust());
+        receive(thrustRing.getPlus(), Math.max(0, step.thrust()));
+        receive(thrustRing.getMinus(), Math.max(0, -step.thrust()));
         if (repeater != null) {
             receive(repeater.getPlus(), Math.max(0, step.differential()));
             receive(repeater.getMinus(), Math.max(0, -step.differential()));
@@ -560,7 +587,7 @@ public final class HardStressGameTests {
         link.setReceivedStrength(strength);
     }
 
-    private static void measureBlades(final ServerLevel level, final List<RotorMountBlockEntity> mounts, final Result result) {
+    static void measureBlades(final ServerLevel level, final List<RotorMountBlockEntity> mounts, final Result result) {
         final SubLevelContainer container = SubLevelContainer.getContainer(level);
         for (final RotorMountBlockEntity mount : mounts) {
             final RotorMountHubBlockEntity hub = mount.getHub();

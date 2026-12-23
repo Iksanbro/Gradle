@@ -51,6 +51,7 @@ public final class RotorAerodynamics {
             return;
         }
 
+        RotorColliders.update(level);
         final List<SwivelPropellerBearingBlockEntity> bearings = RotorRegistry.bearings(level);
         holdAngles(bearings, timeStep);
         shareAir(bearings);
@@ -71,7 +72,7 @@ public final class RotorAerodynamics {
                 report(AERODYNAMICS_FAILED, bearing.getBlockPos(), e);
             }
         }
-        turnHulls(bearings, timeStep);
+        turnHulls(level, bearings, timeStep);
     }
 
     /**
@@ -157,21 +158,14 @@ public final class RotorAerodynamics {
     /**
      * Every craft with a rotor on it, once, after all rotors have pushed it (see {@link HullTurning}).
      */
-    private static void turnHulls(final List<SwivelPropellerBearingBlockEntity> bearings, final double timeStep) {
-        Set<ServerSubLevel> crafts = null;
+    private static void turnHulls(final ServerLevel level, final List<SwivelPropellerBearingBlockEntity> bearings, final double timeStep) {
+        final Set<ServerSubLevel> crafts = bearings.isEmpty() ? Set.of() : new LinkedHashSet<>();
         for (final SwivelPropellerBearingBlockEntity bearing : bearings) {
             if (!bearing.isRemoved() && Sable.HELPER.getContaining(bearing) instanceof final ServerSubLevel craft && !craft.isRemoved()) {
-                if (crafts == null) {
-                    crafts = new LinkedHashSet<>();
-                }
                 crafts.add(craft);
             }
         }
-        if (crafts != null) {
-            for (final ServerSubLevel craft : crafts) {
-                HullTurning.prepare(craft, timeStep);
-            }
-        }
+        HullTurning.prepare(level, crafts, timeStep);
     }
 
     /**

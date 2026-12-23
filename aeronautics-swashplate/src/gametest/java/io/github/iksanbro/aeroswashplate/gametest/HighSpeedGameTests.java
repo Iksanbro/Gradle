@@ -55,7 +55,7 @@ public final class HighSpeedGameTests {
     /**
      * Blades of three sails: four would reach the barriers around the test
      */
-    private static final int BLADE_LENGTH = 3;
+    static final int BLADE_LENGTH = 3;
     private static final int RPM = 256;
     private static final int SPIN_UP = 80;
     private static final int MEASURED = 200;
@@ -130,7 +130,7 @@ public final class HighSpeedGameTests {
      *
      * @return the position of the rotor mount
      */
-    private static BlockPos buildRotor(final GameTestHelper helper, final ServerLevel level, final BlockPos lowerPos) {
+    static BlockPos buildRotor(final GameTestHelper helper, final ServerLevel level, final BlockPos lowerPos) {
         final BlockPos upperPos = lowerPos.above();
         final BlockPos mountPos = upperPos.above();
         level.setBlock(lowerPos, AeroRegistry.SWASHPLATE.get().defaultBlockState().setValue(RotatedPillarKineticBlock.AXIS, Direction.Axis.Y), 3);

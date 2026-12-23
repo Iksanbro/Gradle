@@ -5,7 +5,9 @@
     "casing": "create:block/copper_casing",
     "opening": "create:block/brass_gearbox",
     "sleeve": "create:block/industrial_iron_block",
-    "particle": "create:block/copper_casing"
+    "particle": "create:block/copper_casing",
+    "plate": "create:block/brass_block",
+    "sign": "create:block/threshold_switch/level_0"
   },
   "elements": [
     {
@@ -147,6 +149,222 @@
           ],
           "texture": "#sleeve",
           "cullface": "down"
+        }
+      }
+    },
+    {
+      "from": [
+        5.5,
+        10.5,
+        -0.25
+      ],
+      "to": [
+        10.5,
+        15.5,
+        0
+      ],
+      "shade": true,
+      "faces": {
+        "north": {
+          "uv": [
+            5,
+            5,
+            10,
+            10
+          ],
+          "texture": "#plate"
+        },
+        "west": {
+          "uv": [
+            0,
+            0,
+            5,
+            1
+          ],
+          "texture": "#plate"
+        },
+        "east": {
+          "uv": [
+            0,
+            0,
+            5,
+            1
+          ],
+          "texture": "#plate"
+        },
+        "up": {
+          "uv": [
+            0,
+            0,
+            5,
+            1
+          ],
+          "texture": "#plate"
+        },
+        "down": {
+          "uv": [
+            0,
+            0,
+            5,
+            1
+          ],
+          "texture": "#plate"
+        }
+      }
+    },
+    {
+      "from": [
+        6.5,
+        12.5,
+        -0.35
+      ],
+      "to": [
+        9.5,
+        13.5,
+        -0.25
+      ],
+      "shade": true,
+      "faces": {
+        "north": {
+          "uv": [
+            6,
+            5,
+            9,
+            6
+          ],
+          "texture": "#sign"
+        }
+      }
+    },
+    {
+      "from": [
+        7.5,
+        13.5,
+        -0.35
+      ],
+      "to": [
+        8.5,
+        14.5,
+        -0.25
+      ],
+      "shade": true,
+      "faces": {
+        "north": {
+          "uv": [
+            7,
+            4,
+            8,
+            5
+          ],
+          "texture": "#sign"
+        }
+      }
+    },
+    {
+      "from": [
+        7.5,
+        11.5,
+        -0.35
+      ],
+      "to": [
+        8.5,
+        12.5,
+        -0.25
+      ],
+      "shade": true,
+      "faces": {
+        "north": {
+          "uv": [
+            7,
+            6,
+            8,
+            7
+          ],
+          "texture": "#sign"
+        }
+      }
+    },
+    {
+      "from": [
+        5.5,
+        10.5,
+        16
+      ],
+      "to": [
+        10.5,
+        15.5,
+        16.25
+      ],
+      "shade": true,
+      "faces": {
+        "south": {
+          "uv": [
+            5,
+            5,
+            10,
+            10
+          ],
+          "texture": "#plate"
+        },
+        "west": {
+          "uv": [
+            0,
+            0,
+            5,
+            1
+          ],
+          "texture": "#plate"
+        },
+        "east": {
+          "uv": [
+            0,
+            0,
+            5,
+            1
+          ],
+          "texture": "#plate"
+        },
+        "up": {
+          "uv": [
+            0,
+            0,
+            5,
+            1
+          ],
+          "texture": "#plate"
+        },
+        "down": {
+          "uv": [
+            0,
+            0,
+            5,
+            1
+          ],
+          "texture": "#plate"
+        }
+      }
+    },
+    {
+      "from": [
+        6.5,
+        12.5,
+        16.25
+      ],
+      "to": [
+        9.5,
+        13.5,
+        16.35
+      ],
+      "shade": true,
+      "faces": {
+        "south": {
+          "uv": [
+            6,
+            5,
+            9,
+            6
+          ],
+          "texture": "#sign"
         }
       }
     }

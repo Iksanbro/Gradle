@@ -59,7 +59,8 @@ neoForge {
             gameDirectory = project.file('runs/visual')
             sourceSet = sourceSets.gametest
             systemProperty 'aeroswashplate.visualCheck', 'true'
-            // -PvisualPart=flight shows only the helicopter in flight, =goggles only the goggles
+            // -PvisualPart=flight shows only the helicopter in flight, =goggles only the goggles, =signals only what shows a
+            // signal, =ponder only the Ponder scenes
             systemProperty 'aeroswashplate.visualCheck.part', project.findProperty('visualPart') ?: ''
             programArguments.addAll('--quickPlaySingleplayer', 'visual')
         }

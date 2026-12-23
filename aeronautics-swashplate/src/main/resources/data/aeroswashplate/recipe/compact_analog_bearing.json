@@ -1,0 +1,23 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "pattern": [
+    "LSL",
+    " C "
+  ],
+  "key": {
+    "L": {
+      "item": "create:redstone_link"
+    },
+    "S": {
+      "item": "simulated:swivel_bearing"
+    },
+    "C": {
+      "item": "create:brass_casing"
+    }
+  },
+  "result": {
+    "count": 1,
+    "id": "aeroswashplate:compact_analog_bearing"
+  }
+}

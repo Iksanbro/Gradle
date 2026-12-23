@@ -38,10 +38,19 @@ public final class BoxDrawer {
      */
     public static void box(final VertexConsumer consumer, final PoseStack.Pose pose, final Vector3dc[] corners,
                            final TextureAtlasSprite sprite, final int color, final int light) {
-        final float u0 = sprite.getU0();
-        final float u1 = sprite.getU(0.25f);
-        final float v0 = sprite.getV0();
-        final float v1 = sprite.getV(0.25f);
+        box(consumer, pose, corners, sprite, 0.0f, 0.0f, color, light);
+    }
+
+    /**
+     * @param u where the piece of 4 x 4 pixels begins that every face shows, from the left of the texture [px]
+     * @param v the same from its upper edge [px]
+     */
+    public static void box(final VertexConsumer consumer, final PoseStack.Pose pose, final Vector3dc[] corners,
+                           final TextureAtlasSprite sprite, final float u, final float v, final int color, final int light) {
+        final float u0 = sprite.getU(u / 16.0f);
+        final float u1 = sprite.getU((u + 4.0f) / 16.0f);
+        final float v0 = sprite.getV(v / 16.0f);
+        final float v1 = sprite.getV((v + 4.0f) / 16.0f);
         final Vector3d edge1 = new Vector3d();
         final Vector3d edge2 = new Vector3d();
         final Vector3d middle = new Vector3d();

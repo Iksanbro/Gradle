@@ -2,6 +2,8 @@ package io.github.iksanbro.aeroswashplate;
 
 import com.mojang.serialization.MapCodec;
 import com.simibubi.create.foundation.data.SharedProperties;
+import io.github.iksanbro.aeroswashplate.content.analog.AnalogBearingBlock;
+import io.github.iksanbro.aeroswashplate.content.analog.AnalogBearingBlockEntity;
 import io.github.iksanbro.aeroswashplate.content.compact.CompactRotorBearingBlock;
 import io.github.iksanbro.aeroswashplate.content.compact.CompactRotorBearingBlockEntity;
 import io.github.iksanbro.aeroswashplate.content.compact.CompactRotorHubBlock;
@@ -86,6 +88,13 @@ public final class AeroRegistry {
     public static final DeferredBlock<BladePitchBearingBlock> BLADE_PITCH_BEARING =
             BLOCKS.register("blade_pitch_bearing", () -> new BladePitchBearingBlock(bearingProperties()));
 
+    /**
+     * (not a redstone conductor: a lever on one of its faces would power the wire on the opposite one through the block)
+     */
+    public static final DeferredBlock<AnalogBearingBlock> COMPACT_ANALOG_BEARING =
+            BLOCKS.register("compact_analog_bearing", () -> new AnalogBearingBlock(bearingProperties()
+                    .isRedstoneConductor((state, level, pos) -> false)));
+
     public static final DeferredBlock<SwashplateBlock> SWASHPLATE =
             BLOCKS.register("swashplate", () -> new SwashplateBlock(BlockBehaviour.Properties.ofFullCopy(SharedProperties.softMetal())
                     .mapColor(MapColor.TERRACOTTA_YELLOW)
@@ -118,6 +127,7 @@ public final class AeroRegistry {
     public static final DeferredItem<BlockItem> LINK_CONNECTOR_ITEM = ITEMS.registerSimpleBlockItem(LINK_CONNECTOR);
     public static final DeferredItem<LinkItem> LINK_ITEM = ITEMS.register("link", () -> new LinkItem(new Item.Properties()));
     public static final DeferredItem<BlockItem> BLADE_PITCH_BEARING_ITEM = ITEMS.registerSimpleBlockItem(BLADE_PITCH_BEARING);
+    public static final DeferredItem<BlockItem> COMPACT_ANALOG_BEARING_ITEM = ITEMS.registerSimpleBlockItem(COMPACT_ANALOG_BEARING);
     public static final DeferredItem<BlockItem> SWASHPLATE_ITEM = ITEMS.registerSimpleBlockItem(SWASHPLATE);
     public static final DeferredItem<BlockItem> UPPER_RING_ITEM = ITEMS.registerSimpleBlockItem(UPPER_RING);
     public static final DeferredItem<BlockItem> REPEATER_RING_ITEM = ITEMS.registerSimpleBlockItem(REPEATER_RING);
@@ -159,6 +169,11 @@ public final class AeroRegistry {
                     (pos, state) -> new BladePitchBearingBlockEntity(AeroRegistry.BLADE_PITCH_BEARING_BE.get(), pos, state),
                     BLADE_PITCH_BEARING.get()).build(null));
 
+    public static final DeferredHolder<BlockEntityType<?>, BlockEntityType<AnalogBearingBlockEntity>> COMPACT_ANALOG_BEARING_BE =
+            BLOCK_ENTITIES.register("compact_analog_bearing", () -> BlockEntityType.Builder.of(
+                    (pos, state) -> new AnalogBearingBlockEntity(AeroRegistry.COMPACT_ANALOG_BEARING_BE.get(), pos, state),
+                    COMPACT_ANALOG_BEARING.get()).build(null));
+
     public static final DeferredHolder<BlockEntityType<?>, BlockEntityType<SwashplateBlockEntity>> SWASHPLATE_BE =
             BLOCK_ENTITIES.register("swashplate", () -> BlockEntityType.Builder.of(
                     (pos, state) -> new SwashplateBlockEntity(AeroRegistry.SWASHPLATE_BE.get(), pos, state),
@@ -190,6 +205,7 @@ public final class AeroRegistry {
                         output.accept(LINK_CONNECTOR_ITEM.get());
                         output.accept(LINK_ITEM.get());
                         output.accept(BLADE_PITCH_BEARING_ITEM.get());
+                        output.accept(COMPACT_ANALOG_BEARING_ITEM.get());
                     })
                     .build());
 

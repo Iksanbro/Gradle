@@ -5,6 +5,7 @@ import dev.ryanhcode.sable.api.block.BlockSubLevelCollisionShape;
 import dev.simulated_team.simulated.content.blocks.swivel_bearing.SwivelBearingBlockEntity;
 import io.github.iksanbro.aeroswashplate.AeroRegistry;
 import io.github.iksanbro.aeroswashplate.content.rotor.SwivelPropellerBearingBlock;
+import io.github.iksanbro.aeroswashplate.foundation.NoCogwheel;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.createmod.catnip.math.VoxelShaper;
@@ -27,21 +28,6 @@ public class CompactRotorBearingBlock extends SwivelPropellerBearingBlock implem
      * thin enough that nothing turning around it ever touches it.
      */
     private static final VoxelShaper ASSEMBLED_SHAPE = VoxelShaper.forDirectional(box(5, 0, 5, 11, 16, 11), Direction.UP);
-
-    /**
-     * The swivel bearing cogwheel does not exist here: nothing connects to it.
-     */
-    private static final IRotate NO_COGWHEEL = new IRotate() {
-        @Override
-        public boolean hasShaftTowards(final LevelReader level, final BlockPos pos, final BlockState state, final Direction face) {
-            return false;
-        }
-
-        @Override
-        public Direction.Axis getRotationAxis(final BlockState state) {
-            return state.getValue(FACING).getAxis();
-        }
-    };
 
     public CompactRotorBearingBlock(final Properties properties) {
         super(properties);
@@ -85,7 +71,7 @@ public class CompactRotorBearingBlock extends SwivelPropellerBearingBlock implem
 
     @Override
     public IRotate getExtraKineticsRotationConfiguration() {
-        return NO_COGWHEEL;
+        return NoCogwheel.INSTANCE;
     }
 
     @Override

@@ -309,8 +309,8 @@ public final class AngleHoldGameTests {
         }
         final ItemStack first = new ItemStack(DyeItem.byColor(DyeColor.byId(setup.id % 16)));
         final UpperRingBlockEntity thrustBefore = helper.getBlockEntity(thrustRingPos);
-        thrustBefore.getLink().setFrequency(true, first);
-        thrustBefore.getLink().setFrequency(false, new ItemStack(net.minecraft.world.item.Items.STONE));
+        thrustBefore.getPlus().setFrequency(true, first);
+        thrustBefore.getPlus().setFrequency(false, new ItemStack(net.minecraft.world.item.Items.STONE));
         thrustBefore.setPitchRange(setup.collective);
         final SwashplateBlockEntity tiltBefore = helper.getBlockEntity(turntablePos.above(2));
         tiltBefore.setMixing(SwashplateBlockEntity.MixingMode.HOLD_ANGLE);
@@ -504,8 +504,8 @@ public final class AngleHoldGameTests {
             HardStressGameTests.glue(level, helper.absolutePos(foot.below()), helper.absolutePos(mount));
             final UpperRingBlockEntity ring = helper.getBlockEntity(thrust);
             ring.setPitchRange(i == 0 ? 3 : -3);
-            ring.getLink().setFrequency(true, new ItemStack(net.minecraft.world.item.Items.DIAMOND));
-            ring.getLink().setFrequency(false, new ItemStack(net.minecraft.world.item.Items.STONE));
+            ring.getPlus().setFrequency(true, new ItemStack(net.minecraft.world.item.Items.DIAMOND));
+            ring.getPlus().setFrequency(false, new ItemStack(net.minecraft.world.item.Items.STONE));
             final SwashplateBlockEntity hold = helper.getBlockEntity(tilt);
             hold.setMixing(SwashplateBlockEntity.MixingMode.HOLD_ANGLE);
             hold.setPitchRange(RANGE);
@@ -532,7 +532,7 @@ public final class AngleHoldGameTests {
         final double[] worst = new double[2];
         helper.onEachTick(() -> {
             for (final UpperRingBlockEntity ring : thrusts) {
-                HardStressGameTests.receive(ring.getLink(), 10);
+                HardStressGameTests.receive(ring.getPlus(), 10);
             }
             if (tilts.size() == 2) {
                 // the signal reaches only one of them
@@ -594,7 +594,7 @@ public final class AngleHoldGameTests {
     }
 
     private static void control(final UpperRingBlockEntity thrustRing, final SwashplateBlockEntity tiltRing, final Step step) {
-        HardStressGameTests.receive(thrustRing.getLink(), step.thrust());
+        HardStressGameTests.receive(thrustRing.getPlus(), step.thrust());
         for (final Direction side : Direction.Plane.HORIZONTAL) {
             HardStressGameTests.receive(tiltRing.getLink(side), step.signal(side));
         }

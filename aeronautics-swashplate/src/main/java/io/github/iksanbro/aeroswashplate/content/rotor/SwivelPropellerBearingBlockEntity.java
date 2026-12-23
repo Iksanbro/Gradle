@@ -40,6 +40,7 @@ import net.minecraft.core.Direction;
 import net.minecraft.core.HolderLookup;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.chat.Component;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.LevelAccessor;
 import net.minecraft.world.level.block.entity.BlockEntity;
@@ -410,6 +411,7 @@ public class SwivelPropellerBearingBlockEntity extends SwivelBearingBlockEntity 
         for (final UUID blade : this.blades) {
             RotorRegistry.markManaged(level, blade);
         }
+        this.keepOutOfCollisions(level, rotorId);
 
         this.measurePoseSpin(level, rotorId);
 
@@ -438,6 +440,37 @@ public class SwivelPropellerBearingBlockEntity extends SwivelBearingBlockEntity 
         this.spinRateSum = 0.0;
         this.spinRateSamples = 0;
         this.publish((float) thrust, this.stepElements, (float) (rate * 60.0 / (2.0 * Math.PI)));
+    }
+
+    /**
+     * A rotor with blades on it, or with sails that are blades themselves, collides with nothing (see {@link RotorColliders}).
+     * Whatever else someone lets turn on this bearing does.
+     */
+    private void keepOutOfCollisions(final Level level, final UUID rotorId) {
+        final SubLevelContainer container = SubLevelContainer.getContainer(level);
+        if (container == null || !(level instanceof final ServerLevel serverLevel)) {
+            return;
+        }
+        final List<ServerSubLevel> parts = new ArrayList<>(this.blades.size() + 1);
+        boolean blades = false;
+        for (int i = -1; i < this.blades.size(); i++) {
+            if (container.getSubLevel(i < 0 ? rotorId : this.blades.get(i)) instanceof final ServerSubLevel part && !part.isRemoved()) {
+                parts.add(part);
+                blades = blades || hasBladeSail(part);
+            }
+        }
+        if (blades) {
+            parts.forEach(part -> RotorColliders.claim(serverLevel, part));
+        }
+    }
+
+    private static boolean hasBladeSail(final ServerSubLevel part) {
+        for (final BlockSubLevelLiftProvider.LiftProviderContext sail : part.getPlot().getLiftProviders()) {
+            if (isBladeSail(sail.state())) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /**

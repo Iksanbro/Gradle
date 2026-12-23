@@ -16,6 +16,9 @@ HORIZONTAL = ['north', 'east', 'south', 'west']
 STEP = {'north': (0, -1), 'south': (0, 1), 'east': (1, 0), 'west': (-1, 0)}
 
 
+OPPOSITE = {'north': 'south', 'south': 'north', 'east': 'west', 'west': 'east'}
+
+
 def ccw(side):
     return {'north': 'west', 'west': 'south', 'south': 'east', 'east': 'north'}[side]
 
@@ -74,9 +77,24 @@ def motor(s, x, y, z):
     s.set(x, y, z, 'create:creative_motor', facing='up')
 
 
-def ring(s, x, y, z, name):
+def ring(s, x, y, z, name, **props):
     # the rotor is above: casing turned to the positive end
-    s.set(x, y, z, 'aeroswashplate:' + name, axis='y', inverted='false')
+    s.set(x, y, z, 'aeroswashplate:' + name, axis='y', inverted='false', **props)
+
+
+# the side face with the "+" of a ring with inputs (QuarterTurns about the vertical)
+TURN = {'north': '0', 'west': '1', 'south': '2', 'east': '3'}
+
+
+def analog_lever(s, x, y, z, side):
+    """Redstone wire at x, y, z for a block on its far side, and an analog lever on the side away from that block."""
+    dx, dz = STEP[side]
+    wire = {side: 'side', OPPOSITE[side]: 'side'}
+    s.set(x, y, z, 'minecraft:redstone_wire', power='0', **{d: wire.get(d, 'none') for d in HORIZONTAL})
+    s.set(x + dx, y, z + dz, 'create:analog_lever', face='floor', facing=side)
+    for below in range(1, y):
+        s.set(x, below, z, 'create:andesite_casing')
+        s.set(x + dx, below, z + dz, 'create:andesite_casing')
 
 
 # 1) rotor mount, blades, connectors and links
@@ -90,7 +108,9 @@ s.save('rotor_mount')
 s = Schematic(5, 6, 5)
 motor(s, 2, 1, 2)
 ring(s, 2, 2, 2, 'swashplate')
-ring(s, 2, 3, 2, 'swashplate_upper_ring')
+ring(s, 2, 3, 2, 'swashplate_upper_ring', turn=TURN['west'])
+analog_lever(s, 1, 3, 2, 'west')
+analog_lever(s, 3, 3, 2, 'east')
 s.set(2, 4, 2, 'aeroswashplate:rotor_mount', facing='up', assembled='false', powered='false')
 s.save('swashplate_rings')
 
@@ -99,11 +119,23 @@ s.save('swashplate_rings')
 s = Schematic(7, 10, 7)
 motor(s, 3, 1, 3)
 ring(s, 3, 2, 3, 'swashplate')
-ring(s, 3, 3, 3, 'swashplate_upper_ring')
+ring(s, 3, 3, 3, 'swashplate_upper_ring', turn=TURN['west'])
 rotor(s, 3, 4, 3, 2, ccw)
 s.set(3, 5, 3, 'create:shaft', axis='y', waterlogged='false')
 s.set(3, 6, 3, 'create:shaft', axis='y', waterlogged='false')
-ring(s, 3, 7, 3, 'swashplate_repeater_ring')
+ring(s, 3, 7, 3, 'swashplate_repeater_ring', turn=TURN['west'])
 rotor(s, 3, 8, 3, 2, cw)
 s.save('coaxial')
+
+# 4) the analog bearing with a rudder on it, an analog lever for each of the two faces that take a signal. The plate and what
+#    is on it stand one block higher here, the scene moves them down onto the bearing (as Simulated's own scenes do it)
+s = Schematic(5, 5, 5)
+s.set(2, 1, 2, 'aeroswashplate:compact_analog_bearing', facing='up', turn='0', assembled='false', powered='false')
+s.set(2, 2, 2, 'simulated:swivel_bearing_link_block', facing='up')
+for z in range(3):
+    for y in (3, 4):
+        s.set(2, y, z, 'simulated:white_symmetric_sail', axis='x')
+analog_lever(s, 1, 1, 2, 'west')
+analog_lever(s, 3, 1, 2, 'east')
+s.save('analog_bearing')
 print('written to', OUT)

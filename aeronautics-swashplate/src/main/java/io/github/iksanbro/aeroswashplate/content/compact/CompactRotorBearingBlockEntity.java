@@ -6,11 +6,7 @@ import com.simibubi.create.content.contraptions.glue.SuperGlueEntity;
 import com.simibubi.create.content.kinetics.base.KineticBlockEntity;
 import com.simibubi.create.foundation.blockEntity.behaviour.BlockEntityBehaviour;
 import com.simibubi.create.foundation.blockEntity.behaviour.scrollValue.ScrollOptionBehaviour;
-import dev.ryanhcode.sable.Sable;
 import dev.ryanhcode.sable.api.SubLevelAssemblyHelper;
-import dev.ryanhcode.sable.api.physics.PhysicsPipeline;
-import dev.ryanhcode.sable.api.sublevel.ServerSubLevelContainer;
-import dev.ryanhcode.sable.api.sublevel.SubLevelContainer;
 import dev.ryanhcode.sable.companion.math.BoundingBox3i;
 import dev.ryanhcode.sable.sublevel.ServerSubLevel;
 import dev.ryanhcode.sable.sublevel.system.SubLevelPhysicsSystem;
@@ -23,6 +19,7 @@ import dev.simulated_team.simulated.index.SimSoundEvents;
 import io.github.iksanbro.aeroswashplate.AeroRegistry;
 import io.github.iksanbro.aeroswashplate.AeroSwashplate;
 import io.github.iksanbro.aeroswashplate.content.rotor.SwivelPropellerBearingBlockEntity;
+import io.github.iksanbro.aeroswashplate.foundation.PlateLinks;
 import io.github.iksanbro.aeroswashplate.mixin.SimAssemblyHelperInvoker;
 import io.github.iksanbro.aeroswashplate.mixin.SwivelBearingBlockEntityAccessor;
 import it.unimi.dsi.fastutil.objects.ObjectArrayList;
@@ -36,7 +33,6 @@ import net.minecraft.sounds.SoundSource;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.level.Level;
-import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.entity.BlockEntityType;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.AABB;
@@ -129,7 +125,10 @@ public class CompactRotorBearingBlockEntity extends SwivelPropellerBearingBlockE
             this.followed = Float.NaN;
             return;
         }
-        this.claimHub(level);
+        // a hub whose plot came back from disk does not tick at once
+        if (PlateLinks.claimPlate(this) instanceof final CompactRotorHubBlockEntity hub) {
+            hub.tickEarly();
+        }
         final SubLevelPhysicsSystem system = SubLevelPhysicsSystem.get(level);
         if (system != null && system.getPaused()) {
             return;
@@ -153,7 +152,7 @@ public class CompactRotorBearingBlockEntity extends SwivelPropellerBearingBlockE
         final Direction facing = this.getBlockState().getValue(SwivelBearingBlock.FACING);
         final double step = convertToAngular((float) speed) * facing.getAxisDirection().getStep();
         self.aeroswashplate$setTargetAngle((self.aeroswashplate$getTargetAngle() + step) % 360.0);
-        this.wakeUp(level);
+        PlateLinks.wakeUp(this);
     }
 
     /**
@@ -185,42 +184,6 @@ public class CompactRotorBearingBlockEntity extends SwivelPropellerBearingBlockE
         }
         final Direction facing = this.getBlockState().getValue(SwivelBearingBlock.FACING);
         return Math.toRadians(convertToAngular((float) this.rotorSpeed) * facing.getAxisDirection().getStep() * 20.0);
-    }
-
-    /**
-     * The hub of the rotor calls this bearing in every physics step to set its servo. A rotor that is removed while its
-     * bearing stays (the sub-level destroyed, a test area cleared) leaves its place in the plots of Sable to the next
-     * new rotor, and the hub of that rotor could end up calling the old bearing: the new rotor never turned. The bearing
-     * makes sure that the hub of its own rotor calls it.
-     */
-    private void claimHub(final Level level) {
-        final BlockPos platePos = this.getPlatePos();
-        if (platePos == null || this.getSubLevelID() == null
-                || !(level.getBlockEntity(platePos) instanceof final SwivelBearingPlateBlockEntity plate)
-                || !(Sable.HELPER.getContaining(plate) instanceof final ServerSubLevel rotor)
-                || !this.getSubLevelID().equals(rotor.getUniqueId())) {
-            return;
-        }
-        plate.setParent(this);
-        // a hub whose plot came back from disk does not tick at once
-        if (plate instanceof final CompactRotorHubBlockEntity hub) {
-            hub.tickEarly();
-        }
-    }
-
-    private void wakeUp(final Level level) {
-        if (!(level instanceof final ServerLevel serverLevel) || this.getSubLevelID() == null) {
-            return;
-        }
-        final ServerSubLevelContainer container = SubLevelContainer.getContainer(serverLevel);
-        if (container == null || !(container.getSubLevel(this.getSubLevelID()) instanceof final ServerSubLevel rotor)) {
-            return;
-        }
-        final PhysicsPipeline pipeline = container.physicsSystem().getPipeline();
-        pipeline.wakeUp(rotor);
-        if (Sable.HELPER.getContaining(this) instanceof final ServerSubLevel body) {
-            pipeline.wakeUp(body);
-        }
     }
 
     @Override

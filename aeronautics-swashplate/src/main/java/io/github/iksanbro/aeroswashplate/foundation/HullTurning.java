@@ -10,8 +10,13 @@ import org.jetbrains.annotations.Nullable;
 import org.joml.Matrix3d;
 import org.joml.Matrix3dc;
 import org.joml.Quaterniond;
+import org.joml.Quaterniondc;
 import org.joml.Vector3d;
 import org.joml.Vector3dc;
+
+import java.util.IdentityHashMap;
+import java.util.Map;
+import java.util.Set;
 
 /**
  * Puts right how the physics engine turns a craft that turns about two of its axes at once.
@@ -23,8 +28,8 @@ import org.joml.Vector3dc;
  * one way to leaning another was turned about its mast, and as little stops a craft with two rotors from turning on, it
  * turned for seconds.
  * <p>
- * For crafts that carry rotors of this mod the turning rate is changed before each physics step in such a way that the engine
- * arrives at what the equations say. This adds nothing to the craft, it takes a torque off it that does not exist. The
+ * For crafts that carry rotors of this mod, and for crafts and their parts that an analog bearing turns against each other, the
+ * turning rate is changed before each physics step in such a way that the engine arrives at what the equations say. This adds nothing to the craft, it takes a torque off it that does not exist. The
  * engine is watched meanwhile ({@link EngineWatch}): once it does its sums right, it is left alone.
  */
 public final class HullTurning {
@@ -44,17 +49,55 @@ public final class HullTurning {
     private static final Vector3d IF_FAULTY = new Vector3d();
     private static final Vector3d IF_RIGHT = new Vector3d();
 
+    /**
+     * Bodies that a bearing turns against each other in this step
+     */
+    private static final Map<ServerSubLevel, Step> JOINED = new IdentityHashMap<>();
+
+    /**
+     * One step of a body on a bearing, in the frame of the body before the step
+     *
+     * @param frame how the body was turned before the step
+     * @param rate  its turning rate before the step, with the forces known by then [rad/s]
+     * @param free  what the step makes of that rate if no joint and no contact turns the body [rad/s]
+     */
+    private record Step(Quaterniond frame, Vector3d rate, Vector3d free) {
+    }
+
     private HullTurning() {
     }
 
     /**
-     * Before a physics step, once all forces on the craft are known.
+     * While the bodies queue their forces for a physics step: a bearing turns this one against another. Both turn about more
+     * than one of their axes as soon as one of them is not balanced on the bearing.
      */
-    public static void prepare(final ServerSubLevel craft, final double timeStep) {
+    public static void join(final ServerSubLevel body) {
+        JOINED.put(body, null);
+    }
+
+    /**
+     * Before a physics step, once all forces are known.
+     *
+     * @param crafts crafts with rotors
+     */
+    public static void prepare(final ServerLevel level, final Set<ServerSubLevel> crafts, final double timeStep) {
+        JOINED.keySet().removeIf(body -> body.isRemoved() || body.getLevel() != level);
+        for (final ServerSubLevel craft : crafts) {
+            if (!JOINED.containsKey(craft)) {
+                prepare(craft, timeStep);
+            }
+        }
+        JOINED.replaceAll((body, step) -> prepare(body, timeStep));
+    }
+
+    /**
+     * @return the step the body is about to make, {@code null} if there is nothing to put right
+     */
+    private static @Nullable Step prepare(final ServerSubLevel craft, final double timeStep) {
         final RigidBodyHandle handle = RigidBodyHandle.of(craft);
         final Matrix3dc inertia = craft.getMassTracker().getInertiaTensor();
         if (handle == null || inertia == null) {
-            return;
+            return null;
         }
         // The engine gets the queued forces first and works with the rate they leave
         final Vector3d rate = craft.logicalPose().transformNormalInverse(handle.getAngularVelocity(new Vector3d()));
@@ -64,41 +107,52 @@ public final class HullTurning {
         }
         final Vector3d moments = principalMoments(inertia, new Vector3d());
         if (!rate.isFinite() || rate.lengthSquared() < SLOW * SLOW || !(moments.x > 0.0)) {
-            return;
+            return null;
         }
 
         final Vector3d handed = new Vector3d(rate);
         if (ENGINE.isFaulty()) {
             handOver(rate, right(rate, inertia, timeStep, new Vector3d()), moments, timeStep, handed);
             if (!handed.isFinite()) {
-                return;
+                return null;
             }
             handle.addLinearAndAngularVelocity(new Vector3d(), craft.logicalPose().transformNormal(new Vector3d(handed).sub(rate)));
         }
 
         final Vector3d ifFaulty = faulty(handed, moments, timeStep, new Vector3d());
         final Vector3d ifRight = right(handed, inertia, timeStep, new Vector3d());
+        if (JOINED.containsKey(craft)) {
+            // (a bearing turns it as well: what becomes of it does not tell what the engine does)
+            return new Step(new Quaterniond(craft.logicalPose().orientation()), rate, ENGINE.isFaulty() ? ifFaulty : ifRight);
+        }
         if (watched == null || ifFaulty.distanceSquared(ifRight) > IF_FAULTY.distanceSquared(IF_RIGHT)) {
             watched = craft;
             WATCHED_FRAME.set(craft.logicalPose().orientation());
             IF_FAULTY.set(ifFaulty);
             IF_RIGHT.set(ifRight);
         }
+        return null;
     }
 
     /**
      * After the physics step, before anything else touches the crafts.
      */
     public static void watch(final ServerLevel level, final double timeStep) {
+        // At the end of the step the engine slows every body down a little
+        final double drag = 1.0 + timeStep * DimensionPhysicsData.getUniversalDrag(level);
+        JOINED.forEach((body, step) -> {
+            if (step != null && !body.isRemoved()) {
+                keepMomentum(body, step, drag);
+            }
+        });
+        JOINED.clear();
         final ServerSubLevel craft = watched;
         watched = null;
         final RigidBodyHandle handle = craft == null || craft.isRemoved() || craft.getLevel() != level ? null : RigidBodyHandle.of(craft);
         if (handle == null) {
             return;
         }
-        final Vector3d rate = WATCHED_FRAME.transformInverse(handle.getAngularVelocity(new Vector3d()));
-        // At the end of the step the engine slows every body down a little
-        rate.mul(1.0 + timeStep * DimensionPhysicsData.getUniversalDrag(level));
+        final Vector3d rate = WATCHED_FRAME.transformInverse(handle.getAngularVelocity(new Vector3d())).mul(drag);
         final boolean before = ENGINE.isFaulty();
         ENGINE.judge(rate, IF_FAULTY, IF_RIGHT);
         if (ENGINE.isFaulty() != before) {
@@ -116,6 +170,42 @@ public final class HullTurning {
             }
         }
         return torque;
+    }
+
+    /**
+     * The engine works out what a joint does to a body with the body as it stood before the step, and then turns the body: with
+     * other moments of inertia in the directions of the world its angular momentum is another one. What a joint gives to one of
+     * its two bodies it takes from the other, so the two would turn on together after the bearing has stopped.
+     */
+    private static void keepMomentum(final ServerSubLevel body, final Step step, final double drag) {
+        final RigidBodyHandle handle = RigidBodyHandle.of(body);
+        final Matrix3dc inertia = body.getMassTracker().getInertiaTensor();
+        if (handle == null || inertia == null) {
+            return;
+        }
+        final Vector3d rate = handle.getAngularVelocity(new Vector3d());
+        final Vector3d kept = kept(step.rate, step.free, step.frame.transformInverse(rate, new Vector3d()).mul(drag), step.frame,
+                body.logicalPose().orientation(), inertia).div(drag);
+        body.logicalPose().transformNormal(kept);
+        if (kept.isFinite()) {
+            handle.addLinearAndAngularVelocity(new Vector3d(), kept.sub(rate));
+        }
+    }
+
+    /**
+     * @param rate    turning rate before the step, in the frame of the body then
+     * @param free    what the step would make of it without joints and contacts, in the same frame
+     * @param made    what the step made of it, in the same frame
+     * @param before  how the body was turned before the step
+     * @param after   how it is turned after it
+     * @param inertia inertia tensor in the frame of the body
+     * @return the turning rate that belongs to the angular momentum after the step, in the frame of the body after it
+     */
+    static Vector3d kept(final Vector3dc rate, final Vector3dc free, final Vector3dc made, final Quaterniondc before, final Quaterniondc after,
+                         final Matrix3dc inertia) {
+        final Vector3d momentum = inertia.transform(new Vector3d(made).sub(free).add(rate));
+        after.transformInverse(before.transform(momentum));
+        return inertia.invert(new Matrix3d()).transform(momentum);
     }
 
     /**

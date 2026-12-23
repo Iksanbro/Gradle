@@ -27,5 +27,7 @@ public class AeroPonderPlugin implements PonderPlugin {
                 .addStoryBoard("swashplate_rings", AeroPonderScenes::rings);
         items.forComponents(AeroRegistry.REPEATER_RING_ITEM, AeroRegistry.UPPER_RING_ITEM, AeroRegistry.ROTOR_MOUNT_ITEM)
                 .addStoryBoard("coaxial", AeroPonderScenes::coaxial);
+        items.forComponents(AeroRegistry.COMPACT_ANALOG_BEARING_ITEM)
+                .addStoryBoard("analog_bearing", AeroPonderScenes::analogBearing);
     }
 }

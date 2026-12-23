@@ -11,6 +11,7 @@ import com.simibubi.create.foundation.blockEntity.behaviour.scrollValue.ScrollVa
 import dev.simulated_team.simulated.content.blocks.swivel_bearing.SwivelBearingBlock;
 import io.github.iksanbro.aeroswashplate.AeroRegistry;
 import io.github.iksanbro.aeroswashplate.AeroSwashplate;
+import io.github.iksanbro.aeroswashplate.foundation.KeyedScrollValueBehaviour;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.gametest.framework.GameTest;
@@ -51,6 +52,9 @@ public final class SettingsGameTests {
                 .setValue(SwivelBearingBlock.FACING, Direction.UP)));
         blocks.add(place(helper, new BlockPos(3, 2, 3), AeroRegistry.COMPACT_ROTOR_BEARING.get().defaultBlockState()
                 .setValue(SwivelBearingBlock.FACING, Direction.UP)));
+
+        final BlockPos analog = place(helper, new BlockPos(5, 2, 3), AeroRegistry.COMPACT_ANALOG_BEARING.get().defaultBlockState());
+        blocks.add(analog);
 
         // a player that is not logged in: logging one in sends packets other mods refuse to send to a mock connection
         final ServerPlayer player = net.neoforged.neoforge.common.util.FakePlayerFactory.get(helper.getLevel(),
@@ -104,8 +108,11 @@ public final class SettingsGameTests {
                         }
                     }
                     if (setting instanceof final ScrollValueBehaviour scroll && !(setting instanceof ScrollOptionBehaviour<?>)) {
-                        helper.assertTrue(board.rows().size() == 2, "every number setting of the mod goes below zero, " + name);
-                        helper.assertTrue(scroll.getValue() < 0, "the minus row should give a value below zero, " + scroll.getValue());
+                        // (the analog bearing has two faces for its two directions)
+                        final boolean signed = !relative.equals(analog);
+                        helper.assertTrue(((KeyedScrollValueBehaviour) scroll).signed() == signed && board.rows().size() == (signed ? 2 : 1),
+                                "a setting that goes below zero has a row for that, " + name);
+                        helper.assertTrue(scroll.getValue() == (signed ? -value : value), "the row should give the value picked, " + scroll.getValue());
                     }
                 }
             }

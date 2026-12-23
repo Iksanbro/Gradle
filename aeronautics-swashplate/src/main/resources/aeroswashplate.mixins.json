@@ -4,6 +4,7 @@
   "package": "io.github.iksanbro.aeroswashplate.mixin",
   "compatibilityLevel": "JAVA_21",
   "mixins": [
+    "RapierPhysicsPipelineMixin",
     "ServerChunkCacheInvoker",
     "ServerLevelPlotMixin",
     "ServerSubLevelMixin",
