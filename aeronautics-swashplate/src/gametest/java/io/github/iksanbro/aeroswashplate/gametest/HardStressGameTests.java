@@ -239,9 +239,8 @@ public final class HardStressGameTests {
 
     /**
      * Thrust (with reverse thrust) and tilt changed every few ticks at random, the craft free to tilt and turn: it is
-     * tossed about at more than a radian per second. While it tilts that fast, the rotor further from its center of mass
-     * (here the upper one) sweeps through the air sideways faster than the other and the two torques differ a little: it
-     * turns somewhat, as a real coaxial helicopter does (its pilot holds it with the pedals, here the differential).
+     * tossed about, and still does not turn about its mast. (It once turned by 24 degrees here. That was not the air on the
+     * rotors but the engine, see {@link io.github.iksanbro.aeroswashplate.foundation.HullTurning}.)
      */
     @GameTest(template = TALL, batch = BATCH, timeoutTicks = 1000)
     public static void everythingAtOnceAtTopSpeed(final GameTestHelper helper) {
@@ -255,20 +254,19 @@ public final class HardStressGameTests {
 
     private static void tossed(final GameTestHelper helper, final int id, final List<Step> steps) {
         run(helper, id, false, Hold.GIMBAL, true, steps, result -> {
-            helper.assertTrue(result.maxYaw < 30.0 && result.maxYawRate < 15.0, "the coaxial craft should turn little, " + result.describe());
+            helper.assertTrue(result.maxYaw < 1.0 && result.maxYawRate < 1.0, "the coaxial craft should hardly turn about its axis, " + result.describe());
             helper.assertTrue(result.maxTilt < 60.0, "the craft should stay upright, " + result.describe());
         });
     }
 
     /**
-     * The same with weight on top of the upper rotor, so that the center of mass is between the two rotors: both meet
-     * the air alike while the craft tilts.
+     * The same with weight on top of the upper rotor, so that the center of mass is between the two rotors.
      */
     @GameTest(template = TALL, batch = BATCH, timeoutTicks = 1000)
     public static void everythingAtOnceCenteredAtTopSpeed(final GameTestHelper helper) {
         BALLAST.put(10, 4);
         run(helper, 10, false, Hold.GIMBAL, true, mixed(256, 50), result -> {
-            helper.assertTrue(result.maxYaw < 5.0, "the coaxial craft should hardly turn about its axis, " + result.describe());
+            helper.assertTrue(result.maxYaw < 1.0, "the coaxial craft should hardly turn about its axis, " + result.describe());
             helper.assertTrue(result.maxTilt < 60.0, "the craft should stay upright, " + result.describe());
         });
     }

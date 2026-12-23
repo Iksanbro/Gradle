@@ -56,6 +56,10 @@ public abstract class RingBlockEntity extends SplitShaftBlockEntity implements L
                     && direction.getAxis() != state.getValue(RotatedPillarKineticBlock.AXIS);
 
     /**
+     * Pitch a ring moved by its shaft can move at most per game tick and per RPM of the shaft [deg]
+     */
+    private static final double TRAVEL_PER_RPM = 1.0 / 16.0;
+    /**
      * How long an offset from a repeater ring stays without being renewed [ticks]
      */
     private static final long FOLLOWER_TIMEOUT = 4;
@@ -70,6 +74,7 @@ public abstract class RingBlockEntity extends SplitShaftBlockEntity implements L
 
     private UUID ringId = UUID.randomUUID();
     private double followerOffset;
+    private final Drawn drawnFollowerOffset = new Drawn();
     private long followerOffsetTime = Long.MIN_VALUE;
     /**
      * the id this ring had before it found out it was a copy (a schematic) and took a new one
@@ -148,6 +153,13 @@ public abstract class RingBlockEntity extends SplitShaftBlockEntity implements L
     @Override
     public float getRotationSpeedModifier(final Direction face) {
         return 1.0f;
+    }
+
+    /**
+     * @return how far the shaft can move this ring in a tick, as pitch [deg]: not at all while it stands
+     */
+    protected double shaftTravel() {
+        return Math.abs(this.getSpeed()) * TRAVEL_PER_RPM;
     }
 
     public Direction.Axis getAxis() {
@@ -350,13 +362,27 @@ public abstract class RingBlockEntity extends SplitShaftBlockEntity implements L
      * How far the ring is moved towards the rotor at a direction (negative: away from the rotor) [blocks], without
      * the offset a repeater ring puts on it
      */
-    public abstract double baseLift(Vector3dc directionInBlockFrame);
+    public final double baseLift(final Vector3dc directionInBlockFrame) {
+        return this.baseLift(directionInBlockFrame, 1.0f);
+    }
+
+    /**
+     * @param partialTicks 1 for where the ring is, less for a frame between the last tick and this one
+     */
+    public abstract double baseLift(Vector3dc directionInBlockFrame, float partialTicks);
 
     /**
      * How far the ring is moved towards the rotor at a direction (negative: away from the rotor) [blocks]
      */
     public final double ringLift(final Vector3dc directionInBlockFrame) {
-        return this.baseLift(directionInBlockFrame) + RING_ARM * Math.toRadians(this.getFollowerOffset());
+        return this.ringLift(directionInBlockFrame, 1.0f);
+    }
+
+    /**
+     * @param partialTicks 1 for where the ring is, less for a frame between the last tick and this one
+     */
+    public final double ringLift(final Vector3dc directionInBlockFrame, final float partialTicks) {
+        return this.baseLift(directionInBlockFrame, partialTicks) + RING_ARM * Math.toRadians(this.getFollowerOffset(partialTicks));
     }
 
     /**
@@ -396,6 +422,7 @@ public abstract class RingBlockEntity extends SplitShaftBlockEntity implements L
      */
     public void setFollowerOffset(final double degrees) {
         this.followerOffset = degrees;
+        this.drawnFollowerOffset.tick(degrees);
         this.followerOffsetTime = this.level != null ? this.level.getGameTime() : 0;
     }
 
@@ -403,10 +430,32 @@ public abstract class RingBlockEntity extends SplitShaftBlockEntity implements L
      * @return the offset from a repeater ring [deg], 0 when no repeater follows this ring
      */
     public double getFollowerOffset() {
+        return this.getFollowerOffset(1.0f);
+    }
+
+    protected double getFollowerOffset(final float partialTicks) {
         if (this.level == null || this.level.getGameTime() - this.followerOffsetTime > FOLLOWER_TIMEOUT) {
             return 0.0;
         }
-        return this.followerOffset;
+        return this.drawnFollowerOffset.at(this.followerOffset, partialTicks);
+    }
+
+    /**
+     * A value of the ring that changes from tick to tick, and what the client draws between two ticks
+     */
+    protected static final class Drawn {
+        private double before = Double.NaN;
+        private double now = Double.NaN;
+
+        /** once per tick */
+        void tick(final double value) {
+            this.before = Double.isNaN(this.now) ? value : this.now;
+            this.now = value;
+        }
+
+        double at(final double value, final float partialTicks) {
+            return partialTicks >= 1.0f || Double.isNaN(this.now) ? value : this.before + (this.now - this.before) * partialTicks;
+        }
     }
 
     /**
@@ -415,12 +464,12 @@ public abstract class RingBlockEntity extends SplitShaftBlockEntity implements L
      * @return the joint on the ring, in the coordinates of the level or plot this block is in
      */
     public Vector3d ringPointLocal(final double azimuth, final double twist) {
-        return this.ringPointLocal(azimuth, twist, this.restOffset());
+        return this.ringPointLocal(azimuth, twist, this.restOffset(), 1.0f);
     }
 
-    private Vector3d ringPointLocal(final double azimuth, final double twist, final double offset) {
+    private Vector3d ringPointLocal(final double azimuth, final double twist, final double offset, final float partialTicks) {
         final Vector3d direction = this.ringDirection(azimuth + twist);
-        final double lift = this.ringLift(direction) + offset;
+        final double lift = this.ringLift(direction, partialTicks) + offset;
         final Direction towards = this.towardsRotor();
         return new Vector3d(this.worldPosition.getX() + 0.5, this.worldPosition.getY() + 0.5, this.worldPosition.getZ() + 0.5)
                 .fma(RING_RADIUS, direction)
@@ -434,7 +483,7 @@ public abstract class RingBlockEntity extends SplitShaftBlockEntity implements L
      */
     public Vector3d legacyRingPointWorld(final double azimuth) {
         final Level level = this.getLevel();
-        final Vector3d local = this.ringPointLocal(azimuth, this.rotorTwist(false), 0.0);
+        final Vector3d local = this.ringPointLocal(azimuth, this.rotorTwist(false), 0.0, 1.0f);
         return level == null ? local : LinkManager.toWorld(level, this.worldPosition, local, false);
     }
 
@@ -443,7 +492,8 @@ public abstract class RingBlockEntity extends SplitShaftBlockEntity implements L
      */
     public Vector3d ringPointWorld(final double azimuth, final boolean render) {
         final Level level = this.getLevel();
-        final Vector3d local = this.ringPointLocal(azimuth, this.rotorTwist(render));
+        final float partialTicks = render && level != null && level.isClientSide ? LinkClientHelper.partialTicks() : 1.0f;
+        final Vector3d local = this.ringPointLocal(azimuth, this.rotorTwist(render), this.restOffset(), partialTicks);
         return level == null ? local : LinkManager.toWorld(level, this.worldPosition, local, render);
     }
 

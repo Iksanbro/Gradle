@@ -60,7 +60,6 @@ public class RepeaterRingBlockEntity extends RingBlockEntity {
      * How far down the shaft the source ring may be [blocks]
      */
     public static final int SEARCH = 8;
-    private static final double RATE_PER_RPM = 1.0 / 16.0;
     // assigned from addBehaviours (called by the super constructor): no field initializers!
     private KeyedScrollValueBehaviour range;
     private RingLinkBehaviour plus;
@@ -70,6 +69,7 @@ public class RepeaterRingBlockEntity extends RingBlockEntity {
     private boolean reattachKinetics;
 
     private double differential;
+    private final Drawn drawnDifferential = new Drawn();
     private double target;
     private double sentDifferential = Double.NaN;
 
@@ -168,9 +168,8 @@ public class RepeaterRingBlockEntity extends RingBlockEntity {
         }
         if (!level.isClientSide || this.isVirtual()) {
             this.target = (this.getPlusSignal() - this.getMinusSignal()) / 15.0 * this.range.getValue();
-            final double rate = Math.abs(this.getSpeed()) * RATE_PER_RPM;
-            if (rate > 0.0 && !this.isSettling()) {
-                this.differential += Math.max(-rate, Math.min(rate, this.target - this.differential));
+            if (!this.isSettling()) {
+                this.differential = RingTravel.softly(this.differential, this.target, this.shaftTravel());
             }
             if (!level.isClientSide && (Double.isNaN(this.sentDifferential) || Math.abs(this.differential - this.sentDifferential) > 1.0e-3)) {
                 this.sentDifferential = this.differential;
@@ -178,6 +177,7 @@ public class RepeaterRingBlockEntity extends RingBlockEntity {
                 this.sendData();
             }
         }
+        this.drawnDifferential.tick(this.differential);
         // the other rotor gets the other half of the differential
         final RingBlockEntity source = this.findSource();
         if (source != null) {
@@ -236,11 +236,11 @@ public class RepeaterRingBlockEntity extends RingBlockEntity {
     }
 
     @Override
-    public double baseLift(final Vector3dc directionInBlockFrame) {
+    public double baseLift(final Vector3dc directionInBlockFrame, final float partialTicks) {
         final RingBlockEntity source = this.findSource();
-        final double copied = source != null ? source.baseLift(directionInBlockFrame) : 0.0;
+        final double copied = source != null ? source.baseLift(directionInBlockFrame, partialTicks) : 0.0;
         // the tie rods keep this ring parallel to its source; the differential moves the two apart
-        final double lift = copied + RING_ARM * Math.toRadians(this.differential / 2.0);
+        final double lift = copied + RING_ARM * Math.toRadians(this.drawnDifferential.at(this.differential, partialTicks) / 2.0);
         return this.isMirrored() ? -lift : lift;
     }
 

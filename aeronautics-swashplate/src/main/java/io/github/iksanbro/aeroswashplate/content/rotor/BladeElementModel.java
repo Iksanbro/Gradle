@@ -20,13 +20,16 @@ import org.joml.Vector3dc;
  * no pitch makes no thrust, and negative collective pitch reverses the thrust, like the rotor of an aerobatic
  * helicopter.
  * <p>
- * As long as the flow follows the sail, part of its lift pulls it forward: that drives an autorotating rotor. A sail that
- * stands across the flow has stalled, the air pushes it squarely, like any plate. (Without the stall a craft that fell or
- * tilted with its rotors standing still was set spinning by its own blades.)
+ * <b>Lift is proportional to the angle of attack</b>, like that of a real blade, as far as the rings can turn one (45
+ * degrees): twice the pitch, twice the thrust. An element at {@link #REFERENCE_PITCH} makes exactly
+ * {@code liftPerSpeed * speed}. Real blades stall at about 15 degrees; here nothing of the kind happens in the range of
+ * the controls, neither the thrust nor the torque changes in a step there. A sail that stands further across the flow is
+ * pushed squarely, like any plate.
  * <p>
  * Like Sable's sail lift and Aeronautics' propellers, the force scales <b>linearly</b> with speed (not quadratically),
- * which keeps rotors at different RPM well behaved. Lift uses the flat plate curve {@code CL = sin(2 alpha)} normalised
- * so that an element at {@link #REFERENCE_PITCH} produces exactly {@code liftPerSpeed * speed}.
+ * which keeps rotors at different RPM well behaved.
+ * <p>
+ * As long as the flow follows the sail, part of its lift pulls it forward: that drives an autorotating rotor.
  * <p>
  * This holds for sails that the rotor swings around. Blades that stand still are sails like any other on the craft, and the
  * air holds those much less ({@link #rest}): a craft falls when its motor stops.
@@ -44,10 +47,11 @@ public final class BladeElementModel {
      */
     public static final double REFERENCE_PITCH = Math.toRadians(10.0);
     /**
-     * Angles of attack at which the flow begins to let go of a sail and at which it has [rad], as sin^2
+     * Angles of attack up to which the flow follows a sail (the rings turn the blades no further) and beyond which it is only
+     * pushed by the air [rad]
      */
-    private static final double STALL_BEGINS = square(Math.sin(Math.toRadians(15.0)));
-    private static final double STALLED = square(Math.sin(Math.toRadians(30.0)));
+    private static final double FOLLOWS = Math.toRadians(45.0);
+    private static final double PUSHED = Math.toRadians(75.0);
     /**
      * Drag multiplier of sin^2 of the angle of attack with which lift and drag together are square to the sail
      */
@@ -56,16 +60,52 @@ public final class BladeElementModel {
     private BladeElementModel() {
     }
 
-    private static double square(final double value) {
-        return value * value;
+    /**
+     * @param angle angle of attack without sign, up to 90 degrees [rad]
+     * @return how far the flow has let go of a sail: 0 it follows it, 1 it has
+     */
+    static double stall(final double angle) {
+        final double t = Math.max(0.0, Math.min(1.0, (angle - FOLLOWS) / (PUSHED - FOLLOWS)));
+        return t * t * (3.0 - 2.0 * t);
     }
 
     /**
-     * @return how far the flow has let go of a sail: 0 it follows it, 1 it has
+     * @return an angle of attack as a sail, which is the same from both edges, feels it: -90 to 90 degrees [rad]
      */
-    static double stall(final double sinSquared) {
-        final double t = Math.max(0.0, Math.min(1.0, (sinSquared - STALL_BEGINS) / (STALLED - STALL_BEGINS)));
-        return t * t * (3.0 - 2.0 * t);
+    private static double fold(final double alpha) {
+        return alpha - Math.PI * Math.rint(alpha / Math.PI);
+    }
+
+    /**
+     * @param alpha angle of attack [rad]
+     * @return lift coefficient: 2 per radian, a straight line, up to 45 degrees; that of a flat plate from 75 on
+     */
+    static double lift(final double alpha) {
+        final double folded = fold(alpha);
+        final double gone = stall(Math.abs(folded));
+        return (1.0 - gone) * 2.0 * folded + gone * Math.sin(2.0 * folded);
+    }
+
+    /**
+     * @return how fast {@link #lift} grows [1/rad]
+     */
+    static double liftSlope(final double alpha) {
+        final double angle = Math.abs(fold(alpha));
+        final double gone = stall(angle);
+        final double t = Math.max(0.0, Math.min(1.0, (angle - FOLLOWS) / (PUSHED - FOLLOWS)));
+        final double going = 6.0 * t * (1.0 - t) / (PUSHED - FOLLOWS);
+        return (1.0 - gone) * 2.0 + gone * 2.0 * Math.cos(2.0 * angle) + going * (Math.sin(2.0 * angle) - 2.0 * angle);
+    }
+
+    /**
+     * @return drag coefficient: grows evenly with the square of the sine of the angle of attack; a sail across the flow is
+     * pushed squarely
+     */
+    static double drag(final double alpha, final Params params) {
+        final double sin = Math.sin(alpha);
+        final double gone = stall(Math.abs(fold(alpha)));
+        final double induced = params.inducedDrag() + gone * Math.max(0.0, SQUARE_PUSH - params.inducedDrag());
+        return params.profileDrag() + induced * sin * sin;
     }
 
     /**
@@ -73,7 +113,7 @@ public final class BladeElementModel {
      *                      [pN / (m/s)]
      * @param profileDrag   drag coefficient at zero angle of attack (relative to the lift normalisation)
      * @param inducedDrag   additional drag coefficient multiplied by {@code sin^2(alpha)}, while the flow follows the
-     *                      sail; a stalled sail is pushed squarely, that is at least 2
+     *                      sail; one across the flow is pushed squarely, that is at least 2
      * @param inPlaneFactor multiplier for the force component in the rotor plane (drag torque / torque reaction).
      *                      0 disables torque reaction and autorotation, 1 is physical.
      */
@@ -83,7 +123,7 @@ public final class BladeElementModel {
          * Normalisation so an element at {@link #REFERENCE_PITCH} produces {@link #liftPerSpeed} per m/s.
          */
         public double normalisation() {
-            return 1.0 / Math.sin(2.0 * REFERENCE_PITCH);
+            return 1.0 / lift(REFERENCE_PITCH);
         }
     }
 
@@ -237,15 +277,9 @@ public final class BladeElementModel {
         out.angleOfAttack = alpha;
 
         final double speed = Math.sqrt(vx * vx + vy * vy);
-        final double sinAlpha = Math.sin(alpha);
-        final double liftCoefficient = Math.sin(2.0 * alpha);
-        final double sinSquared = sinAlpha * sinAlpha;
-        final double induced = params.inducedDrag() + stall(sinSquared) * Math.max(0.0, SQUARE_PUSH - params.inducedDrag());
-        final double dragCoefficient = params.profileDrag() + induced * sinSquared;
-
         final double scale = params.liftPerSpeed() * speed * params.normalisation() * airPressure;
-        final double lift = scale * liftCoefficient;
-        final double drag = scale * dragCoefficient;
+        final double lift = scale * lift(alpha);
+        final double drag = scale * drag(alpha, params);
 
         // 2D section frame: x = motion, y = thrust reference
         final double ux = vx / speed;
@@ -257,7 +291,7 @@ public final class BladeElementModel {
 
         out.force.set(motion).mul(fx * params.inPlaneFactor()).fma(fy, thrustRef);
         out.thrust = fy;
-        out.thrustSlope = scale * 2.0 * Math.cos(2.0 * alpha) * ux;
+        out.thrustSlope = scale * liftSlope(alpha) * ux;
         out.valid = true;
         return true;
     }

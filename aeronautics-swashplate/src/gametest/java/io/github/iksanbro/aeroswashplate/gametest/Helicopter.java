@@ -35,6 +35,7 @@ import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.AttachFace;
 import net.minecraft.world.level.block.state.properties.BlockStateProperties;
+import org.jetbrains.annotations.Nullable;
 import org.joml.Quaterniond;
 import org.joml.Vector3d;
 
@@ -60,7 +61,10 @@ final class Helicopter {
     static final int REPEATER = MOTOR + 6;
     static final int UPPER = MOTOR + 7;
 
-    final GameTestHelper helper;
+    /**
+     * The test it is part of, null outside of one
+     */
+    final @Nullable GameTestHelper helper;
     final ServerLevel level;
     /**
      * Where the middle of the craft stands on the ground (absolute)
@@ -72,7 +76,11 @@ final class Helicopter {
      * With a deck of iron around the cabin, 13 x 13 blocks, that weighs many times as much as the rest
      */
     boolean deck;
-    int hullBlocks;
+    /**
+     * A powered gearshift between the rotors turns the upper one the other way, not the repeater ring, and the upper rotor
+     * is built exactly like the lower one
+     */
+    boolean gearshift;
 
     // the assembled craft
     ServerSubLevel craft;
@@ -90,11 +98,30 @@ final class Helicopter {
      *                    the craft is the same to the front and to the back
      */
     Helicopter(final GameTestHelper helper, final BlockPos ground, final int bladeLength, final boolean tail) {
+        this(helper, helper.getLevel(), helper.absolutePos(ground), bladeLength, tail);
+    }
+
+    /**
+     * Outside of a test, on a block of the world.
+     */
+    Helicopter(final ServerLevel level, final BlockPos ground, final int bladeLength, final boolean tail) {
+        this(null, level, ground, bladeLength, tail);
+    }
+
+    private Helicopter(@Nullable final GameTestHelper helper, final ServerLevel level, final BlockPos ground, final int bladeLength, final boolean tail) {
         this.helper = helper;
-        this.level = helper.getLevel();
-        this.ground = helper.absolutePos(ground);
+        this.level = level;
+        this.ground = ground;
         this.bladeLength = bladeLength;
         this.tail = tail;
+    }
+
+    private void require(final boolean condition, final String message) {
+        if (this.helper != null) {
+            this.helper.assertTrue(condition, message);
+        } else if (!condition) {
+            throw new IllegalStateException(message);
+        }
     }
 
     BlockPos at(final int x, final int y, final int z) {
@@ -103,7 +130,6 @@ final class Helicopter {
 
     private void put(final int x, final int y, final int z, final BlockState state) {
         this.level.setBlock(this.at(x, y, z), state, 3);
-        this.hullBlocks++;
     }
 
     /**
@@ -157,12 +183,18 @@ final class Helicopter {
         this.put(0, THRUST, 0, AeroRegistry.UPPER_RING.get().defaultBlockState().setValue(RotatedPillarKineticBlock.AXIS, Direction.Axis.Y));
         this.put(0, LOWER, 0, AeroRegistry.ROTOR_MOUNT.get().defaultBlockState().setValue(SwivelBearingBlock.FACING, Direction.UP));
         this.put(0, LOWER + 1, 0, shaft);
-        this.put(0, LOWER + 2, 0, shaft);
+        if (this.gearshift) {
+            this.put(1, LOWER + 2, 0, Blocks.REDSTONE_BLOCK.defaultBlockState());
+            this.put(0, LOWER + 2, 0, AllBlocks.GEARSHIFT.getDefaultState().setValue(RotatedPillarKineticBlock.AXIS, Direction.Axis.Y)
+                    .setValue(BlockStateProperties.POWERED, true));
+        } else {
+            this.put(0, LOWER + 2, 0, shaft);
+        }
         this.put(0, REPEATER, 0, AeroRegistry.REPEATER_RING.get().defaultBlockState().setValue(RotatedPillarKineticBlock.AXIS, Direction.Axis.Y));
         this.put(0, UPPER, 0, AeroRegistry.ROTOR_MOUNT.get().defaultBlockState().setValue(SwivelBearingBlock.FACING, Direction.UP));
         final UpperRingBlockEntity thrust = (UpperRingBlockEntity) this.level.getBlockEntity(this.at(0, THRUST, 0));
         final RepeaterRingBlockEntity between = (RepeaterRingBlockEntity) this.level.getBlockEntity(this.at(0, REPEATER, 0));
-        between.setReversing(true);
+        between.setReversing(!this.gearshift);
 
         // the blades, their connectors on the leading edges: the upper rotor is the mirror image of the lower one
         for (final Direction side : Direction.Plane.HORIZONTAL) {
@@ -171,18 +203,21 @@ final class Helicopter {
                 for (int r = 1; r <= this.bladeLength; r++) {
                     this.level.setBlock(mount.relative(side, r), LinkageGameTests.sail(), 3);
                 }
-                final Direction edge = height == LOWER ? side.getCounterClockWise() : side.getClockWise();
+                final Direction edge = height == LOWER || this.gearshift ? side.getCounterClockWise() : side.getClockWise();
                 final BlockPos connector = mount.relative(side, 2).relative(edge);
                 this.level.setBlock(connector, LinkageGameTests.connector(edge), 3);
                 final LinkManager.Result result = LinkManager.connect((LinkConnectorBlockEntity) this.level.getBlockEntity(connector),
                         height == LOWER ? thrust : between);
-                this.helper.assertTrue(result == LinkManager.Result.OK, "the pitch link should hold, " + result);
+                this.require(result == LinkManager.Result.OK, "the pitch link should hold, " + result);
                 HardStressGameTests.glue(this.level, mount, mount.relative(side, this.bladeLength));
                 HardStressGameTests.glue(this.level, mount.relative(side, 2), connector);
             }
         }
         HardStressGameTests.glue(this.level, this.at(-2, 0, -3), this.at(2, MOTOR, 3));
         HardStressGameTests.glue(this.level, this.at(0, MOTOR, 0), this.at(0, UPPER, 0));
+        if (this.gearshift) {
+            HardStressGameTests.glue(this.level, this.at(0, LOWER + 2, 0), this.at(1, LOWER + 2, 0));
+        }
         if (this.tail) {
             HardStressGameTests.glue(this.level, this.at(0, MOTOR - 1, 3), this.at(0, MOTOR + 1, 8));
         }
@@ -238,7 +273,7 @@ final class Helicopter {
                 this.craft = found;
             }
         }
-        this.helper.assertTrue(this.craft != null, "the craft should be assembled");
+        this.require(this.craft != null, "the craft should be assembled");
         return this.findParts();
     }
 
@@ -264,7 +299,7 @@ final class Helicopter {
             }
         }
         this.mounts.sort(Comparator.comparingInt(m -> m.getBlockPos().getY()));
-        this.helper.assertTrue(this.mounts.size() == 2 && this.thrustRing != null && this.tiltRing != null && this.repeater != null
+        this.require(this.mounts.size() == 2 && this.thrustRing != null && this.tiltRing != null && this.repeater != null
                 && this.motor != null && this.assembler != null, "the rings, mounts, the motor and the assembler should be on the craft, got "
                 + this.mounts.size() + " mounts, " + this.thrustRing + ", " + this.tiltRing + ", " + this.repeater + ", " + this.motor + ", " + this.assembler);
         return this;
@@ -438,8 +473,8 @@ final class Helicopter {
          * The craft holds together: finite numbers, every blade on its hinge and at its pitch.
          */
         void sound(final String what) {
-            Helicopter.this.helper.assertTrue(this.finite, what + ": the physics went out of bounds");
-            Helicopter.this.helper.assertTrue(!this.torn && this.pitchError < 3.0 && this.gap < 0.1 && this.offAxis < 3.0 && this.frameError < 0.3,
+            Helicopter.this.require(this.finite, what + ": the physics went out of bounds");
+            Helicopter.this.require(!this.torn && this.pitchError < 3.0 && this.gap < 0.1 && this.offAxis < 3.0 && this.frameError < 0.3,
                     what + ": every blade should stay on its hinge and at its pitch, " + this);
         }
 

@@ -16,6 +16,7 @@ public final class AeroConfig {
     public static final ModConfigSpec.DoubleValue FLAPPING;
     public static final ModConfigSpec.DoubleValue GYROSCOPE;
     public static final ModConfigSpec.IntValue MAX_BLADE_ELEMENTS;
+    public static final ModConfigSpec.DoubleValue THRUST_STROKE;
 
     public static final ModConfigSpec.DoubleValue PROPELLER_BEARING_STRESS;
     public static final ModConfigSpec.DoubleValue PITCH_BEARING_STRESS;
@@ -29,15 +30,16 @@ public final class AeroConfig {
                 "profile makes no lift without pitch and pushes the other way with negative pitch (reverse thrust).").push("rotor");
         LIFT_PER_SPEED = builder
                 .comment("Force produced by one sail at 10 degrees angle of attack, per m/s of its speed through the air, in air of",
-                        "sea level. Thinner air (Sable's air pressure, taken at the craft) scales it down.",
+                        "sea level. It is proportional to the angle, up to 45 degrees. Thinner air (Sable's air pressure, taken at",
+                        "the highest rotor of the craft) scales it down.",
                         "The default makes a rotor roughly as strong as an Aeronautics propeller bearing of the same size.")
                 .defineInRange("lift_per_speed", 3.8, 0.0, 1000.0);
         PROFILE_DRAG = builder
                 .comment("Drag of a sail at zero angle of attack, relative to its lift at 10 degrees.")
                 .defineInRange("profile_drag", 0.02, 0.0, 10.0);
         INDUCED_DRAG = builder
-                .comment("Additional drag, multiplied by sin^2 of the angle of attack. A stalled sail (beyond 15 to 30 degrees) is",
-                        "pushed squarely, like any plate: at least 2 there.")
+                .comment("Additional drag, multiplied by sin^2 of the angle of attack. A sail across the flow (beyond 45 to 75 degrees)",
+                        "is pushed squarely, like any plate: at least 2 there.")
                 .defineInRange("induced_drag", 1.0, 0.0, 10.0);
         IN_PLANE_FACTOR = builder
                 .comment("Multiplier of the aerodynamic force in the rotor plane (drag torque).",
@@ -63,6 +65,13 @@ public final class AeroConfig {
         MAX_BLADE_ELEMENTS = builder
                 .comment("Maximum number of sails evaluated per rotor (performance limit).")
                 .defineInRange("max_blade_elements", 1024, 1, 65536);
+        builder.pop();
+
+        builder.comment("Rings of the swashplate").push("rings");
+        THRUST_STROKE = builder
+                .comment("Time the thrust ring takes from no signal to a full one [s], whatever pitch that is: the thrust changes evenly",
+                        "instead of jumping with the signal. A slow shaft moves it slower still. 0: as quickly as the shaft can.")
+                .defineInRange("thrust_stroke", 1.0, 0.0, 60.0);
         builder.pop();
 
         builder.comment("Stress impact per RPM").push("stress");
@@ -107,6 +116,13 @@ public final class AeroConfig {
 
     public static double gyroscope() {
         return SPEC.isLoaded() ? GYROSCOPE.get() : 9.0;
+    }
+
+    /**
+     * @return time the thrust ring takes for its full stroke [ticks], 0 for as quickly as its shaft can
+     */
+    public static double thrustStrokeTicks() {
+        return 20.0 * (SPEC.isLoaded() ? THRUST_STROKE.get() : 1.0);
     }
 
     public static int maxBladeElements() {

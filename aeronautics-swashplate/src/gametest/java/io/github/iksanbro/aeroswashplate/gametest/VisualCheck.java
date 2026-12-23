@@ -1,6 +1,7 @@
 package io.github.iksanbro.aeroswashplate.gametest;
 
 import com.simibubi.create.AllBlocks;
+import com.simibubi.create.AllItems;
 import com.simibubi.create.content.kinetics.base.DirectionalKineticBlock;
 import com.simibubi.create.content.kinetics.base.KineticBlockEntity;
 import com.simibubi.create.content.kinetics.base.RotatedPillarKineticBlock;
@@ -18,8 +19,6 @@ import io.github.iksanbro.aeroswashplate.content.mount.RotorMountHubBlockEntity;
 import io.github.iksanbro.aeroswashplate.content.swashplate.RepeaterRingBlockEntity;
 import io.github.iksanbro.aeroswashplate.content.swashplate.SwashplateBlockEntity;
 import io.github.iksanbro.aeroswashplate.content.swashplate.UpperRingBlockEntity;
-import net.minecraft.world.item.ItemStack;
-import net.minecraft.world.item.Items;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.Screenshot;
 import net.minecraft.core.BlockPos;
@@ -27,6 +26,9 @@ import net.minecraft.core.Direction;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.entity.EquipmentSlot;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
 import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.entity.BlockEntity;
@@ -36,6 +38,8 @@ import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.neoforge.client.event.ClientTickEvent;
 import net.neoforged.neoforge.event.tick.ServerTickEvent;
+import org.jetbrains.annotations.Nullable;
+import org.joml.Vector3d;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -49,9 +53,14 @@ import java.util.List;
 @EventBusSubscriber(modid = AeroSwashplate.MOD_ID, value = Dist.CLIENT)
 public final class VisualCheck {
     private static final boolean ENABLED = Boolean.getBoolean("aeroswashplate.visualCheck");
+    /**
+     * "flight": only the helicopter, "goggles": only what the goggles show
+     */
+    private static final String PART = System.getProperty("aeroswashplate.visualCheck.part", "");
 
     private static volatile String pendingShot;
     private static volatile boolean finished;
+    private static volatile boolean showGui;
     private static int serverTicks = -1;
     private static BlockPos motorPos;
     private static BlockPos ring;
@@ -78,7 +87,16 @@ public final class VisualCheck {
         }
         final ServerPlayer player = players.get(0);
         final ServerLevel level = server.overworld();
+        if (flightTicks >= 0) {
+            flight(level, player, flightTicks++);
+            return;
+        }
         final int t = ++serverTicks;
+        if (t == 21 && !PART.isEmpty()) {
+            flightTicks = PART.equals("goggles") ? FLIGHT_END : 0;
+            motor(level, 128);
+            return;
+        }
 
         switch (t) {
             case 20 -> build(level, player);
@@ -148,8 +166,7 @@ public final class VisualCheck {
             case 830 -> shot("20_angle_hold");
             case 833 -> {
                 report(level, "end");
-                // Ponder screens pause the game: the rest runs on client ticks
-                ponderTicks = 0;
+                flightTicks = 0;
             }
             default -> {
                 if (t > 160 && t % 40 == 0) {
@@ -157,6 +174,113 @@ public final class VisualCheck {
                 }
             }
         }
+    }
+
+    private static final int FLIGHT_END = 502;
+    private static int flightTicks = -1;
+    private static @Nullable Helicopter heli;
+    private static double trim;
+
+    /**
+     * A coaxial helicopter takes off and flies to the north on the angle hold, the camera beside it.
+     */
+    private static void flight(final ServerLevel level, final ServerPlayer player, final int t) {
+        if (t == 0) {
+            final BlockPos ground = new BlockPos(60, 100, 600);
+            for (final BlockPos pos : BlockPos.betweenClosed(ground.offset(-12, -1, -12), ground.offset(12, -1, 12))) {
+                level.setBlock(pos, Blocks.SMOOTH_STONE.defaultBlockState(), 3);
+            }
+            heli = new Helicopter(level, ground, 4, true).build();
+        }
+        if (t >= FLIGHT_END) {
+            goggles(level, player, t - FLIGHT_END);
+            return;
+        }
+        if (t < 26) {
+            watch(level, player, new Vector3d(heli.ground.getX() + 0.5, heli.ground.getY() + 4.5, heli.ground.getZ() + 1.5), 11.0, 2.0, 5.0);
+        }
+        switch (t) {
+            case 25 -> shot("21_helicopter");
+            case 26 -> heli.assemble();
+            case 32 -> {
+                heli.find().tune(18);
+                heli.thrustRing.setPitchRange(4);
+                heli.tiltRing.setMixing(SwashplateBlockEntity.MixingMode.HOLD_ANGLE);
+                heli.tiltRing.setPitchRange(20);
+                heli.motor(128);
+            }
+            case 215 -> shot("22_flight_hover");
+            case 320 -> shot("23_flight_leaning");
+            case 350 -> shot("24_flight_leaning_close");
+            case 500 -> shot("25_flight_level_again");
+            case FLIGHT_END - 1 -> {
+                AeroSwashplate.LOGGER.info("[visual] flight: leans {}, {} links, thrust {} and {}, gyroscope {} and {}", heli.lean().length(), heli.links(),
+                        heli.mounts.get(0).getRotorThrust(), heli.mounts.get(1).getRotorThrust(), heli.mounts.get(0).getGyroscope(), heli.mounts.get(1).getGyroscope());
+                heli.remove();
+                return;
+            }
+            default -> {
+            }
+        }
+        if (t > 32) {
+            pilot(t < 104 ? Double.NaN : t < 184 ? 3.0 : 0.0, t >= 224 && t < 360 ? 15 : 0);
+            final boolean close = t > 325 && t <= 352;
+            watch(level, player, heli.position().add(0.0, close ? 2.0 : 1.0, 0.0), close ? 4.5 : 11.0, close ? 0.6 : 1.0, close ? 2.5 : 2.0);
+        }
+    }
+
+    /**
+     * What the goggles show on the rotor mount and on the tilt ring under it.
+     */
+    private static void goggles(final ServerLevel level, final ServerPlayer player, final int t) {
+        switch (t) {
+            case 0 -> {
+                // the goggles do not show anything to spectators
+                player.setGameMode(GameType.CREATIVE);
+                player.getAbilities().flying = true;
+                player.onUpdateAbilities();
+                player.setItemSlot(EquipmentSlot.HEAD, AllItems.GOGGLES.asStack());
+                showGui = true;
+                look(level, player, mount, 0.7, 1.9, 0.9);
+            }
+            case 60 -> {
+                report(level, "goggles");
+                shot("26_goggles_mount");
+            }
+            case 64 -> look(level, player, ring, -1.2, 0.3, 1.6);
+            case 100 -> shot("27_goggles_tilt_ring");
+            case 104 -> {
+                showGui = false;
+                player.setGameMode(GameType.SPECTATOR);
+                if (PART.isEmpty()) {
+                    // Ponder screens pause the game: the rest runs on client ticks
+                    ponderTicks = 0;
+                } else {
+                    finished = true;
+                }
+            }
+            default -> {
+            }
+        }
+    }
+
+    /**
+     * @param climb speed to climb with [m/s], NaN for no thrust
+     */
+    private static void pilot(final double climb, final int north) {
+        int thrust = 0;
+        if (!Double.isNaN(climb)) {
+            final double error = climb - heli.velocity().y;
+            trim = Math.max(0.0, Math.min(15.0, trim + 0.05 * error));
+            thrust = (int) Math.round(Math.max(0.0, Math.min(15.0, trim + error)));
+        }
+        heli.control(thrust, north, 0, 0, 0, 0);
+    }
+
+    private static void watch(final ServerLevel level, final ServerPlayer player, final Vector3d target, final double ox, final double oy, final double oz) {
+        final float yaw = (float) Math.toDegrees(Math.atan2(ox, -oz));
+        final float pitch = (float) Math.toDegrees(Math.atan2(oy, Math.sqrt(ox * ox + oz * oz)));
+        player.teleportTo(level, target.x + ox, target.y + oy - player.getEyeHeight(), target.z + oz, yaw, pitch);
     }
 
     private static int ponderTicks = -1;
@@ -190,7 +314,7 @@ public final class VisualCheck {
             return;
         }
         final Minecraft minecraft = Minecraft.getInstance();
-        minecraft.options.hideGui = true;
+        minecraft.options.hideGui = !showGui;
         ponderTimeline();
         final String shot = pendingShot;
         if (shot != null) {

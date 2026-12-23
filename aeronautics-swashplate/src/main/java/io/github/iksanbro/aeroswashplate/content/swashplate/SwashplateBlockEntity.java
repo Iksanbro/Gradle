@@ -55,7 +55,10 @@ import java.util.Map;
  * The ring around the middle of the block tilts with the signals (a powered side moves away from the rotor, so the
  * ring leans towards that side, and the thrust and the craft with it; equal signals move the whole ring towards the
  * rotor: collective pitch). Without an {@link UpperRingBlockEntity upper ring}
- * on it, its own upper half turns with the rotor and pitch links attach to it.
+ * on it, its own upper half turns with the rotor and pitch links attach to it. With one, that ring sets the thrust and this
+ * one only tilts: a signal on one face leaves the lift as it is.
+ * <p>
+ * The ring takes a moment to get to where the signals want it ({@link RingTravel}).
  * <p>
  * In its {@link MixingMode#HOLD_ANGLE angle hold} mode the signals are not cyclic pitch but the angle the craft should
  * have: an {@link AngleHold autopilot} finds the cyclic pitch that brings it there and keeps it there.
@@ -80,6 +83,18 @@ public class SwashplateBlockEntity extends RingBlockEntity {
     private int[] wireless;
 
     private SwashplateState state;
+    // that of the last tick, for the frames in between
+    private SwashplateState lastState;
+    /**
+     * Where the ring stands: collective and cyclic pitch [deg], on its way to what the signals ask for
+     */
+    private double height;
+    private final Vector3d tilt = new Vector3d();
+    /**
+     * Whether it is known where the ring stands. If not (a ring saved by an older version) it stands where its signals want it.
+     */
+    private boolean stands = true;
+    private boolean synced;
     private final int[] signals = new int[4];
     private final Vector3dc[] directions = new Vector3dc[4];
 
@@ -166,6 +181,7 @@ public class SwashplateBlockEntity extends RingBlockEntity {
     @Override
     public void tick() {
         super.tick();
+        this.lastState = this.state;
         this.updateState();
     }
 
@@ -464,11 +480,35 @@ public class SwashplateBlockEntity extends RingBlockEntity {
                 // between two updates from the server
                 this.heldCyclic.lerp(this.sentCyclic, 0.5);
             }
+            this.height = 0.0;
+            this.tilt.set(this.heldCyclic);
             this.state = new SwashplateState(0.0, new Vector3d(this.heldCyclic));
             return;
         }
-        this.state = SwashplateState.fromSignals(this.signals, this.directions, this.pitchRange.getValue(),
-                this.mixing.get().mixing);
+        final MixingMode mode = this.mixing.get();
+        final double range = this.pitchRange.getValue();
+        this.moveTo(SwashplateState.fromSignals(this.signals, this.directions, range,
+                mode == MixingMode.SERVOS && this.getUpperRing() != null ? SwashplateState.Mixing.SERVOS_UNDER_THRUST_RING : mode.mixing), range);
+    }
+
+    /**
+     * One tick on the way to where the signals want the ring: the height is the thrust and changes evenly, the tilt gets
+     * there softly.
+     */
+    private void moveTo(final SwashplateState wanted, final double range) {
+        if (this.stands) {
+            this.height = RingTravel.evenly(this.height, wanted.collectiveDeg(), range, AeroConfig.thrustStrokeTicks(), Double.POSITIVE_INFINITY);
+            RingTravel.softly(this.tilt, wanted.cyclicDeg());
+        } else {
+            this.stands = true;
+            this.height = wanted.collectiveDeg();
+            this.tilt.set(wanted.cyclicDeg());
+        }
+        final SwashplateState before = this.state;
+        if (before == null || before.collectiveDeg() != this.height || !before.cyclicDeg().equals(this.tilt)) {
+            this.state = new SwashplateState(this.height, new Vector3d(this.tilt));
+            this.setChanged();
+        }
     }
 
     /**
@@ -508,8 +548,12 @@ public class SwashplateBlockEntity extends RingBlockEntity {
      * The tilt this ring gives: a side with more pitch moves towards the rotor. The powered side has less pitch (see
      * {@link SwashplateState.Mixing}): the ring leans towards it.
      */
-    public double tiltLift(final Vector3dc directionInBlockFrame) {
-        return RING_ARM * Math.toRadians(this.getState().pitchAt(directionInBlockFrame));
+    double tiltLift(final Vector3dc directionInBlockFrame, final float partialTicks) {
+        double pitch = this.getState().pitchAt(directionInBlockFrame);
+        if (partialTicks < 1.0f && this.lastState != null) {
+            pitch = this.lastState.pitchAt(directionInBlockFrame) * (1.0f - partialTicks) + pitch * partialTicks;
+        }
+        return RING_ARM * Math.toRadians(pitch);
     }
 
     /**
@@ -517,12 +561,12 @@ public class SwashplateBlockEntity extends RingBlockEntity {
      * the height of the thrust ring and tilted by this one. Alone, this ring only tilts.
      */
     @Override
-    public double baseLift(final Vector3dc directionInBlockFrame) {
+    public double baseLift(final Vector3dc directionInBlockFrame, final float partialTicks) {
         final UpperRingBlockEntity upper = this.getUpperRing();
         if (upper != null) {
-            return upper.ringLift(directionInBlockFrame) - RING_ARM * Math.toRadians(this.getFollowerOffset());
+            return upper.ringLift(directionInBlockFrame, partialTicks) - RING_ARM * Math.toRadians(this.getFollowerOffset(partialTicks));
         }
-        return this.tiltLift(directionInBlockFrame);
+        return this.tiltLift(directionInBlockFrame, partialTicks);
     }
 
     /**
@@ -624,6 +668,14 @@ public class SwashplateBlockEntity extends RingBlockEntity {
     protected void write(final CompoundTag tag, final HolderLookup.Provider registries, final boolean clientPacket) {
         super.write(tag, registries, clientPacket);
         tag.putIntArray("Signals", this.signals);
+        if (this.stands) {
+            final ListTag stand = new ListTag();
+            stand.add(DoubleTag.valueOf(this.height));
+            stand.add(DoubleTag.valueOf(this.tilt.x));
+            stand.add(DoubleTag.valueOf(this.tilt.y));
+            stand.add(DoubleTag.valueOf(this.tilt.z));
+            tag.put("Stand", stand);
+        }
         if (this.isHoldingAngle()) {
             final ListTag held = new ListTag();
             held.add(DoubleTag.valueOf(this.heldCyclic.x));
@@ -647,6 +699,18 @@ public class SwashplateBlockEntity extends RingBlockEntity {
         if (tag.contains("Signals")) {
             final int[] read = tag.getIntArray("Signals");
             System.arraycopy(read, 0, this.signals, 0, Math.min(read.length, this.signals.length));
+        }
+        // the clients move the ring themselves, by the same signals: they need to know only once where it stands
+        if (!clientPacket || !this.synced) {
+            final ListTag stand = tag.getList("Stand", Tag.TAG_DOUBLE);
+            this.stands = stand.size() == 4;
+            if (this.stands) {
+                this.height = stand.getDouble(0);
+                this.tilt.set(stand.getDouble(1), stand.getDouble(2), stand.getDouble(3));
+                // for a rotor that asks before the first tick of the ring
+                this.state = new SwashplateState(this.height, new Vector3d(this.tilt));
+            }
+            this.synced = clientPacket;
         }
         final ListTag held = tag.getList("HeldCyclic", Tag.TAG_DOUBLE);
         final Vector3d cyclic = held.size() == 3 ? new Vector3d(held.getDouble(0), held.getDouble(1), held.getDouble(2)) : new Vector3d();

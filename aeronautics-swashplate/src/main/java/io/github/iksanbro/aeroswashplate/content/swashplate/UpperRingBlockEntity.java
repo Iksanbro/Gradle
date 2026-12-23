@@ -4,6 +4,7 @@ import com.simibubi.create.foundation.blockEntity.behaviour.BehaviourType;
 import com.simibubi.create.foundation.blockEntity.behaviour.BlockEntityBehaviour;
 import com.simibubi.create.foundation.blockEntity.behaviour.scrollValue.INamedIconOptions;
 import com.simibubi.create.foundation.gui.AllIcons;
+import io.github.iksanbro.aeroswashplate.AeroConfig;
 import io.github.iksanbro.aeroswashplate.AeroSwashplate;
 import io.github.iksanbro.aeroswashplate.foundation.KeyedScrollOptionBehaviour;
 import io.github.iksanbro.aeroswashplate.foundation.KeyedScrollValueBehaviour;
@@ -31,18 +32,13 @@ import java.util.Locale;
  * thrust). It sits on the lower ring and follows its tilt.
  * <p>
  * The signal comes from any side face, directly or through a frequency (two items, like Create's redstone link);
- * the stronger one counts. The ring is moved by its shaft: it only moves while the shaft turns, faster at higher
- * speeds, and holds where it is when the shaft stops.
+ * the stronger one counts. The ring is moved by its shaft: it only moves while the shaft turns and holds where it is when
+ * the shaft stops. It moves evenly, about a second for its full stroke ({@link RingTravel}), and with it the thrust.
  */
 public class UpperRingBlockEntity extends RingBlockEntity {
     private static final BehaviourType<?> RANGE_TYPE = new BehaviourType<>("aeroswashplate_upper_range");
     private static final BehaviourType<?> MODE_TYPE = new BehaviourType<>("aeroswashplate_upper_mode");
     private static final BehaviourType<?> LINK_TYPE = new BehaviourType<>("aeroswashplate_upper_link");
-    /**
-     * Pitch the ring moves per game tick and per RPM of the shaft [deg]
-     */
-    private static final double RATE_PER_RPM = 1.0 / 16.0;
-
     // assigned from addBehaviours (called by the super constructor): no field initializers!
     private KeyedScrollValueBehaviour pitchRange;
     private KeyedScrollOptionBehaviour<RangeMode> mode;
@@ -50,6 +46,7 @@ public class UpperRingBlockEntity extends RingBlockEntity {
     private int wireless;
 
     private double collective;
+    private final Drawn drawnCollective = new Drawn();
     private double target;
     private double sentCollective = Double.NaN;
 
@@ -110,14 +107,15 @@ public class UpperRingBlockEntity extends RingBlockEntity {
         final Level level = this.getLevel();
         // (in a Ponder scene the client level is all there is)
         if (level == null || level.isClientSide && !this.isVirtual()) {
+            this.drawnCollective.tick(this.collective);
             return;
         }
         this.target = this.mode.get().map(this.getSignal()) * this.pitchRange.getValue();
-        final double rate = Math.abs(this.getSpeed()) * RATE_PER_RPM;
-        if (rate > 0.0 && !this.isSettling()) {
-            final double difference = this.target - this.collective;
-            this.collective += Math.max(-rate, Math.min(rate, difference));
+        if (!this.isSettling()) {
+            this.collective = RingTravel.evenly(this.collective, this.target, this.pitchRange.getValue(),
+                    AeroConfig.thrustStrokeTicks(), this.shaftTravel());
         }
+        this.drawnCollective.tick(this.collective);
         if (Double.isNaN(this.sentCollective) || Math.abs(this.collective - this.sentCollective) > 1.0e-3) {
             this.sentCollective = this.collective;
             this.setChanged();
@@ -190,11 +188,11 @@ public class UpperRingBlockEntity extends RingBlockEntity {
      * Raised towards the rotor by the collective, and tilted by the tilt ring under it: the two rings move as one.
      */
     @Override
-    public double baseLift(final Vector3dc directionInBlockFrame) {
+    public double baseLift(final Vector3dc directionInBlockFrame, final float partialTicks) {
         final SwashplateBlockEntity lower = this.getLowerRing();
         final double tilt = lower != null
-                ? lower.tiltLift(directionInBlockFrame) + RING_ARM * Math.toRadians(lower.getFollowerOffset()) : 0.0;
-        return RING_ARM * Math.toRadians(this.collective) + tilt;
+                ? lower.tiltLift(directionInBlockFrame, partialTicks) + RING_ARM * Math.toRadians(lower.getFollowerOffset(partialTicks)) : 0.0;
+        return RING_ARM * Math.toRadians(this.drawnCollective.at(this.collective, partialTicks)) + tilt;
     }
 
     /**

@@ -183,8 +183,14 @@ public class SwivelPropellerBearingBlockEntity extends SwivelBearingBlockEntity 
     // aerodynamic torque about the rotor axis (the drag the drive works against), summed over the sub-steps of a tick
     private double axialTorqueSum;
     private double axialTorque;
-    // air density at the craft, relative to sea level (Sable's air pressure)
+    // density of the air the rotor works in, relative to sea level (Sable's air pressure), see RotorAerodynamics#shareAir
     private double airDensity = 1.0;
+    /**
+     * Middle of the sails above the bearing, along its axis, from the last step [m]
+     */
+    private double rotorHeight;
+    private double stepHeightSum;
+    private double stepHeightWeight;
     private double thrustSum;
     private int thrustSamples;
     private double spinRateSum;
@@ -235,7 +241,8 @@ public class SwivelPropellerBearingBlockEntity extends SwivelBearingBlockEntity 
      */
     private boolean idealBlade;
     /**
-     * Where the loads of the rotor go in this step (see {@link #loadsOnCraft}), null for the rotor itself
+     * Where the loads of the rotor go in this step: the craft (see {@link #loadsOnCraft}) or the rotor itself, null for the
+     * ground
      */
     private @Nullable ServerSubLevel loadCarrier;
     /**
@@ -637,13 +644,8 @@ public class SwivelPropellerBearingBlockEntity extends SwivelBearingBlockEntity 
         final BladeElementModel.Params params = AeroConfig.bladeParams();
         final int budget = AeroConfig.maxBladeElements();
 
-        // One air for the whole craft: Sable thins the air with height (its atmosphere is a few hundred blocks high),
-        // and every rotor of a craft works in the air at the craft, so that two rotors a few blocks apart (a coaxial
-        // pair) get the same air, as they do in reality.
-        this.airDensity = DimensionPhysicsData.getAirPressure(level, body != null ? body.logicalPose().position() : this.hub);
-
-        this.loadCarrier = this.loadsOnCraft() && body instanceof final ServerSubLevel craft && !craft.isRemoved() && craft != rotor
-                ? craft : null;
+        final ServerSubLevel craft = body instanceof final ServerSubLevel found && !found.isRemoved() && found != rotor ? found : null;
+        this.loadCarrier = this.loadsOnCraft() ? craft : rotor;
         this.craftFrame = body != null && this.craftFrameOfRotor(rotor, body, this.frameTwist, this.frameRotorCenter, this.frameCraftCenter);
 
         // First the pitch of all blades, then their forces: a flapping blade rises where it has more pitch and does not
@@ -654,7 +656,12 @@ public class SwivelPropellerBearingBlockEntity extends SwivelBearingBlockEntity 
         this.updateDiskBasis(body, sign);
         this.cyclicNow.reset();
         this.cyclic.decay(Math.exp(-timeStep / CYCLIC_TIME_CONSTANT));
+        this.stepHeightSum = 0.0;
+        this.stepHeightWeight = 0.0;
         this.applyToBlades(level, container, rotor, swash, phase, body, params, timeStep, budget, true);
+        if (this.stepHeightWeight > 0.0) {
+            this.rotorHeight = this.stepHeightSum / this.stepHeightWeight;
+        }
         this.solveCyclic();
         this.updateGyroscope(lastBladeMoment);
         this.updateDisk(this.getHoldingRing() != null, timeStep);
@@ -669,10 +676,10 @@ public class SwivelPropellerBearingBlockEntity extends SwivelBearingBlockEntity 
         this.stepMoment.zero();
         this.stepElements = 0;
         this.applyToBlades(level, container, rotor, swash, phase, body, params, timeStep, budget, false);
-        this.tiltThrust(this.loadCarrier != null ? this.loadCarrier : rotor, timeStep);
-        if (this.loadCarrier != null) {
-            this.pullHub(this.loadCarrier, timeStep);
-            this.applyRotorInertia(this.loadCarrier, timeStep);
+        this.tiltThrust(this.loadCarrier, timeStep);
+        if (this.loadsOnCraft() && craft != null) {
+            this.pullHub(craft, timeStep);
+            this.applyRotorInertia(craft, timeStep);
         } else {
             this.lastDrivenSpin = Double.NaN;
         }
@@ -731,6 +738,10 @@ public class SwivelPropellerBearingBlockEntity extends SwivelBearingBlockEntity 
      * are carried along by its hub: the hub and the blades only show the rotor turning, the craft feels it. Sable's
      * bearing servo hands the torque of a loaded rotor on to the craft only in part (the craft was even pulled round
      * with the rotor); a propeller of Create Aeronautics, too, pushes its craft directly.
+     * <p>
+     * Where such a rotor stands in the world, the ground holds it. Its loads must not go to the hub instead: the hub weighs next
+     * to nothing, and the torque of the air, which is that at the spin of the last tick, turned it back by more than it was
+     * too fast. Above 12 degrees of pitch the spin swung from side to side by hundreds of RPM, and the thrust with it.
      */
     protected boolean loadsOnCraft() {
         return false;
@@ -768,7 +779,7 @@ public class SwivelPropellerBearingBlockEntity extends SwivelBearingBlockEntity 
      * was not alike (while the cyclic pitch changed): a torque about the shaft of the same sign for both rotors of a
      * coaxial pair, which turned the craft.
      */
-    private void tiltThrust(final ServerSubLevel carrier, final double timeStep) {
+    private void tiltThrust(@Nullable final ServerSubLevel carrier, final double timeStep) {
         if (this.diskTurnAngle <= 0.0 || this.stepThrust == 0.0) {
             return;
         }
@@ -780,6 +791,9 @@ public class SwivelPropellerBearingBlockEntity extends SwivelBearingBlockEntity 
         final Vector3d at = new Vector3d(this.hub).fma(height, this.axis);
         this.stepForce.add(change);
         this.stepMoment.add(new Vector3d(at).sub(this.hub).cross(change));
+        if (carrier == null) {
+            return;
+        }
         final Pose3d carrierPose = carrier.logicalPose();
         final Vector3d local = carrierPose.transformPositionInverse(at, new Vector3d());
         final Vector3d impulse = carrierPose.transformNormalInverse(change.mul(timeStep, new Vector3d()));
@@ -973,8 +987,13 @@ public class SwivelPropellerBearingBlockEntity extends SwivelBearingBlockEntity 
 
             // direction of the element in the disk, in the coordinates of the cyclic fit
             this.relative.set(this.worldPos).sub(this.hub);
-            this.relative.fma(-this.relative.dot(this.axis), this.axis);
+            final double height = this.relative.dot(this.axis);
+            this.relative.fma(-height, this.axis);
             final double radius = this.relative.length();
+            if (measure) {
+                this.stepHeightSum += radius * height;
+                this.stepHeightWeight += radius;
+            }
             final double du = radius > 1.0e-6 ? this.relative.dot(this.diskU) / radius : 0.0;
             final double dv = radius > 1.0e-6 ? this.relative.dot(this.diskV) / radius : 0.0;
             // a flapping blade rises where it has more pitch, until it lifts like the others
@@ -1011,7 +1030,10 @@ public class SwivelPropellerBearingBlockEntity extends SwivelBearingBlockEntity 
             this.stepMoment.add(this.relative);
 
             // forces are queued as impulses, in the local frame of what carries them (see loadsOnCraft)
-            final ServerSubLevel carrier = this.loadCarrier != null ? this.loadCarrier : rotor;
+            final ServerSubLevel carrier = this.loadCarrier;
+            if (carrier == null) {
+                continue;
+            }
             final Pose3d carrierPose = carrier.logicalPose();
             this.impulse.set(this.result.force).mul(timeStep);
             carrierPose.transformNormalInverse(this.impulse);
@@ -1241,6 +1263,23 @@ public class SwivelPropellerBearingBlockEntity extends SwivelBearingBlockEntity 
         final RingStack rings = this.getRings();
         final SwashplateBlockEntity ring = rings != null ? rings.first().tiltRing() : null;
         return ring != null && ring.isHoldingAngle() ? ring : null;
+    }
+
+    /**
+     * @return density of the air in the middle of the rotor, relative to sea level: 0 where the atmosphere of the dimension
+     * ends and above; NaN without a rotor
+     */
+    double airAtRotor(@Nullable final SubLevel body) {
+        final Level level = this.getLevel();
+        if (level == null || level.isClientSide || this.isRemoved() || !this.isAssembled()) {
+            return Double.NaN;
+        }
+        this.updateFrame(body);
+        return DimensionPhysicsData.getAirPressure(level, new Vector3d(this.hub).fma(this.rotorHeight, this.axis));
+    }
+
+    void setAirDensity(final double density) {
+        this.airDensity = density;
     }
 
     /**

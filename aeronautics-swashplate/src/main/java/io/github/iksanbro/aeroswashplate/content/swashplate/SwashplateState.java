@@ -29,6 +29,12 @@ public record SwashplateState(double collectiveDeg, Vector3dc cyclicDeg) {
          */
         SERVOS,
         /**
+         * The same under a ring of its own for the thrust: what all four faces have in common still raises the plate, but one
+         * face alone only tilts it. With {@link #SERVOS} every tilt raises the plate, too, by a quarter of the signal, and a
+         * craft that hovers with one or two degrees of pitch was thrown up whenever it was tilted.
+         */
+        SERVOS_UNDER_THRUST_RING,
+        /**
          * Only tilt: the plate tilts towards powered faces, opposite faces cancel. No collective.
          */
         CYCLIC_ONLY,
@@ -59,12 +65,15 @@ public record SwashplateState(double collectiveDeg, Vector3dc cyclicDeg) {
 
         double sum = 0.0;
         double max = 0.0;
+        double common = Double.POSITIVE_INFINITY;
         final Vector3d tilt = new Vector3d();
 
         for (int i = 0; i < count; i++) {
             final double height = Math.max(0, Math.min(15, signals[i])) / 15.0 * rangeDeg;
             sum += height;
-            max = Math.max(max, height);
+            // (the range is negative for a plate that works the other way round)
+            max = Math.abs(height) > Math.abs(max) ? height : max;
+            common = Math.abs(height) < Math.abs(common) ? height : common;
             tilt.fma(height, directions[i]);
         }
 
@@ -73,8 +82,9 @@ public record SwashplateState(double collectiveDeg, Vector3dc cyclicDeg) {
         return switch (mixing) {
             // least-squares plane through the servo heights: h(d) = mean + (sum h_i d_i) / 2 . d (for 4 servos at 90 degrees)
             case SERVOS -> new SwashplateState(sum / count, tilt.mul(-2.0 / count));
+            case SERVOS_UNDER_THRUST_RING -> new SwashplateState(common, tilt.mul(-2.0 / count));
             // full signal on one face gives the full range of tilt
-            case CYCLIC_ONLY -> new SwashplateState(0.0, clampLength(tilt.negate(), rangeDeg));
+            case CYCLIC_ONLY -> new SwashplateState(0.0, clampLength(tilt.negate(), Math.abs(rangeDeg)));
             case COLLECTIVE_ONLY -> new SwashplateState(max, new Vector3d());
         };
     }

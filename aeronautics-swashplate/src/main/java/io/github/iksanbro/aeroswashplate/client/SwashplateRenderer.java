@@ -60,6 +60,8 @@ public class SwashplateRenderer<T extends RingBlockEntity> implements BlockEntit
 
     // two half shafts: a reversing repeater ring turns one of them the other way
     private final SplitShaftRenderer shaft;
+    // of the frame being drawn
+    private float partialTicks = 1.0f;
 
     public SwashplateRenderer(final BlockEntityRendererProvider.Context context) {
         this.shaft = new SplitShaftRenderer(context);
@@ -69,6 +71,7 @@ public class SwashplateRenderer<T extends RingBlockEntity> implements BlockEntit
     public void render(final T ring, final float partialTicks, final PoseStack poseStack,
                        final MultiBufferSource buffers, final int light, final int overlay) {
         this.shaft.render(ring, partialTicks, poseStack, buffers, light, overlay);
+        this.partialTicks = partialTicks;
         if (ring.getLevel() == null) {
             return;
         }
@@ -148,8 +151,8 @@ public class SwashplateRenderer<T extends RingBlockEntity> implements BlockEntit
         final Vector3d ts = new Vector3d(sourceTowards.getStepX(), sourceTowards.getStepY(), sourceTowards.getStepZ());
         for (int i = 0; i < 4; i++) {
             final Vector3d direction = repeater.ringDirection(sourceTwist + Math.PI / 4.0 + i * Math.PI / 2.0);
-            final double topHeight = repeater.ringLift(direction) - 1.75 * PX;
-            final double bottomHeight = source.ringLift(direction) + source.restOffset();
+            final double topHeight = repeater.ringLift(direction, this.partialTicks) - 1.75 * PX;
+            final double bottomHeight = source.ringLift(direction, this.partialTicks) + source.restOffset();
             final Vector3d top = point(direction, TIE_ROD_RADIUS, t, topHeight);
             final Vector3d bottom = point(direction, TIE_ROD_RADIUS, ts, bottomHeight).add(offset.getX(), offset.getY(), offset.getZ());
             BoxDrawer.rod(consumer, pose, bottom, top, 0.6 * PX, sprite, WHITE, light);
@@ -167,7 +170,7 @@ public class SwashplateRenderer<T extends RingBlockEntity> implements BlockEntit
                       final double from, final double to, final double angle, final TextureAtlasSprite sprite, final int light) {
         for (int i = 0; i < 4; i++) {
             final Vector3d direction = ring.ringDirection(angle + i * Math.PI / 2.0);
-            final double lift = ring.ringLift(direction);
+            final double lift = ring.ringLift(direction, this.partialTicks);
             BoxDrawer.rod(consumer, pose, point(direction, 9 * PX, t, from), point(direction, 9 * PX, t, lift + to), 0.75 * PX, sprite, WHITE, light);
         }
     }
@@ -179,7 +182,7 @@ public class SwashplateRenderer<T extends RingBlockEntity> implements BlockEntit
                          final double twist, final double height, final TextureAtlasSprite sprite, final int light) {
         for (int i = 0; i < 16; i++) {
             final Vector3d direction = ring.ringDirection(twist / 2.0 + i * Math.PI / 8.0);
-            BoxDrawer.cube(consumer, pose, point(direction, 8.5 * PX, t, ring.ringLift(direction) + height), 0.55 * PX, sprite, WHITE, light);
+            BoxDrawer.cube(consumer, pose, point(direction, 8.5 * PX, t, ring.ringLift(direction, this.partialTicks) + height), 0.55 * PX, sprite, WHITE, light);
         }
     }
 
@@ -191,7 +194,7 @@ public class SwashplateRenderer<T extends RingBlockEntity> implements BlockEntit
                           final double twist, final TextureAtlasSprite sprite, final int light) {
         for (int i = 0; i < 2; i++) {
             final Vector3d direction = ring.ringDirection(twist + Math.PI / 4.0 + i * Math.PI);
-            final double lift = ring.ringLift(direction);
+            final double lift = ring.ringLift(direction, this.partialTicks);
             final Vector3d top = point(direction, 4.0 * PX, t, THRUST_CASING);
             final Vector3d knee = point(direction, 10.0 * PX, t, (THRUST_CASING + lift - 5.0 * PX) / 2.0);
             final Vector3d bottom = point(direction, 8.5 * PX, t, lift - 5.0 * PX);
@@ -210,7 +213,7 @@ public class SwashplateRenderer<T extends RingBlockEntity> implements BlockEntit
                     continue;
                 }
                 final Vector3d direction = ring.ringDirection(end.azimuth() + twist);
-                final Vector3d ball = point(direction, RingBlockEntity.RING_RADIUS, t, ring.ringLift(direction) + ring.restOffset());
+                final Vector3d ball = point(direction, RingBlockEntity.RING_RADIUS, t, ring.ringLift(direction, this.partialTicks) + ring.restOffset());
                 BoxDrawer.cube(consumer, pose, ball, 1.25 * PX, sprite, WHITE, light);
             }
         }
@@ -247,8 +250,8 @@ public class SwashplateRenderer<T extends RingBlockEntity> implements BlockEntit
             final double a1 = twist + 2.0 * Math.PI * (i + 1) / SEGMENTS;
             final Vector3d d0 = ring.ringDirection(a0);
             final Vector3d d1 = ring.ringDirection(a1);
-            final double lift0 = ring.ringLift(d0);
-            final double lift1 = ring.ringLift(d1);
+            final double lift0 = ring.ringLift(d0, this.partialTicks);
+            final double lift1 = ring.ringLift(d1, this.partialTicks);
             final Vector3d[] corners = {
                     point(d0, inner, t, lift0 + low), point(d0, outer, t, lift0 + low),
                     point(d1, outer, t, lift1 + low), point(d1, inner, t, lift1 + low),

@@ -21,6 +21,13 @@ public final class LinkClientHelper {
     private LinkClientHelper() {
     }
 
+    /**
+     * @return how far the frame being drawn is between the last tick and this one, 0..1
+     */
+    public static float partialTicks() {
+        return Minecraft.getInstance().getTimer().getGameTimeDeltaPartialTick(false);
+    }
+
     public static Vector3d toWorld(final BlockPos blockPos, final Vector3dc local) {
         final ClientSubLevel subLevel = Sable.HELPER.getContainingClient(blockPos);
         return subLevel != null ? subLevel.renderPose().transformPosition(local, new Vector3d()) : new Vector3d(local);

@@ -1321,11 +1321,6 @@ public final class LinkageGameTests {
         coaxialOnTurntable(helper, true, true);
     }
 
-
-
-
-
-
     /**
      * The thrust ring in its "down and up" mode without a signal: both rotors push back (reverse thrust), and their
      * torques still cancel.
@@ -1559,10 +1554,9 @@ public final class LinkageGameTests {
                         helper.assertTrue(Math.signum(m1.getRotorRpm()) == -Math.signum(m2.getRotorRpm()) && Math.abs(m2.getRotorRpm()) > 25,
                                 "with the reverse the rotors should turn opposite ways, " + info);
                         // The physics cancels the torques of the two rotors (switched on in flight, once the body has
-                        // been slowed down again). What is left (a free turntable feels the least of it) turns the
-                        // body slowly; without the reverse it spins hundreds of degrees.
+                        // been slowed down again); without the reverse it spins hundreds of degrees.
                         helper.assertTrue(Math.abs(imbalance) < 0.02, "the torques of the rotors should cancel, " + info);
-                        helper.assertTrue(Math.abs(turned) < 15.0, "with the reverse the body should stay about where it is, " + info);
+                        helper.assertTrue(Math.abs(turned) < 1.0, "with the reverse the body should stay where it is, " + info);
                     } else {
                         // The body turns against the rotors (they turn about +Y), faster and faster: on a free turntable
                         // until the rotors stand still in the air.
@@ -1586,23 +1580,6 @@ public final class LinkageGameTests {
     public static void coaxialWithGearshiftBuiltAlike(final GameTestHelper helper) {
         coaxialWithGearshift(helper, false);
     }
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 
     /**
      * The coaxial craft with a gearshift at the top speed of Create and no pitch: the blades hinged on the hubs spun
@@ -1767,13 +1744,13 @@ public final class LinkageGameTests {
                     }
                     helper.assertTrue(Math.abs(imbalance) < 0.02, "the torques of the rotors should cancel, " + info);
                     // At top speed with no pitch the blades hinged on the hubs used to spin it a turn and more every second
-                    helper.assertTrue(Math.abs(turned) < 25.0, "the body should stay about where it is, " + info);
-                    // one air for the whole craft: Sable's air pressure where the craft is
+                    helper.assertTrue(Math.abs(turned) < 1.0, "the body should stay where it is, " + info);
+                    // one air for the whole craft: Sable's air pressure at the upper rotor (see LiftGameTests for what is above)
                     final dev.ryanhcode.sable.sublevel.SubLevel craft = SubLevelContainer.getContainer(helper.getLevel()).getSubLevel(turntable.getSubLevelID());
                     final double air = dev.ryanhcode.sable.physics.config.dimension_physics.DimensionPhysicsData.getAirPressure(helper.getLevel(),
-                            craft.logicalPose().position());
-                    helper.assertTrue(Math.abs(m1.getAirDensity() - air) < 1.0e-3 && Math.abs(m2.getAirDensity() - air) < 1.0e-3,
-                            "both rotors should work in the air at the craft, " + air + " / " + m1.getAirDensity() + " / " + m2.getAirDensity());
+                            craft.logicalPose().transformPosition(new Vector3d(m2.getBlockPos().getX() + 0.5, m2.getBlockPos().getY() + 0.5, m2.getBlockPos().getZ() + 0.5)));
+                    helper.assertTrue(m1.getAirDensity() == m2.getAirDensity() && Math.abs(m2.getAirDensity() - air) < 1.0e-3,
+                            "both rotors should work in the air at the upper one, " + air + " / " + m1.getAirDensity() + " / " + m2.getAirDensity());
                     helper.assertTrue(repeaters.get(0).getDifferentialDegrees() == 0.0, "nothing but the pilot sets a differential, " + info);
                 })
                 .thenSucceed();

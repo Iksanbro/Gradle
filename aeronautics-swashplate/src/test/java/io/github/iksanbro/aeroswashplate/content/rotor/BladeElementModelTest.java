@@ -72,6 +72,50 @@ class BladeElementModelTest {
         assertEquals(forward.force.z, reverse.force.z, 1e-9);
     }
 
+    /**
+     * Twice the pitch, twice the thrust, both ways, as far as the rings turn a blade.
+     */
+    @Test
+    void thrustIsProportionalToThePitch() {
+        final Vector3d velocity = spinVelocity(10, 2);
+        for (int pitch = -45; pitch <= 45; pitch++) {
+            final BladeElementModel.Result result = eval(pitchedNormal(pitch), velocity, UP, 0);
+            assertEquals(K * 20.0 * pitch / 10.0, result.thrust, 1e-6, "pitch " + pitch);
+            // and that is what the angle hold is told
+            assertEquals(K * 20.0 / Math.toRadians(10.0), result.thrustSlope, 1e-6, "slope at " + pitch);
+        }
+    }
+
+    /**
+     * Nothing jumps: neither the thrust nor the torque, at any angle of attack.
+     */
+    @Test
+    void forcesChangeWithoutSteps() {
+        final double step = 0.1;
+        double lastLift = BladeElementModel.lift(Math.toRadians(-180.0));
+        double lastDrag = BladeElementModel.drag(Math.toRadians(-180.0), PARAMS);
+        for (double angle = -180.0 + step; angle <= 180.0; angle += step) {
+            final double lift = BladeElementModel.lift(Math.toRadians(angle));
+            final double drag = BladeElementModel.drag(Math.toRadians(angle), PARAMS);
+            // a tenth of a degree never changes the lift by more than about two and a half times what it does for a blade with little pitch
+            assertEquals(lastLift, lift, 2.5 * 2.0 * Math.toRadians(step), "lift at " + angle);
+            assertEquals(lastDrag, drag, 2.5 * 2.0 * Math.toRadians(step), "drag at " + angle);
+            // the slope is that of the curve
+            final double half = Math.toRadians(step / 2.0);
+            final double middle = Math.toRadians(angle) - half;
+            assertEquals((lift - lastLift) / (2.0 * half), BladeElementModel.liftSlope(middle), 1.0e-3, "slope at " + angle);
+            lastLift = lift;
+            lastDrag = drag;
+        }
+        // the torque of a blade grows evenly over the range of the rings: no angle at which it suddenly drags
+        double lastGrowth = 0.0;
+        for (int pitch = 1; pitch <= 45; pitch++) {
+            final double growth = BladeElementModel.drag(Math.toRadians(pitch), PARAMS) - BladeElementModel.drag(Math.toRadians(pitch - 1.0), PARAMS);
+            assertTrue(growth > 0.0 && growth - lastGrowth < 7.0e-4, "pitch " + pitch + " grows by " + growth + " after " + lastGrowth);
+            lastGrowth = growth;
+        }
+    }
+
     @Test
     void sailNormalSignDoesNotMatter() {
         final Vector3d velocity = spinVelocity(10, 2);
@@ -208,9 +252,9 @@ class BladeElementModelTest {
 
     @Test
     void aSailAcrossTheFlowIsPushedSquarely() {
-        // a standing rotor on a craft that falls or tilts: the sail hardly moves around the axis, mostly down
-        for (final double pitch : new double[]{-15, 0, 15}) {
-            for (int angle = 50; angle < 90; angle += 5) {
+        // the sail hardly moves around the axis, mostly down
+        for (final double pitch : new double[]{-10, 0, 10}) {
+            for (int angle = 85; angle < 90; angle += 1) {
                 final double phi = Math.toRadians(angle);
                 final Vector3d velocity = new Vector3d(0, -10 * Math.sin(phi), -10 * Math.cos(phi));
                 final Vector3d normal = pitchedNormal(pitch);
@@ -228,11 +272,13 @@ class BladeElementModelTest {
 
     @Test
     void aStandingRotorIsNotSetSpinning() {
-        // sails without pitch, moving down with a little turn: whatever the way of the turn, the air slows it
+        // sails without pitch on a craft that falls and turns a little: whatever the way of the turn, the air does not drive it
         for (final double turn : new double[]{-3.0, -0.5, 0.5, 3.0}) {
             for (final double down : new double[]{4.0, 10.0, 30.0}) {
-                final BladeElementModel.Result result = eval(UP, new Vector3d(0, -down, turn), UP, 0);
-                assertTrue(result.force.z * turn < 0.0, "down " + down + " turn " + turn + ": " + result.force);
+                final Vector3d velocity = new Vector3d(0, -down, turn);
+                final BladeElementModel.Result result = eval(UP, velocity, UP, 0);
+                BladeElementModel.rest(UP, velocity, UP, BladeElementModel.bladeShare(0.0, velocity.length()), 1.75, 1.0, result);
+                assertTrue(result.force.z * turn <= 0.0, "down " + down + " turn " + turn + ": " + result.force);
             }
         }
     }

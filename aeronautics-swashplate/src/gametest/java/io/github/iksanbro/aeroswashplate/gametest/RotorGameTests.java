@@ -545,7 +545,7 @@ public final class RotorGameTests {
     /**
      * Creative motor below a cogwheel next to the bearing, meshing with the bearing cogwheel.
      */
-    private static void addDrive(final GameTestHelper helper, final BlockPos bearing, final int rpm) {
+    static void addDrive(final GameTestHelper helper, final BlockPos bearing, final int rpm) {
         final BlockPos cog = bearing.east();
         helper.setBlock(cog, AllBlocks.COGWHEEL.getDefaultState().setValue(RotatedPillarKineticBlock.AXIS, Direction.Axis.Y));
         helper.setBlock(cog.below(), AllBlocks.CREATIVE_MOTOR.getDefaultState().setValue(DirectionalKineticBlock.FACING, Direction.UP));

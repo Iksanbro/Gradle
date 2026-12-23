@@ -162,12 +162,12 @@ public final class AeroPonderScenes {
         scene.world().setBlock(upper.north(), Blocks.REDSTONE_BLOCK.defaultBlockState(), false);
         scene.world().showSection(util.select().position(upper.north()), Direction.SOUTH);
         scene.idle(10);
-        scene.overlay().showText(120)
-                .text("Redstone on any side of the thrust ring, or its frequency, lifts both rings together: more pitch for every blade, more thrust. The rings only move while the shaft turns")
+        scene.overlay().showText(190)
+                .text("Redstone on any side of the thrust ring, or its frequency, lifts both rings together: more pitch for every blade, and the thrust grows with it, evenly: about a second for the full way, and only while the shaft turns. The tilt ring under it only tilts, the thrust stays")
                 .pointAt(util.vector().blockSurface(upper, Direction.NORTH))
                 .placeNearTarget()
                 .attachKeyFrame();
-        scene.idle(130);
+        scene.idle(200);
         scene.markAsFinished();
     }
 

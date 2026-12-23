@@ -3,6 +3,7 @@ package io.github.iksanbro.aeroswashplate.content.compact;
 import com.simibubi.create.api.stress.BlockStressValues;
 import com.simibubi.create.content.contraptions.AssemblyException;
 import com.simibubi.create.content.contraptions.glue.SuperGlueEntity;
+import com.simibubi.create.content.kinetics.base.KineticBlockEntity;
 import com.simibubi.create.foundation.blockEntity.behaviour.BlockEntityBehaviour;
 import com.simibubi.create.foundation.blockEntity.behaviour.scrollValue.ScrollOptionBehaviour;
 import dev.ryanhcode.sable.Sable;
@@ -86,6 +87,10 @@ public class CompactRotorBearingBlockEntity extends SwivelPropellerBearingBlockE
      * Just loaded: the servo goes on from where the rotor stands, see {@link #resumeServo}
      */
     private boolean resume;
+    /**
+     * While the tooltip is put together, see {@link #getExtraKinetics}
+     */
+    private boolean describing;
 
     public CompactRotorBearingBlockEntity(final BlockEntityType<?> type, final BlockPos pos, final BlockState state) {
         super(type, pos, state);
@@ -339,6 +344,24 @@ public class CompactRotorBearingBlockEntity extends SwivelPropellerBearingBlockE
     protected Direction[] ringDirections() {
         final Direction facing = this.getBlockState().getValue(SwivelBearingBlock.FACING);
         return new Direction[]{facing.getOpposite(), facing};
+    }
+
+    @Override
+    public boolean addToGoggleTooltip(final List<Component> tooltip, final boolean isPlayerSneaking) {
+        this.describing = true;
+        try {
+            return super.addToGoggleTooltip(tooltip, isPlayerSneaking);
+        } finally {
+            this.describing = false;
+        }
+    }
+
+    /**
+     * @return the cogwheel of a swivel bearing. This block has none to be seen, so the goggles do not tell about it.
+     */
+    @Override
+    public @Nullable KineticBlockEntity getExtraKinetics() {
+        return this.describing ? null : super.getExtraKinetics();
     }
 
     @Override

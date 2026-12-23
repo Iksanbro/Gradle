@@ -142,6 +142,8 @@ public final class FlightGameTests {
         double most;
         double off;
         double wander;
+        /** when it last was more than a degree off the angle of the signals [s] */
+        double there;
         double lean;
         double rate;
         double height;
@@ -157,8 +159,8 @@ public final class FlightGameTests {
 
         @Override
         public String toString() {
-            return String.format(Locale.ROOT, "%s: yaw %.2f° (%.2f°/s at the end, %.2f from nowhere), leans %.1f° (at most %.1f°, off %.2f°, last second %.2f°), turning %.3f rad/s, height %.1f, climbs %.2f, speed %.1f m/s, thrust signal %.0f, %.0f rpm",
-                    this.leg.name, this.yaw, this.yawRate, this.ghost, this.lean, this.most, this.off, this.wander, this.rate, this.height, this.climb, this.speed, this.signal, this.rpm);
+            return String.format(Locale.ROOT, "%s: yaw %.2f° (%.2f°/s at the end, %.2f from nowhere), leans %.1f° (at most %.1f°, off %.2f°, last second %.2f°, there after %.1f s), turning %.3f rad/s, height %.1f, climbs %.2f, speed %.1f m/s, thrust signal %.0f, %.0f rpm",
+                    this.leg.name, this.yaw, this.yawRate, this.ghost, this.lean, this.most, this.off, this.wander, this.there, this.rate, this.height, this.climb, this.speed, this.signal, this.rpm);
         }
     }
 
@@ -168,6 +170,7 @@ public final class FlightGameTests {
         int blades = 4;
         boolean tail = true;
         boolean deck;
+        boolean gearshift;
         BlockPos pad = PAD;
         /** range of the thrust ring [deg] */
         int collective = 4;
@@ -206,6 +209,7 @@ public final class FlightGameTests {
         for (final Plan plan : plans) {
             final Helicopter heli = new Helicopter(helper, plan.pad, plan.blades, plan.tail);
             heli.deck = plan.deck;
+            heli.gearshift = plan.gearshift;
             flights.add(new Flight(heli.build(), plan, ours));
         }
         final boolean[] state = new boolean[2];
@@ -512,6 +516,9 @@ public final class FlightGameTests {
             result.lean = lean.length();
             result.most = Math.max(result.most, result.lean);
             result.off = lean.distance(this.target(now));
+            if (result.off > 1.0) {
+                result.there = (this.inLeg + 1) / 20.0;
+            }
             if (this.inLeg >= now.ticks - 20) {
                 result.wander = Math.max(result.wander, result.off);
             }
@@ -658,6 +665,20 @@ public final class FlightGameTests {
     @GameTest(template = FIELD, batch = "flight_hold_fast", timeoutTicks = 3000)
     public static void flightOnTheAngleHoldAtTopSpeed(final GameTestHelper helper) {
         fly(helper, holdProgram("on the angle hold at top speed", 2, 256), flight -> steady(flight, 1.5, 12.0));
+    }
+
+    /**
+     * The rotors turned against each other by a gearshift between them, the upper one built exactly like the lower one:
+     * the same flight at top speed.
+     */
+    @GameTest(template = FIELD, batch = "flight_gearshift", timeoutTicks = 3000)
+    public static void flightWithAGearshift(final GameTestHelper helper) {
+        final Plan plan = holdProgram("with a gearshift", 20, 256);
+        plan.gearshift = true;
+        fly(helper, plan, flight -> {
+            helper.assertTrue(!flight.heli.repeater.isReversing(), "the gearshift should turn the upper rotor, not the repeater ring");
+            steady(flight, 1.5, 12.0);
+        });
     }
 
     // ------------------------------------------------------------------------------------------------------------

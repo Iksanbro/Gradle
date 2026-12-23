@@ -54,7 +54,8 @@ public final class LinkRenderer {
         final TextureAtlasSprite brass = BoxDrawer.sprite(BoxDrawer.BRASS);
 
         for (final LinkConnectorBlockEntity connector : LinkRegistry.connectors(level)) {
-            if (connector.getLevel() != level) {
+            // The blocks of a world just entered are drawn a moment after they are known: no links in the empty air till then
+            if (connector.getLevel() != level || !minecraft.levelRenderer.isSectionCompiled(connector.getBlockPos())) {
                 continue;
             }
             for (final Link link : connector.getLinks()) {
