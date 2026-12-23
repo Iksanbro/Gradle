@@ -220,12 +220,18 @@ public class RotorMountBlockEntity extends CompactRotorBearingBlockEntity {
      * the craft tilted to the side of where it was steered.
      */
     @Override
-    protected void applyAerodynamics(final double timeStep) {
+    protected void measureBlades(final double timeStep) {
         final RotorMountHubBlockEntity hub = this.getHub();
         if (hub != null) {
             hub.updateHinges(timeStep);
         }
-        super.applyAerodynamics(timeStep);
+        super.measureBlades(timeStep);
+    }
+
+    @Override
+    protected void pushCraft(final double timeStep) {
+        super.pushCraft(timeStep);
+        final RotorMountHubBlockEntity hub = this.getHub();
         if (hub != null) {
             hub.holdBlades(timeStep);
         }

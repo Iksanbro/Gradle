@@ -35,6 +35,25 @@ class CyclicEstimatorTest {
         assertEquals(0.05, estimator.cyclicAt(1, 0), 1e-9);
     }
 
+    /**
+     * What the blades share is known at once when their cyclic pitch is known already, also from one or two blades.
+     */
+    @Test
+    void theSharedPitchIsWhatIsLeftWithoutTheCyclicPitch() {
+        assertEquals(0.0, new CyclicEstimator().collectiveWithout(0.1, 0.2));
+        for (int blades = 1; blades <= 5; blades++) {
+            final CyclicEstimator estimator = new CyclicEstimator();
+            for (int i = 0; i < blades; i++) {
+                addPlane(estimator, 0.3 + i * 2.0 * Math.PI / blades, 0.12, 0.05, -0.03, 1.5);
+            }
+            assertEquals(0.12, estimator.collectiveWithout(0.05, -0.03), 1e-12, blades + " blades");
+            if (blades >= 3) {
+                estimator.solve(0.0);
+                assertEquals(estimator.collective(), estimator.collectiveWithout(estimator.cyclicU(), estimator.cyclicV()), 1e-12);
+            }
+        }
+    }
+
     @Test
     void smallRegularisationBarelyBiases() {
         final CyclicEstimator estimator = new CyclicEstimator();

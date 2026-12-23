@@ -44,8 +44,8 @@ public final class AeroConfig {
         IN_PLANE_FACTOR = builder
                 .comment("Multiplier of the aerodynamic force in the rotor plane (drag torque).",
                         "1 is physical: the rotor drags on the air, its bearing pushes back on the aircraft and",
-                        "a single rotor makes the aircraft spin (use a tail rotor or counter rotating rotors),",
-                        "and unlocked rotors can autorotate. 0 removes the torque reaction completely.")
+                        "a single rotor makes the aircraft spin (use a tail rotor or counter rotating rotors).",
+                        "0 removes the torque reaction completely.")
                 .defineInRange("in_plane_factor", 1.0, 0.0, 2.0);
         FLAPPING = builder
                 .comment("How much of the cyclic blade pitch tilts the thrust, like the flapping blades of a real helicopter:",

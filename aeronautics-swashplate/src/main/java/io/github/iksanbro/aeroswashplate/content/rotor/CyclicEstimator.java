@@ -144,6 +144,13 @@ public final class CyclicEstimator {
         return this.collective;
     }
 
+    /**
+     * @return the pitch the samples share when their cyclic pitch is known from elsewhere, 0 without samples
+     */
+    public double collectiveWithout(final double cyclicU, final double cyclicV) {
+        return this.s < 1.0e-9 ? 0.0 : (this.sp - cyclicU * this.su - cyclicV * this.sv) / this.s;
+    }
+
     public double cyclicU() {
         return this.cyclicU;
     }

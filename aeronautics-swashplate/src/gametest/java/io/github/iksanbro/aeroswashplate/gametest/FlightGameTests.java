@@ -301,7 +301,7 @@ public final class FlightGameTests {
         private int clock;
         private final Set<Long> forced = new HashSet<>();
         /** the crafts of this test and everything that belongs to them */
-        private final Set<UUID> ours;
+        final Set<UUID> ours;
         private @Nullable UUID away;
         private boolean gone;
         private int awayTicks;
@@ -767,7 +767,7 @@ public final class FlightGameTests {
                 leg("after a blow", 100).first(flight -> flight.blow(3.0, 0.0, 3.0)),
                 leg("after a blow", 100).first(flight -> flight.blow(-6.0, 0.0, 0.0)),
                 leg("after a blow", 100).first(flight -> flight.blow(0.0, 2.0, 0.0)),
-                leg("over the top", 62).tilt(15, 0, 0, 0).first(flight -> {
+                leg("over the top", 66).tilt(15, 0, 0, 0).first(flight -> {
                     flight.shift(0.0, 60.0, 0.0);
                     flight.plan.cyclic = 12;
                     flight.hold(0);

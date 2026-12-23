@@ -14,11 +14,15 @@ import org.joml.Vector3dc;
  *     This is read from the real, current orientation of the block, so a blade that is physically rotated
  *     (for example by the link of a rotor mount or a blade pitch bearing) changes its lift. A swashplate can add a
  *     virtual pitch to sails that sit on the rotor itself;</li>
- *     <li>the inflow angle: climbing along the thrust direction lowers the angle of attack, descending raises it.</li>
+ *     <li>its speed along the axis against the other blades: when the craft tilts, a blade that goes down lifts more and
+ *     one that goes up lifts less, which slows every rocking.</li>
  * </ul>
- * A symmetric profile makes no lift at zero angle of attack and pushes the other way at a negative one: a blade with
- * no pitch makes no thrust, and negative collective pitch reverses the thrust, like the rotor of an aerobatic
- * helicopter.
+ * A symmetric profile makes no lift at zero angle of attack and pushes the other way at a negative one: negative
+ * collective pitch reverses the thrust, like the rotor of an aerobatic helicopter.
+ * <p>
+ * <b>A rotor with flat blades does not push</b>, however fast the craft moves: air that streams through the whole disk
+ * changes how hard pitched blades push, and nothing else ({@link #throughFlow}). A craft without collective pitch falls
+ * like a stone.
  * <p>
  * <b>Lift is proportional to the angle of attack</b>, like that of a real blade, as far as the rings can turn one (45
  * degrees): twice the pitch, twice the thrust. An element at {@link #REFERENCE_PITCH} makes exactly
@@ -29,10 +33,8 @@ import org.joml.Vector3dc;
  * Like Sable's sail lift and Aeronautics' propellers, the force scales <b>linearly</b> with speed (not quadratically),
  * which keeps rotors at different RPM well behaved.
  * <p>
- * As long as the flow follows the sail, part of its lift pulls it forward: that drives an autorotating rotor.
- * <p>
  * This holds for sails that the rotor swings around. Blades that stand still are sails like any other on the craft, and the
- * air holds those much less ({@link #rest}): a craft falls when its motor stops.
+ * air holds those much less ({@link #rest}).
  * <p>
  * This class has no Minecraft dependencies so it can be unit tested.
  */
@@ -115,7 +117,7 @@ public final class BladeElementModel {
      * @param inducedDrag   additional drag coefficient multiplied by {@code sin^2(alpha)}, while the flow follows the
      *                      sail; one across the flow is pushed squarely, that is at least 2
      * @param inPlaneFactor multiplier for the force component in the rotor plane (drag torque / torque reaction).
-     *                      0 disables torque reaction and autorotation, 1 is physical.
+     *                      0 disables the torque reaction, 1 is physical.
      */
     public record Params(double liftPerSpeed, double profileDrag, double inducedDrag, double inPlaneFactor) {
 
@@ -144,6 +146,10 @@ public final class BladeElementModel {
          */
         public double thrustSlope;
         /**
+         * How much the thrust grows with the lift coefficient that air streaming through the disk changes [pN]
+         */
+        public double thrustPerLift;
+        /**
          * Distance from the rotor axis [m]
          */
         public double radius;
@@ -157,7 +163,7 @@ public final class BladeElementModel {
          */
         public double pitch;
         /**
-         * Angle of attack after inflow [rad]
+         * Angle of attack: the pitch less what flapping and the way of the element up or down take from it [rad]
          */
         public double angleOfAttack;
         /**
@@ -169,6 +175,7 @@ public final class BladeElementModel {
             this.force.zero();
             this.thrust = 0.0;
             this.thrustSlope = 0.0;
+            this.thrustPerLift = 0.0;
             this.radius = 0.0;
             this.geometricPitch = 0.0;
             this.pitch = 0.0;
@@ -182,15 +189,62 @@ public final class BladeElementModel {
     });
 
     /**
-     * Computes the aerodynamic force on a single blade element, without flapping correction.
+     * What air that streams through the whole disk does to the lift of its blades: the craft climbs or sinks, or it flies
+     * ahead and leans.
+     * <p>
+     * Pitched blades screw through the air with the speed {@code pitch * turning}. A rotor that goes after its thrust bites
+     * less, and no more at all once it is as fast as that screw: every pitch has its own climb speed. One that is pushed back
+     * bites more. This is what the blade elements give, but by them alone flat blades would hold a falling craft too, the air
+     * from below meets them at an angle. Real rotors do that when they turn without a motor; these ones need little more than
+     * a degree of pitch to hover, and without any pitch a craft came down with 1.8 m/s, as on a parachute. So the stream
+     * works through the pitch only: the thrust stays between none and twice what it is at rest,
+     * <pre>
+     * s = along / (pitch * turning)
+     * goes after its thrust: thrust at rest * (1 - s), none from s = 1 on
+     * is pushed back:        thrust at rest * (1 + |s| / (1 + |s|))
+     * </pre>
+     * and blades without pitch never push. The torque of the rotor does not change with it.
      *
-     * @see #compute(Vector3dc, Vector3dc, Vector3dc, Vector3dc, Vector3dc, Vector3dc, double, double, double, Params, Result)
+     * @param collective pitch the blades share [rad]
+     * @param along      speed of the rotor through the air along the thrust reference [m/s]
+     * @param turning    mean speed the rotor gives its sails [m/s]
+     * @return change of the lift coefficient, the same for every blade
+     */
+    public static double throughFlow(final double collective, final double along, final double turning) {
+        final double screw = Math.abs(collective) * turning;
+        final double speed = Math.abs(along);
+        if (speed < 1.0e-9) {
+            return 0.0;
+        }
+        final double share = along * collective > 0.0 ? Math.min(1.0, speed / screw) : speed / (screw + speed);
+        return -Math.signum(along) * Math.abs(lift(collective)) * share;
+    }
+
+    /**
+     * @return lift coefficient that {@link #throughFlow} takes away per speed along the thrust reference [1 / (m/s)]
+     */
+    public static double throughFlowDamping(final double collective, final double along, final double turning) {
+        final double screw = Math.abs(collective) * turning;
+        final double speed = Math.abs(along);
+        if (screw < 1.0e-9) {
+            return 0.0;
+        }
+        if (along * collective > 0.0) {
+            return speed < screw ? Math.abs(lift(collective)) / screw : 0.0;
+        }
+        return Math.abs(lift(collective)) * screw / ((screw + speed) * (screw + speed));
+    }
+
+    /**
+     * Computes the aerodynamic force on a single blade element, without flapping correction and air through the disk.
+     *
+     * @see #compute(Vector3dc, Vector3dc, Vector3dc, Vector3dc, Vector3dc, Vector3dc, double, double, double, double, Params, Result)
      */
     public static boolean compute(final Vector3dc position, final Vector3dc normal, final Vector3dc hub,
                                   final Vector3dc axis, final Vector3dc thrustRef, final Vector3dc velocity,
                                   final double extraPitchRad, final double airPressure, final Params params,
                                   final Result out) {
-        return compute(position, normal, hub, axis, thrustRef, velocity, extraPitchRad, 0.0, airPressure, params, out);
+        return compute(position, normal, hub, axis, thrustRef, velocity, extraPitchRad, 0.0, 0.0, airPressure, params, out);
     }
 
     /**
@@ -201,11 +255,14 @@ public final class BladeElementModel {
      * @param hub               a world point on the rotor axis [m]
      * @param axis              unit rotor axis
      * @param thrustRef         unit vector, {@code +axis} or {@code -axis}: the direction positive pitch pushes in
-     * @param velocity          velocity of the element relative to the air [m/s]
+     * @param velocity          velocity of the element relative to the air, without the speed of the whole rotor along its
+     *                          axis (see {@link #throughFlow}) [m/s]
      * @param extraPitchRad     virtual pitch (swashplate input for sails on the rotor itself) [rad]
      * @param flapPitchRad      pitch taken away by flapping [rad]: a flapping blade rises where it has more pitch
      *                          until its angle of attack is back to normal, so the cyclic pitch tilts the rotor disk
      *                          (and its thrust) instead of changing the lift of the blade
+     * @param throughFlow       what the air streaming through the disk changes of the lift coefficient, from
+     *                          {@link #throughFlow}
      * @param airPressure       air pressure multiplier (1 at sea level)
      * @param params            model coefficients
      * @param out               result
@@ -213,8 +270,8 @@ public final class BladeElementModel {
      */
     public static boolean compute(final Vector3dc position, final Vector3dc normal, final Vector3dc hub,
                                   final Vector3dc axis, final Vector3dc thrustRef, final Vector3dc velocity,
-                                  final double extraPitchRad, final double flapPitchRad, final double airPressure,
-                                  final Params params, final Result out) {
+                                  final double extraPitchRad, final double flapPitchRad, final double throughFlow,
+                                  final double airPressure, final Params params, final Result out) {
         out.reset();
 
         final Vector3d[] s = SCRATCH.get();
@@ -272,13 +329,14 @@ public final class BladeElementModel {
         final double pitch = geometricPitch + extraPitchRad * cos * cos;
         out.pitch = pitch;
 
-        final double inflowAngle = Math.atan2(vy, vx);
-        final double alpha = pitch - flapPitchRad - inflowAngle;
+        final double alpha = pitch - flapPitchRad - Math.atan2(vy, vx);
         out.angleOfAttack = alpha;
 
         final double speed = Math.sqrt(vx * vx + vy * vy);
         final double scale = params.liftPerSpeed() * speed * params.normalisation() * airPressure;
-        final double lift = scale * lift(alpha);
+        // (air through the disk does nothing to a sail that stands across the disk)
+        final double follows = 1.0 - stall(Math.abs(fold(alpha)));
+        final double lift = scale * (lift(alpha) + follows * throughFlow);
         final double drag = scale * drag(alpha, params);
 
         // 2D section frame: x = motion, y = thrust reference
@@ -292,6 +350,7 @@ public final class BladeElementModel {
         out.force.set(motion).mul(fx * params.inPlaneFactor()).fma(fy, thrustRef);
         out.thrust = fy;
         out.thrustSlope = scale * liftSlope(alpha) * ux;
+        out.thrustPerLift = scale * follows * ux;
         out.valid = true;
         return true;
     }
@@ -301,7 +360,7 @@ public final class BladeElementModel {
      * only carried along by the craft.
      *
      * @param turning speed the rotor gives the sail [m/s]
-     * @param carried speed the craft gives it [m/s]
+     * @param carried speed the craft gives it, without that of the whole rotor along its axis [m/s]
      */
     public static double bladeShare(final double turning, final double carried) {
         final double byRotor = turning * turning * turning * turning;
@@ -314,7 +373,8 @@ public final class BladeElementModel {
      * pushes a symmetric sail squarely, by its drag times the speed at which the air meets it.
      *
      * @param normal      world normal of the plate (unit length, sign does not matter)
-     * @param velocity    velocity of the element relative to the air [m/s]
+     * @param velocity    velocity of the element relative to the air, as for {@link #compute} without the speed of the whole
+     *                    rotor along its axis: a craft falls like a stone with its rotors stopped, too [m/s]
      * @param share       how much of a blade it is, see {@link #bladeShare}
      * @param drag        drag of the sail at rest [pN / (m/s)]
      * @param airPressure air pressure multiplier (1 at sea level)
@@ -324,6 +384,7 @@ public final class BladeElementModel {
         out.force.mul(share).fma(-(1.0 - share) * drag * airPressure * normal.dot(velocity), normal);
         out.thrust = out.force.dot(thrustRef);
         out.thrustSlope *= share;
+        out.thrustPerLift *= share;
         out.valid = true;
     }
 

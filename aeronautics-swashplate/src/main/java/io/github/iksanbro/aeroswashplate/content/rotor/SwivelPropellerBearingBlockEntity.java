@@ -169,6 +169,20 @@ public class SwivelPropellerBearingBlockEntity extends SwivelBearingBlockEntity 
      */
     private double stepClimbDamping;
     private double stepTurnDamping;
+    /**
+     * Speed of the rotor through the air along its axis [m/s], the pitch the rotors of the craft share [rad], and what the
+     * air streaming through the disk does with both to the lift coefficient of the blades, and by how much per speed (see
+     * {@link BladeElementModel#throughFlow})
+     */
+    private double climbing;
+    private double craftPitch;
+    private double throughFlow;
+    private double throughFlowDamping;
+    /**
+     * Radii of the sails, for their mean speed [m]
+     */
+    private double stepRadiusSum;
+    private int stepRadiusCount;
     // total aerodynamic force, in world space
     private final Vector3d stepForce = new Vector3d();
     private final Vector3d forceSum = new Vector3d();
@@ -233,6 +247,8 @@ public class SwivelPropellerBearingBlockEntity extends SwivelBearingBlockEntity 
     private final Vector3d bodyCenter = new Vector3d();
     private final Vector3d impulse = new Vector3d();
     private final Vector3d direction = new Vector3d();
+    // the speed the rotor gives the sail being evaluated
+    private final Vector3d turning = new Vector3d();
     // the blade being evaluated stands this far [rad] from where its pitch link holds it, about this world axis
     private final Vector3d pitchAxis = new Vector3d();
     private double pitchCorrection;
@@ -573,10 +589,20 @@ public class SwivelPropellerBearingBlockEntity extends SwivelBearingBlockEntity 
     // ------------------------------------------------------------------------------------------------------------
 
     /**
-     * Computes and queues the aerodynamic forces of every blade element of this rotor.
-     * Called once per physics sub-step by {@link RotorAerodynamics}.
+     * What the second half of a sub-step needs from the first one
      */
-    protected void applyAerodynamics(final double timeStep) {
+    private record Step(SubLevelContainer container, ServerSubLevel rotor, @Nullable SubLevel body, @Nullable ServerSubLevel craft,
+                        @Nullable SwashplateState swash, double phase, BladeElementModel.Params params, int budget) {
+    }
+
+    private @Nullable Step step;
+
+    /**
+     * First half of a physics sub-step: where the rotor is, how it moves, and how its blades stand.
+     * {@link RotorAerodynamics} has all rotors do that before the first of them pushes its craft.
+     */
+    protected void measureBlades(final double timeStep) {
+        this.step = null;
         final Level level = this.getLevel();
         final UUID rotorId = this.getSubLevelID();
         if (level == null || level.isClientSide || this.isRemoved() || !this.isAssembled() || rotorId == null) {
@@ -608,6 +634,8 @@ public class SwivelPropellerBearingBlockEntity extends SwivelBearingBlockEntity 
                 this.bodyCenter.set(body.logicalPose().position());
             }
         }
+        this.relative.set(this.hub).sub(this.bodyCenter);
+        this.climbing = this.angular.cross(this.relative, this.velocity).add(this.linear).dot(this.axis);
 
         // Rotation speed of the rotor relative to the bearing. Measured from the pose when possible: the velocity
         // Sable reports for a rotor held by a loaded bearing constraint is off (it under-reports the servo driven
@@ -645,25 +673,42 @@ public class SwivelPropellerBearingBlockEntity extends SwivelBearingBlockEntity 
         final int budget = AeroConfig.maxBladeElements();
 
         final ServerSubLevel craft = body instanceof final ServerSubLevel found && !found.isRemoved() && found != rotor ? found : null;
-        this.loadCarrier = this.loadsOnCraft() ? craft : rotor;
         this.craftFrame = body != null && this.craftFrameOfRotor(rotor, body, this.frameTwist, this.frameRotorCenter, this.frameCraftCenter);
 
         // First the pitch of all blades, then their forces: a flapping blade rises where it has more pitch and does not
         // lift harder there. The disk leans instead (see RotorDisk). When the pitch was looked for in the past, the
         // blades pushed the craft with their full lift until that was found: every change of the cyclic pitch gave the
         // craft a kick, and taking the pitch away kicked it back.
-        final double lastBladeMoment = this.stepBladeMoment;
         this.updateDiskBasis(body, sign);
         this.cyclicNow.reset();
         this.cyclic.decay(Math.exp(-timeStep / CYCLIC_TIME_CONSTANT));
         this.stepHeightSum = 0.0;
         this.stepHeightWeight = 0.0;
+        this.stepRadiusSum = 0.0;
+        this.stepRadiusCount = 0;
         this.applyToBlades(level, container, rotor, swash, phase, body, params, timeStep, budget, true);
         if (this.stepHeightWeight > 0.0) {
             this.rotorHeight = this.stepHeightSum / this.stepHeightWeight;
         }
         this.solveCyclic();
-        this.updateGyroscope(lastBladeMoment);
+        this.craftPitch = this.getSharedPitch();
+        this.step = new Step(container, rotor, body, craft, swash, phase, params, budget);
+    }
+
+    /**
+     * Second half of a physics sub-step: computes and queues the aerodynamic forces of every blade element of this rotor.
+     */
+    protected void pushCraft(final double timeStep) {
+        final Step now = this.step;
+        this.step = null;
+        if (now == null) {
+            return;
+        }
+        final ServerSubLevel craft = now.craft();
+        this.loadCarrier = this.loadsOnCraft() ? craft : now.rotor();
+        this.updateThroughFlow();
+        // (the moment of the air is that of the last step)
+        this.updateGyroscope(this.stepBladeMoment);
         this.updateDisk(this.getHoldingRing() != null, timeStep);
 
         this.stepThrust = 0.0;
@@ -675,7 +720,7 @@ public class SwivelPropellerBearingBlockEntity extends SwivelBearingBlockEntity 
         this.stepForce.zero();
         this.stepMoment.zero();
         this.stepElements = 0;
-        this.applyToBlades(level, container, rotor, swash, phase, body, params, timeStep, budget, false);
+        this.applyToBlades(this.getLevel(), now.container(), now.rotor(), now.swash(), now.phase(), now.body(), now.params(), timeStep, now.budget(), false);
         this.tiltThrust(this.loadCarrier, timeStep);
         if (this.loadsOnCraft() && craft != null) {
             this.pullHub(craft, timeStep);
@@ -909,7 +954,8 @@ public class SwivelPropellerBearingBlockEntity extends SwivelBearingBlockEntity 
      * Evaluates the sails of {@code source} and queues their forces on the rotor.
      * <p>
      * The velocity of a sail is that of a point turning about the bearing axis at {@link #spinRate}, carried along by
-     * the block the bearing sits on ({@link #linear}, {@link #angular}, {@link #bodyCenter}).
+     * the block the bearing sits on ({@link #linear}, {@link #angular}, {@link #bodyCenter}) except along that axis
+     * ({@link #climbing}).
      * The sails of a blade (a sub-level hanging on a blade pitch bearing) take their position and pitch from the
      * blade, but their force goes to the rotor: the blade is held rigidly by its bearing except for the pitch, and a
      * light blade body would start to shake under forces this large.
@@ -971,17 +1017,21 @@ public class SwivelPropellerBearingBlockEntity extends SwivelBearingBlockEntity 
 
             // velocity of the sail through the (still) air:
             // body linear + body angular x (p - body center) + spin * axis x (p - hub)
+            // less what the whole rotor does along its axis: that is up to all blades together (see throughFlow)
             this.relative.set(this.worldPos).sub(this.bodyCenter);
-            this.angular.cross(this.relative, this.velocity).add(this.linear);
+            this.angular.cross(this.relative, this.velocity).add(this.linear).fma(-this.climbing, this.axis);
             final double carried = this.velocity.length();
             this.relative.set(this.worldPos).sub(this.hub);
-            this.direction.set(this.axis).cross(this.relative).mul(this.spinRate);
-            final double share = BladeElementModel.bladeShare(this.direction.length(), carried);
-            this.velocity.add(this.direction);
+            this.turning.set(this.axis).cross(this.relative).mul(this.spinRate);
+            final double share = BladeElementModel.bladeShare(this.turning.length(), carried);
+            this.velocity.add(this.turning);
+            // A craft that flies faster than a blade turns carries it backwards through the air on one side: seen from the air
+            // everything that is pitch is the other way round there.
+            final double ahead = !measure && this.velocity.dot(this.turning) < 0.0 ? -1.0 : 1.0;
 
             // virtual pitch for sails on the rotor itself: the swashplate and the fixed sail pitch of the bearing
             final double extraPitch = source == rotor
-                    ? Math.toRadians((swash != null ? this.pitchAt(this.worldPos, swash, phase, body, 0.0) : 0.0) + this.getSailPitch())
+                    ? ahead * Math.toRadians((swash != null ? this.pitchAt(this.worldPos, swash, phase, body, 0.0) : 0.0) + this.getSailPitch())
                     : 0.0;
             final double pressure = this.airDensity;
 
@@ -997,10 +1047,11 @@ public class SwivelPropellerBearingBlockEntity extends SwivelBearingBlockEntity 
             final double du = radius > 1.0e-6 ? this.relative.dot(this.diskU) / radius : 0.0;
             final double dv = radius > 1.0e-6 ? this.relative.dot(this.diskV) / radius : 0.0;
             // a flapping blade rises where it has more pitch, until it lifts like the others
-            final double flap = measure ? 0.0 : this.flapping * this.reliefAt(du, dv);
+            final double flap = measure ? 0.0 : ahead * this.flapping * this.reliefAt(du, dv);
 
-            final boolean moves = BladeElementModel.compute(this.worldPos, this.normal, this.hub, this.axis, this.thrustRef, this.velocity,
-                    extraPitch, flap, pressure, params, this.result);
+            // (the pitch of a blade is that against the way the rotor turns it, whatever the craft does)
+            final boolean moves = BladeElementModel.compute(this.worldPos, this.normal, this.hub, this.axis, this.thrustRef,
+                    measure ? this.turning : this.velocity, extraPitch, flap, measure ? 0.0 : this.throughFlow, pressure, params, this.result);
             if (!measure && share < 1.0 && sail.state().getBlock() instanceof final BlockSubLevelLiftProvider provider) {
                 BladeElementModel.rest(this.normal, this.velocity, this.thrustRef, share, provider.sable$getParallelDragScalar(), pressure, this.result);
             } else if (!moves) {
@@ -1011,6 +1062,8 @@ public class SwivelPropellerBearingBlockEntity extends SwivelBearingBlockEntity 
                 // the pitch of every blade, whatever turned it, feeds the cyclic fit
                 final double cos = Math.cos(this.result.geometricPitch);
                 final double weight = this.result.radius * cos * cos;
+                this.stepRadiusSum += this.result.radius;
+                this.stepRadiusCount++;
                 this.cyclic.add(du, dv, this.result.pitch, weight);
                 this.cyclicNow.add(du, dv, this.result.pitch, weight);
                 continue;
@@ -1021,7 +1074,7 @@ public class SwivelPropellerBearingBlockEntity extends SwivelBearingBlockEntity 
             this.stepThrustHeight += Math.abs(this.result.thrust) * new Vector3d(this.worldPos).sub(this.hub).dot(this.axis);
             this.stepBladeMoment += 0.5 * this.result.radius * this.result.thrustSlope;
             final double across = Math.max(0.1, Math.abs(this.spinRate) * this.result.radius);
-            this.stepClimbDamping += this.result.thrustSlope / across;
+            this.stepClimbDamping += this.result.thrustPerLift * this.throughFlowDamping;
             this.stepTurnDamping += 0.5 * this.result.radius * this.result.radius * this.result.thrustSlope / across;
             this.stepForce.add(this.result.force);
             this.stepElements++;
@@ -1099,6 +1152,37 @@ public class SwivelPropellerBearingBlockEntity extends SwivelBearingBlockEntity 
      */
     private double reliefAt(final double du, final double dv) {
         return this.relieveNow ? this.cyclicNow.cyclicAt(du, dv) : this.cyclicU * du + this.cyclicV * dv;
+    }
+
+    /**
+     * @return the pitch all blades of the rotor share, as they stand in this step: positive pushes along the bearing facing [rad]
+     */
+    double getSharedPitch() {
+        return this.relieveNow ? this.cyclicNow.collective() : this.cyclicNow.collectiveWithout(this.cyclicU, this.cyclicV);
+    }
+
+    /**
+     * @return how much the rotor lifts per pitch, compared to others in the same air: the speeds of its sails together [m/s]
+     */
+    double getLiftWeight() {
+        return this.step != null ? Math.abs(this.spinRate) * this.stepRadiusSum : 0.0;
+    }
+
+    /**
+     * @param pitch the pitch the rotors of the craft share that push along the same line as this one, see
+     *              {@link RotorAerodynamics} [rad]
+     */
+    void setCraftPitch(final double pitch) {
+        this.craftPitch = pitch;
+    }
+
+    /**
+     * What the air does that streams through the disk while the craft climbs, sinks or flies ahead leaning.
+     */
+    private void updateThroughFlow() {
+        final double mean = this.stepRadiusCount > 0 ? Math.abs(this.spinRate) * this.stepRadiusSum / this.stepRadiusCount : 0.0;
+        this.throughFlow = BladeElementModel.throughFlow(this.craftPitch, this.climbing, mean);
+        this.throughFlowDamping = BladeElementModel.throughFlowDamping(this.craftPitch, this.climbing, mean);
     }
 
     /**

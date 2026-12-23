@@ -152,15 +152,126 @@ class BladeElementModelTest {
         assertEquals(-virtual, negative, 1e-9);
     }
 
+    /**
+     * When the craft tilts, one side of the disk rises and the other goes down: the blades work against that.
+     */
     @Test
-    void climbingReducesThrustAndDescendingIncreasesIt() {
-        final Vector3d hover = spinVelocity(10, 2);
-        final Vector3d climb = new Vector3d(hover).add(0, 3, 0);
-        final Vector3d descend = new Vector3d(hover).add(0, -3, 0);
+    void aBladeThatRisesLiftsLessThanTheOthers() {
+        final Vector3d level = spinVelocity(10, 2);
+        final Vector3d rising = new Vector3d(level).add(0, 3, 0);
+        final Vector3d falling = new Vector3d(level).add(0, -3, 0);
 
-        final double hoverThrust = eval(pitchedNormal(10), hover, UP, 0).thrust;
-        assertTrue(eval(pitchedNormal(10), climb, UP, 0).thrust < hoverThrust);
-        assertTrue(eval(pitchedNormal(10), descend, UP, 0).thrust > hoverThrust);
+        for (final double pitch : new double[]{0, 10}) {
+            final double thrust = eval(pitchedNormal(pitch), level, UP, 0).thrust;
+            assertTrue(eval(pitchedNormal(pitch), rising, UP, 0).thrust < thrust - 10.0);
+            assertTrue(eval(pitchedNormal(pitch), falling, UP, 0).thrust > thrust + 10.0);
+        }
+    }
+
+    /**
+     * The thrust of one blade of a rotor that moves along its axis.
+     */
+    private static BladeElementModel.Result inStream(final double pitchDeg, final double along) {
+        final BladeElementModel.Result result = new BladeElementModel.Result();
+        BladeElementModel.compute(new Vector3d(2, 0, 0), pitchedNormal(pitchDeg), HUB, UP, UP, spinVelocity(10, 2), 0.0, 0.0,
+                BladeElementModel.throughFlow(Math.toRadians(pitchDeg), along, 20.0), 1.0, PARAMS, result);
+        return result;
+    }
+
+    /**
+     * A craft without collective pitch falls like a stone: air from below does not make flat blades push.
+     */
+    @Test
+    void flatBladesDoNotPushHoweverTheCraftMoves() {
+        final BladeElementModel.Result still = inStream(0, 0);
+        for (double along = -80.0; along <= 80.0; along += 0.5) {
+            for (final double turning : new double[]{0.0, 0.1, 5.0, 40.0, 120.0}) {
+                assertEquals(0.0, BladeElementModel.throughFlow(0.0, along, turning), 0.0);
+                assertEquals(0.0, BladeElementModel.throughFlowDamping(0.0, along, turning), 0.0);
+            }
+            final BladeElementModel.Result result = inStream(0, along);
+            assertEquals(0.0, result.thrust, 1e-9);
+            assertEquals(0.0, result.force.distance(still.force), 1e-9, "nor does it turn the rotor, along " + along);
+        }
+    }
+
+    /**
+     * A rotor that goes after its thrust bites less, until it is as fast as its blades screw through the air. One that is
+     * pushed back bites more. Never against its pitch, and never more than twice.
+     */
+    @Test
+    void theStreamKeepsTheThrustBetweenNoneAndTwice() {
+        for (int pitch = -45; pitch <= 45; pitch++) {
+            if (pitch == 0) {
+                continue;
+            }
+            final double still = inStream(pitch, 0).thrust;
+            assertEquals(K * 20.0 * pitch / 10.0, still, 1e-6);
+            // the speed the blades screw through the air with, along their thrust
+            final double screw = Math.toRadians(pitch) * 20.0;
+            double last = Double.POSITIVE_INFINITY;
+            for (double along = -80.0; along <= 80.0; along += 0.25) {
+                final BladeElementModel.Result result = inStream(pitch, along);
+                final double ratio = result.thrust / still;
+                final double s = along / screw;
+                assertEquals(s > 0.0 ? Math.max(0.0, 1.0 - s) : 1.0 - s / (1.0 - s), ratio, 1e-9, "pitch " + pitch + " along " + along);
+                assertTrue(ratio > -1e-12 && ratio < 2.0);
+                assertTrue(result.thrust < last + 1e-9, "the faster it goes up, the less it lifts");
+                last = result.thrust;
+                // the drive does not feel it: a craft that climbs or sinks is not turned by that
+                assertEquals(inStream(pitch, 0).force.z, result.force.z, 1e-9);
+            }
+        }
+    }
+
+    /**
+     * Little by little the stream does what the blade elements alone give: that keeps the climb speed of a craft steady.
+     */
+    @Test
+    void aSlowStreamIsWhatTheBladeElementsGive() {
+        for (final double pitch : new double[]{-20, -5, 1.5, 5, 20}) {
+            for (final double along : new double[]{-0.01, 0.01}) {
+                final double still = inStream(pitch, 0).thrust;
+                final double elements = eval(pitchedNormal(pitch), spinVelocity(10, 2).add(0, along, 0), UP, 0).thrust - still;
+                // (less the drag of a steep blade, which held a falling craft a little, too)
+                assertEquals(elements, inStream(pitch, along).thrust - still, 0.08 * Math.abs(elements), "pitch " + pitch);
+            }
+            // and by how much per speed, at any speed
+            for (final double along : new double[]{-30, -3, -0.2, 0, 0.2, 3, 30}) {
+                final double step = 1.0e-5;
+                final double slope = (BladeElementModel.throughFlow(Math.toRadians(pitch), along - step, 20.0)
+                        - BladeElementModel.throughFlow(Math.toRadians(pitch), along + step, 20.0)) / (2.0 * step);
+                assertEquals(slope, BladeElementModel.throughFlowDamping(Math.toRadians(pitch), along, 20.0), 1.0e-4 * slope + 1.0e-7, "pitch " + pitch + " along " + along);
+            }
+        }
+    }
+
+    /**
+     * Whatever the craft does, more pitch is more thrust, evenly, and it goes through none with the pitch.
+     */
+    @Test
+    void thrustGrowsEvenlyWithThePitchInAnyStream() {
+        for (double along = -60.0; along <= 60.0; along += 2.5) {
+            double last = inStream(-45, along).thrust;
+            for (double pitch = -44.9; pitch <= 45.0; pitch += 0.1) {
+                final double thrust = inStream(pitch, along).thrust;
+                // at most twice of what it grows at rest
+                assertTrue(thrust >= last - 1e-9 && thrust - last <= 2.0 * K * 20.0 * 0.01 + 1e-6, "pitch " + pitch + " along " + along + ": " + last + " to " + thrust);
+                last = thrust;
+            }
+        }
+    }
+
+    /**
+     * What stands across the disk is no blade: a stream along the axis does not push it to the side.
+     */
+    @Test
+    void theStreamLeavesPaddlesAlone() {
+        final BladeElementModel.Result still = inStream(85, 0);
+        final BladeElementModel.Result streamed = new BladeElementModel.Result();
+        BladeElementModel.compute(new Vector3d(2, 0, 0), pitchedNormal(85), HUB, UP, UP, spinVelocity(10, 2), 0.0, 0.0,
+                BladeElementModel.throughFlow(Math.toRadians(20), -10.0, 20.0), 1.0, PARAMS, streamed);
+        assertEquals(0.0, still.force.distance(streamed.force), 1e-9);
     }
 
     @Test
@@ -221,11 +332,11 @@ class BladeElementModelTest {
     }
 
     @Test
-    void autorotationDrivesTheRotorWhenDescending() {
-        // a turning rotor on a descending craft: the in-plane force should push the blade forwards (along -Z)
+    void liftIsSquareToTheWayOfTheBlade() {
+        // the side of the disk that goes down when the craft tilts: its lift leans forwards (along -Z)
         final Vector3d velocity = new Vector3d(0, -6, -20);
         final BladeElementModel.Result result = eval(UP, velocity, UP, 0);
-        assertTrue(result.force.z < 0, "descending air should drive the blades forwards");
+        assertTrue(result.force.z < 0, "air from below should pull the blade forwards");
     }
 
     @Test
@@ -243,7 +354,7 @@ class BladeElementModelTest {
         final BladeElementModel.Result flat = eval(pitchedNormal(0), velocity, UP, 0);
         final BladeElementModel.Result pitched = new BladeElementModel.Result();
         BladeElementModel.compute(new Vector3d(2, 0, 0), pitchedNormal(6), HUB, UP, UP, velocity,
-                0, Math.toRadians(6), 1.0, PARAMS, pitched);
+                0, Math.toRadians(6), 0.0, 1.0, PARAMS, pitched);
 
         // the pitch is still reported, but a blade that flapped up by its extra pitch lifts like a flat one
         assertEquals(Math.toRadians(6), pitched.pitch, 1e-9);
@@ -272,7 +383,7 @@ class BladeElementModelTest {
 
     @Test
     void aStandingRotorIsNotSetSpinning() {
-        // sails without pitch on a craft that falls and turns a little: whatever the way of the turn, the air does not drive it
+        // sails without pitch that go down on a craft that tilts and turns a little: whatever the way of the turn, the air does not drive it
         for (final double turn : new double[]{-3.0, -0.5, 0.5, 3.0}) {
             for (final double down : new double[]{4.0, 10.0, 30.0}) {
                 final Vector3d velocity = new Vector3d(0, -down, turn);
@@ -304,7 +415,7 @@ class BladeElementModelTest {
         final Vector3d normal = new Vector3d(0.0, Math.cos(0.2), Math.sin(0.2));
         final BladeElementModel.Result out = new BladeElementModel.Result();
 
-        // falling with the rotor stopped: pushed along the normal, by the drag of the sail
+        // carried along with the rotor stopped: pushed along the normal, by the drag of the sail
         final Vector3d falling = new Vector3d(1.0, -9.0, 2.0);
         BladeElementModel.compute(position, normal, new Vector3d(), axis, axis, falling, 0.0, 1.0, PARAMS, out);
         final double asBlade = out.force.length();
@@ -320,7 +431,7 @@ class BladeElementModelTest {
         BladeElementModel.rest(axis, new Vector3d(0.0, -9.0, 0.0), axis, 0.0, drag, 1.0, out);
         assertEquals(9.0 * drag, out.thrust, 1.0e-9);
 
-        // the rotor turns: at 128 rpm even the innermost sail is a blade, while the craft climbs with 3 m/s
+        // the rotor turns: at 128 rpm even the innermost sail is a blade, while the craft flies with 3 m/s
         assertTrue(BladeElementModel.bladeShare(13.4, 3.0) > 0.99);
         assertEquals(1.0, BladeElementModel.bladeShare(5.0, 0.0), 0.0);
         assertEquals(1.0, BladeElementModel.bladeShare(0.0, 0.0), 0.0);
