@@ -24,7 +24,7 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * Rotors with blades touch nothing: neither the ground nor crafts.
+ * Rotors touch nothing: neither the ground nor crafts.
  * <p>
  * A blade that turns through the ground hits other blocks in every step. For every hard contact Sable sends particles and
  * three sounds to the players: a craft that tipped over with its rotors running made two thousand sounds a second. Leaves,

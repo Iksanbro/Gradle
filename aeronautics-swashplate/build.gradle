@@ -51,7 +51,7 @@ neoForge {
             programArgument '--nogui'
         }
 
-        // Development only: opens a singleplayer world in the client, builds compact rotor bearings, spins them up and
+        // Development only: opens a singleplayer world in the client, builds rotors with their rings, spins them up and
         // takes screenshots (VisualCheck). Needs the same mods as the GameTest run in runs/visual/mods and a world
         // "visual" in runs/visual/saves.
         visualCheck {

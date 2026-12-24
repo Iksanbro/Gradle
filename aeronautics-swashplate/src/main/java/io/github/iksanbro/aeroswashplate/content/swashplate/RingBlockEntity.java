@@ -15,7 +15,7 @@ import io.github.iksanbro.aeroswashplate.content.linkage.LinkEnd;
 import io.github.iksanbro.aeroswashplate.content.linkage.LinkManager;
 import io.github.iksanbro.aeroswashplate.content.linkage.LinkPoint;
 import io.github.iksanbro.aeroswashplate.content.linkage.LinkRegistry;
-import io.github.iksanbro.aeroswashplate.content.rotor.SwivelPropellerBearingBlockEntity;
+import io.github.iksanbro.aeroswashplate.content.rotor.RotorBlockEntity;
 import io.github.iksanbro.aeroswashplate.foundation.EarlyTicks;
 import io.github.iksanbro.aeroswashplate.foundation.FrequencyInputs;
 import net.minecraft.core.BlockPos;
@@ -248,7 +248,7 @@ public abstract class RingBlockEntity extends SplitShaftBlockEntity implements L
     /**
      * @return the rotor bearing on this shaft that reads this ring (directly next to it, or behind the upper ring)
      */
-    public @Nullable SwivelPropellerBearingBlockEntity findBearing() {
+    public @Nullable RotorBlockEntity findBearing() {
         final Level level = this.getLevel();
         if (level == null) {
             return null;
@@ -257,7 +257,7 @@ public abstract class RingBlockEntity extends SplitShaftBlockEntity implements L
             for (final Direction.AxisDirection sign : Direction.AxisDirection.values()) {
                 final Direction towards = Direction.fromAxisAndDirection(this.getAxis(), sign);
                 final BlockEntity blockEntity = level.getBlockEntity(this.worldPosition.relative(towards, distance));
-                if (blockEntity instanceof final SwivelPropellerBearingBlockEntity bearing) {
+                if (blockEntity instanceof final RotorBlockEntity bearing) {
                     final RingStack rings = bearing.getRings();
                     if (rings != null && rings.contains(this)) {
                         return bearing;
@@ -272,7 +272,7 @@ public abstract class RingBlockEntity extends SplitShaftBlockEntity implements L
      * @return the side of the block the rotor is on
      */
     public Direction towardsRotor() {
-        final SwivelPropellerBearingBlockEntity bearing = this.findBearing();
+        final RotorBlockEntity bearing = this.findBearing();
         if (bearing != null) {
             final BlockPos diff = bearing.getBlockPos().subtract(this.worldPosition);
             final Direction direction = Direction.getNearest(diff.getX(), diff.getY(), diff.getZ());
@@ -304,7 +304,7 @@ public abstract class RingBlockEntity extends SplitShaftBlockEntity implements L
      * @param render on the client, from the smooth render poses
      */
     public double rotorTwist(final boolean render) {
-        final SwivelPropellerBearingBlockEntity bearing = this.findBearing();
+        final RotorBlockEntity bearing = this.findBearing();
         final Level level = this.getLevel();
         if (bearing == null || level == null || !bearing.isAssembled() || bearing.getSubLevelID() == null) {
             return 0.0;
@@ -382,13 +382,13 @@ public abstract class RingBlockEntity extends SplitShaftBlockEntity implements L
     }
 
     /**
-     * @return the pitch this ring gives the blades of its rotor without sails on pitch links (virtual pitch), without
-     * the offset of a repeater ring
+     * @return the pitch this ring asks of the blades of its rotor, without the offset of a repeater ring
      */
     public abstract SwashplateState basePitchState();
 
     /**
-     * @return the pitch this ring gives the blades of its rotor (virtual pitch)
+     * @return the pitch this ring asks of the blades of its rotor. The blades get it through their links, from how the ring
+     * stands ({@link #liftAt}).
      */
     public final SwashplateState pitchState() {
         return basePitchState().plusCollective(this.getFollowerOffset());
@@ -401,13 +401,6 @@ public abstract class RingBlockEntity extends SplitShaftBlockEntity implements L
      */
     public double liftAt(final double azimuth) {
         return this.ringLift(this.ringDirection(azimuth + this.rotorTwist(false)));
-    }
-
-    /**
-     * @return the cyclic phase angle that applies to this ring [deg]
-     */
-    public double phaseDegrees() {
-        return 0.0;
     }
 
     /**
@@ -502,7 +495,7 @@ public abstract class RingBlockEntity extends SplitShaftBlockEntity implements L
      * @return {@code null} without an assembled bearing
      */
     public @Nullable Vector3d ringPointInRotor(final double azimuth, final BlockPos hubPos) {
-        final SwivelPropellerBearingBlockEntity bearing = this.findBearing();
+        final RotorBlockEntity bearing = this.findBearing();
         if (bearing == null || !bearing.isAssembled()) {
             return null;
         }

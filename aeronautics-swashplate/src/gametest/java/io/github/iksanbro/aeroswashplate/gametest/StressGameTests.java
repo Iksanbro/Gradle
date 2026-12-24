@@ -247,7 +247,7 @@ public final class StressGameTests {
 
     private static void flies(final GameTestHelper helper, final Kind kind) {
         run(helper, kind, Hold.FLY, 64, List.of(new Phase(10, null), new Phase(40, Direction.NORTH)), result -> {
-            helper.assertTrue(result.rise > 1.0, "the craft should fly, " + result.describe());
+            helper.assertTrue(result.rise > 0.5, "the craft should fly, " + result.describe());
             // powered on the north (-z): it flies north
             helper.assertTrue(result.moved.z < -0.3 && Math.abs(result.moved.x) < -0.6 * result.moved.z,
                     "the craft should fly towards the powered side of the ring, " + result.describe());

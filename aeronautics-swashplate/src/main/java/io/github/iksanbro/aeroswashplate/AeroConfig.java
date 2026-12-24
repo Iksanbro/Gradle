@@ -1,5 +1,6 @@
 package io.github.iksanbro.aeroswashplate;
 
+import dev.eriksonn.aeronautics.config.server.AeroServer;
 import io.github.iksanbro.aeroswashplate.content.rotor.BladeElementModel;
 import net.neoforged.neoforge.common.ModConfigSpec;
 
@@ -9,7 +10,7 @@ import net.neoforged.neoforge.common.ModConfigSpec;
 public final class AeroConfig {
     public static final ModConfigSpec SPEC;
 
-    public static final ModConfigSpec.DoubleValue LIFT_PER_SPEED;
+    public static final ModConfigSpec.DoubleValue STRENGTH;
     public static final ModConfigSpec.DoubleValue PROFILE_DRAG;
     public static final ModConfigSpec.DoubleValue INDUCED_DRAG;
     public static final ModConfigSpec.DoubleValue IN_PLANE_FACTOR;
@@ -18,9 +19,7 @@ public final class AeroConfig {
     public static final ModConfigSpec.IntValue MAX_BLADE_ELEMENTS;
     public static final ModConfigSpec.DoubleValue THRUST_STROKE;
 
-    public static final ModConfigSpec.DoubleValue PROPELLER_BEARING_STRESS;
-    public static final ModConfigSpec.DoubleValue PITCH_BEARING_STRESS;
-    public static final ModConfigSpec.DoubleValue COMPACT_BEARING_STRESS;
+    public static final ModConfigSpec.DoubleValue ROTOR_MOUNT_STRESS;
     public static final ModConfigSpec.DoubleValue UPPER_RING_STRESS;
 
     static {
@@ -28,12 +27,13 @@ public final class AeroConfig {
 
         builder.comment("Blade element aerodynamics of rotors. Only symmetric sails (Simulated) are blades: a symmetric",
                 "profile makes no lift without pitch and pushes the other way with negative pitch (reverse thrust).").push("rotor");
-        LIFT_PER_SPEED = builder
-                .comment("Force produced by one sail at 10 degrees angle of attack, per m/s of its speed through the air, in air of",
-                        "sea level. It is proportional to the angle, up to 45 degrees. Thinner air (Sable's air pressure, taken at",
-                        "the highest rotor of the craft) scales it down.",
-                        "The default makes a rotor roughly as strong as an Aeronautics propeller bearing of the same size.")
-                .defineInRange("lift_per_speed", 3.8, 0.0, 1000.0);
+        STRENGTH = builder
+                .comment("Thrust of a rotor with 10 degrees of blade pitch, relative to a propeller bearing of Create Aeronautics with",
+                        "as many sails at the same speed: 1 is exactly as much, that is propellerBearingThrust * sails^1.5 * RPM",
+                        "(propellerBearingThrust is a setting of Aeronautics, 0.2 by default; it counts here, too).",
+                        "The thrust is proportional to the pitch, up to 45 degrees both ways. Thinner air (Sable's air pressure,",
+                        "taken at the highest rotor of the craft) scales it down. The torque of the rotor goes with it.")
+                .defineInRange("strength", 1.0, 0.0, 1000.0);
         PROFILE_DRAG = builder
                 .comment("Drag of a sail at zero angle of attack, relative to its lift at 10 degrees.")
                 .defineInRange("profile_drag", 0.02, 0.0, 10.0);
@@ -50,7 +50,7 @@ public final class AeroConfig {
         FLAPPING = builder
                 .comment("How much of the cyclic blade pitch tilts the thrust, like the flapping blades of a real helicopter:",
                         "the blades rise where they have more pitch, the rotor disk tilts away from that side and the thrust",
-                        "tilts with it. Works for any blades: swashplate pitch, blade pitch bearings or blades turned by hand.",
+                        "tilts with it.",
                         "1: the blade tilt steers the thrust directly. 0: a rigid rotor, the cyclic pitch only makes a",
                         "tilting moment and the whole aircraft has to tilt to change the thrust direction.")
                 .defineInRange("flapping", 1.0, 0.0, 1.0);
@@ -59,7 +59,7 @@ public final class AeroConfig {
                         "The disk of the blades keeps its plane when something tilts the craft, and their centrifugal force pulls",
                         "the craft after it, by the square of the speed: the faster the rotor the steadier the craft, and the",
                         "better it answers cyclic pitch. Sails are very light for the force they make: 1 is their real mass, the",
-                        "default gives a rotor at 128 RPM the proportions of a real helicopter's (Lock number about 8).",
+                        "default gives a rotor of 16 sails at 128 RPM the proportions of a real helicopter's (Lock number about 5).",
                         "0: no gyroscope.")
                 .defineInRange("gyroscope", 9.0, 0.0, 100.0);
         MAX_BLADE_ELEMENTS = builder
@@ -75,15 +75,9 @@ public final class AeroConfig {
         builder.pop();
 
         builder.comment("Stress impact per RPM").push("stress");
-        PROPELLER_BEARING_STRESS = builder
-                .comment("Stress impact of the Swivel Propeller Bearing cogwheel")
-                .defineInRange("swivel_propeller_bearing", 8.0, 0.0, 1024.0);
-        COMPACT_BEARING_STRESS = builder
-                .comment("Stress impact of the Compact Rotor Bearing (on its shaft)")
-                .defineInRange("compact_rotor_bearing", 8.0, 0.0, 1024.0);
-        PITCH_BEARING_STRESS = builder
-                .comment("Stress impact of the Blade Pitch Bearing cogwheel")
-                .defineInRange("blade_pitch_bearing", 2.0, 0.0, 1024.0);
+        ROTOR_MOUNT_STRESS = builder
+                .comment("Stress impact of the Rotor Mount (on its shaft)")
+                .defineInRange("rotor_mount", 8.0, 0.0, 1024.0);
         UPPER_RING_STRESS = builder
                 .comment("Stress impact of the swashplate upper ring (it is moved by its shaft)")
                 .defineInRange("swashplate_upper_ring", 2.0, 0.0, 1024.0);
@@ -96,18 +90,26 @@ public final class AeroConfig {
     }
 
     /**
-     * @return the current blade element model coefficients, or defaults if the config is not loaded yet
+     * @param sails     number of sails of a rotor
+     * @param radiusSum their distances from its axis, added up [m]
+     * @return the current blade element model coefficients for the sails of that rotor (see
+     * {@link BladeElementModel#liftLikeAPropeller}), defaults if the config is not loaded yet
      */
-    public static BladeElementModel.Params bladeParams() {
+    public static BladeElementModel.Params bladeParams(final int sails, final double radiusSum) {
+        final double lift = BladeElementModel.liftLikeAPropeller(propellerStrength(), sails, radiusSum);
         if (!SPEC.isLoaded()) {
-            return new BladeElementModel.Params(3.8, 0.02, 1.0, 1.0);
+            return new BladeElementModel.Params(lift, 0.02, 1.0, 1.0);
         }
-        return new BladeElementModel.Params(
-                LIFT_PER_SPEED.get(),
-                PROFILE_DRAG.get(),
-                INDUCED_DRAG.get(),
-                IN_PLANE_FACTOR.get()
-        );
+        return new BladeElementModel.Params(STRENGTH.get() * lift, PROFILE_DRAG.get(), INDUCED_DRAG.get(), IN_PLANE_FACTOR.get());
+    }
+
+    /**
+     * @return thrust of a propeller bearing of Create Aeronautics with a single sail at 1 RPM [pN], as Aeronautics is set
+     */
+    public static double propellerStrength() {
+        final AeroServer aeronautics = dev.eriksonn.aeronautics.config.AeroConfig.server();
+        return aeronautics.specification != null && aeronautics.specification.isLoaded()
+                ? aeronautics.physics.propellerBearingThrust.get() : 0.2;
     }
 
     public static double flapping() {

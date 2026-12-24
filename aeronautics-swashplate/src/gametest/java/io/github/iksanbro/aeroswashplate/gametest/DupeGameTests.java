@@ -186,11 +186,11 @@ public final class DupeGameTests {
     }
 
     /**
-     * The compact rotor and the propeller bearing, spinning, broken block by block from the top
+     * A rotor on the ground, spinning, with its rings and links, broken block by block from the top
      */
-    @GameTest(template = TALL, batch = "dupe_small_break", timeoutTicks = 300)
-    public static void breakingSmallRotorsWhileSpinning(final GameTestHelper helper) {
-        smallRotors(helper, "breakingSmallRotorsWhileSpinning", (census, level) -> {
+    @GameTest(template = TALL, batch = "dupe_ground_break", timeoutTicks = 300)
+    public static void breakingARotorOnTheGroundWhileSpinning(final GameTestHelper helper) {
+        onTheGround(helper, "breakingARotorOnTheGroundWhileSpinning", (census, level) -> {
             final List<BlockPos> all = new ArrayList<>(census.blocks());
             all.sort(Comparator.comparingInt((BlockPos p) -> p.getY()).reversed());
             for (final BlockPos pos : all) {
@@ -199,50 +199,25 @@ public final class DupeGameTests {
         });
     }
 
-    @GameTest(template = TALL, batch = "dupe_small_explosion", timeoutTicks = 300)
-    public static void explodingSmallRotorsWhileSpinning(final GameTestHelper helper) {
-        smallRotors(helper, "explodingSmallRotorsWhileSpinning", (census, level) -> {
-            final Vec3 at = helper.absoluteVec(new Vec3(4.5, 3.5, 4.5));
+    @GameTest(template = TALL, batch = "dupe_ground_explosion", timeoutTicks = 300)
+    public static void explodingARotorOnTheGroundWhileSpinning(final GameTestHelper helper) {
+        onTheGround(helper, "explodingARotorOnTheGroundWhileSpinning", (census, level) -> {
+            final Vec3 at = helper.absoluteVec(new Vec3(5.5, 4.5, 4.5));
             level.explode(null, at.x, at.y, at.z, 5.0f, Level.ExplosionInteraction.TNT);
         });
     }
 
-    private static void smallRotors(final GameTestHelper helper, final String name, final BiConsumer<Census, ServerLevel> damage) {
+    private static void onTheGround(final GameTestHelper helper, final String name, final BiConsumer<Census, ServerLevel> damage) {
         final ServerLevel level = helper.getLevel();
         final Census census = new Census(helper);
-        // a compact rotor with four sails round it, a propeller bearing with a plank and four sails on it
-        final BlockPos compact = new BlockPos(2, 2, 4);
-        final BlockPos propeller = new BlockPos(6, 2, 4);
-        helper.setBlock(compact, AeroRegistry.COMPACT_ROTOR_BEARING.get().defaultBlockState()
-                .setValue(dev.simulated_team.simulated.content.blocks.swivel_bearing.SwivelBearingBlock.FACING, Direction.UP));
-        helper.setBlock(propeller, AeroRegistry.SWIVEL_PROPELLER_BEARING.get().defaultBlockState()
-                .setValue(dev.simulated_team.simulated.content.blocks.swivel_bearing.SwivelBearingBlock.FACING, Direction.UP));
-        helper.setBlock(propeller.above(), net.minecraft.world.level.block.Blocks.OAK_PLANKS);
-        for (final Direction side : Direction.Plane.HORIZONTAL) {
-            if (side != Direction.EAST) {
-                helper.setBlock(compact.relative(side), sail());
-            }
-            if (side != Direction.WEST) {
-                helper.setBlock(propeller.above().relative(side), sail());
-            }
-        }
-        final List<SwivelBearingBlockEntity> bearings = List.of(helper.getBlockEntity(compact), helper.getBlockEntity(propeller));
+        final BlockPos motor = new BlockPos(4, 1, 4);
+        final BlockPos mountPos = HighSpeedGameTests.buildRotor(helper, level, helper.absolutePos(motor.above()));
+        final RotorMountBlockEntity mount = (RotorMountBlockEntity) level.getBlockEntity(mountPos);
         final Map<String, Integer>[] before = new Map[1];
         helper.startSequence()
-                .thenExecuteAfter(2, () -> {
-                    // the propeller bearing is assembled by hand, the compact rotor when its shaft turns
-                    bearings.get(1).assembleNextTick = true;
-                    for (final BlockPos bearing : List.of(compact, propeller)) {
-                        helper.setBlock(bearing.below(), com.simibubi.create.AllBlocks.CREATIVE_MOTOR.getDefaultState()
-                                .setValue(com.simibubi.create.content.kinetics.base.DirectionalKineticBlock.FACING, Direction.UP));
-                        final SmartBlockEntity motor = helper.getBlockEntity(bearing.below());
-                        motor.getBehaviour(ScrollValueBehaviour.TYPE).setValue(128);
-                    }
-                })
+                .thenExecuteAfter(2, () -> LinkageGameTests.addMotor(helper, motor, 128))
                 .thenExecuteAfter(40, () -> {
-                    for (final SwivelBearingBlockEntity bearing : bearings) {
-                        helper.assertTrue(bearing.isAssembled(), "the rotor of " + bearing.getBlockState().getBlock() + " should be assembled");
-                    }
+                    helper.assertTrue(mount.isAssembled() && mount.getHub() != null && mount.getHub().getHinges().size() == 4, "the rotor should be assembled");
                     before[0] = census.take(null);
                     damage.accept(census, level);
                 })
@@ -253,10 +228,6 @@ public final class DupeGameTests {
                     check(helper, "the damage", before[0], after);
                 })
                 .thenSucceed();
-    }
-
-    private static BlockState sail() {
-        return SimBlocks.WHITE_SYMMETRIC_SAIL.getDefaultState().setValue(net.minecraft.world.level.block.RotatedPillarBlock.AXIS, Direction.Axis.Y);
     }
 
     // ------------------------------------------------------------------------------------------------------------
@@ -432,8 +403,7 @@ public final class DupeGameTests {
         }
         final Block block = state.getBlock();
         // the plates of the rotors are part of their bearings and drop nothing of their own
-        if (!state.is(AeroRegistry.ROTOR_MOUNT_HUB.get()) && !state.is(AeroRegistry.COMPACT_ROTOR_HUB.get())
-                && !state.is(SimBlocks.SWIVEL_BEARING_LINK_BLOCK.get())) {
+        if (!state.is(AeroRegistry.ROTOR_MOUNT_HUB.get()) && !state.is(SimBlocks.SWIVEL_BEARING_LINK_BLOCK.get())) {
             countItem(new ItemStack(block.asItem()), count);
         }
         if (level.getBlockEntity(pos) instanceof final LinkConnectorBlockEntity connector) {

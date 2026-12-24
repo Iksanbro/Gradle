@@ -32,13 +32,6 @@ public final class EarlyTicks {
     }
 
     /**
-     * @return whether the tick that runs now is one the level did not do
-     */
-    public boolean isEarly() {
-        return this.early;
-    }
-
-    /**
      * @param gameTime the time of the level: a block ticks itself once per tick, however many ask for it
      * @param tick     the tick of the block entity, run if the level does not tick it yet
      */

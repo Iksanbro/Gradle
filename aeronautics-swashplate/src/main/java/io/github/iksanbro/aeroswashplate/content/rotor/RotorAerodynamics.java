@@ -36,7 +36,7 @@ public final class RotorAerodynamics {
             return;
         }
         HullTurning.watch(level, timeStep);
-        for (final SwivelPropellerBearingBlockEntity bearing : RotorRegistry.bearings(level)) {
+        for (final RotorBlockEntity bearing : RotorRegistry.bearings(level)) {
             try {
                 bearing.afterPhysicsStep(timeStep);
             } catch (final RuntimeException e) {
@@ -52,11 +52,11 @@ public final class RotorAerodynamics {
         }
 
         RotorColliders.update(level);
-        final List<SwivelPropellerBearingBlockEntity> bearings = RotorRegistry.bearings(level);
+        final List<RotorBlockEntity> bearings = RotorRegistry.bearings(level);
         holdAngles(bearings, timeStep);
         shareAir(bearings);
-        final List<SwivelPropellerBearingBlockEntity> measured = new ArrayList<>(bearings.size());
-        for (final SwivelPropellerBearingBlockEntity bearing : bearings) {
+        final List<RotorBlockEntity> measured = new ArrayList<>(bearings.size());
+        for (final RotorBlockEntity bearing : bearings) {
             try {
                 bearing.measureBlades(timeStep);
                 measured.add(bearing);
@@ -65,7 +65,7 @@ public final class RotorAerodynamics {
             }
         }
         sharePitch(measured);
-        for (final SwivelPropellerBearingBlockEntity bearing : measured) {
+        for (final RotorBlockEntity bearing : measured) {
             try {
                 bearing.pushCraft(timeStep);
             } catch (final RuntimeException e) {
@@ -92,10 +92,10 @@ public final class RotorAerodynamics {
      * other one less. If each went by its own pitch, a craft without collective pitch would be held by that when it falls,
      * and the thrust jumped whenever the pitch of one of them went through zero.
      */
-    private static void sharePitch(final List<SwivelPropellerBearingBlockEntity> bearings) {
+    private static void sharePitch(final List<RotorBlockEntity> bearings) {
         // for each craft, along each of its axes: pitch times weight, and the weights
         final Map<SubLevel, double[]> crafts = new IdentityHashMap<>();
-        for (final SwivelPropellerBearingBlockEntity bearing : bearings) {
+        for (final RotorBlockEntity bearing : bearings) {
             final SubLevel craft = Sable.HELPER.getContaining(bearing);
             final double weight = bearing.getLiftWeight();
             if (craft != null && weight > 0.0) {
@@ -108,7 +108,7 @@ public final class RotorAerodynamics {
         if (crafts.isEmpty()) {
             return;
         }
-        for (final SwivelPropellerBearingBlockEntity bearing : bearings) {
+        for (final RotorBlockEntity bearing : bearings) {
             final SubLevel craft = Sable.HELPER.getContaining(bearing);
             final double[] sums = craft != null ? crafts.get(craft) : null;
             if (sums != null) {
@@ -129,9 +129,9 @@ public final class RotorAerodynamics {
      * It is the air at the highest of them: where the air ends, no rotor lifts. (With the air at the middle of the craft it
      * could hang there with its rotors above the end of the atmosphere.)
      */
-    private static void shareAir(final List<SwivelPropellerBearingBlockEntity> bearings) {
+    private static void shareAir(final List<RotorBlockEntity> bearings) {
         final Map<SubLevel, Double> crafts = new IdentityHashMap<>();
-        for (final SwivelPropellerBearingBlockEntity bearing : bearings) {
+        for (final RotorBlockEntity bearing : bearings) {
             final SubLevel craft = Sable.HELPER.getContaining(bearing);
             final double air = bearing.airAtRotor(craft);
             if (Double.isNaN(air)) {
@@ -146,7 +146,7 @@ public final class RotorAerodynamics {
         if (crafts.isEmpty()) {
             return;
         }
-        for (final SwivelPropellerBearingBlockEntity bearing : bearings) {
+        for (final RotorBlockEntity bearing : bearings) {
             final SubLevel craft = Sable.HELPER.getContaining(bearing);
             final Double air = craft != null ? crafts.get(craft) : null;
             if (air != null) {
@@ -158,9 +158,9 @@ public final class RotorAerodynamics {
     /**
      * Every craft with a rotor on it, once, after all rotors have pushed it (see {@link HullTurning}).
      */
-    private static void turnHulls(final ServerLevel level, final List<SwivelPropellerBearingBlockEntity> bearings, final double timeStep) {
+    private static void turnHulls(final ServerLevel level, final List<RotorBlockEntity> bearings, final double timeStep) {
         final Set<ServerSubLevel> crafts = bearings.isEmpty() ? Set.of() : new LinkedHashSet<>();
-        for (final SwivelPropellerBearingBlockEntity bearing : bearings) {
+        for (final RotorBlockEntity bearing : bearings) {
             if (!bearing.isRemoved() && Sable.HELPER.getContaining(bearing) instanceof final ServerSubLevel craft && !craft.isRemoved()) {
                 crafts.add(craft);
             }
@@ -171,9 +171,9 @@ public final class RotorAerodynamics {
     /**
      * Tilt rings that hold the angle of their craft set their cyclic pitch for this step, before any rotor reads it.
      */
-    private static void holdAngles(final List<SwivelPropellerBearingBlockEntity> bearings, final double timeStep) {
+    private static void holdAngles(final List<RotorBlockEntity> bearings, final double timeStep) {
         Set<SwashplateBlockEntity> rings = null;
-        for (final SwivelPropellerBearingBlockEntity bearing : bearings) {
+        for (final RotorBlockEntity bearing : bearings) {
             // Only on crafts: the chunk of a rotor in the world may just have been unloaded, and looking for its ring there
             // would load it again, in every step
             if (bearing.isRemoved() || !(Sable.HELPER.getContaining(bearing) instanceof final ServerSubLevel craft) || craft.isRemoved()) {

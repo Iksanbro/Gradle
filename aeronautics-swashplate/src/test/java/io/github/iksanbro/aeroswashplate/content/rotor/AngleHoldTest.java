@@ -55,7 +55,7 @@ class AngleHoldTest {
             for (double t = 0.0; t < seconds; t += DT) {
                 final Vector2d error = new Vector2d(target).sub(this.angle);
                 final Vector2d pitch = new Vector2d(this.hold.step(this.believed, error, this.rate, this.fit, this.disk, false, DT));
-                // as SwivelPropellerBearingBlockEntity does it
+                // as RotorBlockEntity does it
                 final double keepFit = this.truth.fitTime > 0.0 ? Math.exp(-DT / this.truth.fitTime) : 0.0;
                 final double keepDisk = Math.exp(-DT / this.truth.diskTime);
                 this.fit.mul(keepFit).fma((1.0 - keepFit) * this.truth.flapping, pitch);

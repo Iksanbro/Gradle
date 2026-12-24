@@ -22,9 +22,8 @@ public final class PlateLinks {
     }
 
     /**
-     * A Simulated swivel bearing passes its rotation to any link plate next to it, not only to its own. On a compact rotor
-     * bearing the bearings on the rotor sit right next to the hub plate, so the bearings of this mod only link to their
-     * own plate.
+     * A Simulated swivel bearing passes its rotation to any link plate next to it, not only to its own. The bearings of this
+     * mod are a single block and often sit right next to each other, so they only link to their own plate.
      */
     public static boolean isForeignPlate(final KineticBlockEntity target, @Nullable final BlockPos ownPlate) {
         return target.getBlockState().getBlock() instanceof SwivelBearingPlateBlock && !target.getBlockPos().equals(ownPlate);

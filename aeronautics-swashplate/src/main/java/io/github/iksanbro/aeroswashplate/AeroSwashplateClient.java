@@ -3,8 +3,6 @@ package io.github.iksanbro.aeroswashplate;
 import com.simibubi.create.content.kinetics.base.SingleAxisRotatingVisual;
 import com.simibubi.create.content.kinetics.transmission.SplitShaftVisual;
 import dev.engine_room.flywheel.lib.visualization.SimpleBlockEntityVisualizer;
-import dev.simulated_team.simulated.content.blocks.swivel_bearing.SwivelBearingRenderer;
-import dev.simulated_team.simulated.content.blocks.swivel_bearing.SwivelBearingVisual;
 import net.minecraft.client.renderer.ItemBlockRenderTypes;
 import net.minecraft.client.renderer.RenderType;
 import net.neoforged.api.distmarker.Dist;
@@ -33,9 +31,6 @@ public final class AeroSwashplateClient {
     }
 
     private static void registerRenderers(final EntityRenderersEvent.RegisterRenderers event) {
-        // the bearings look and animate like Simulated's swivel bearing
-        event.registerBlockEntityRenderer(AeroRegistry.SWIVEL_PROPELLER_BEARING_BE.get(), SwivelBearingRenderer::new);
-        event.registerBlockEntityRenderer(AeroRegistry.BLADE_PITCH_BEARING_BE.get(), SwivelBearingRenderer::new);
         event.registerBlockEntityRenderer(AeroRegistry.COMPACT_ANALOG_BEARING_BE.get(), AnalogBearingRenderer::new);
         event.registerBlockEntityRenderer(AeroRegistry.SWASHPLATE_BE.get(), SwashplateRenderer::new);
         event.registerBlockEntityRenderer(AeroRegistry.UPPER_RING_BE.get(), SwashplateRenderer::new);
@@ -45,14 +40,6 @@ public final class AeroSwashplateClient {
     @SuppressWarnings("deprecation")
     private static void clientSetup(final FMLClientSetupEvent event) {
         event.enqueueWork(() -> {
-            SimpleBlockEntityVisualizer.builder(AeroRegistry.SWIVEL_PROPELLER_BEARING_BE.get())
-                    .factory(SwivelBearingVisual::new)
-                    .skipVanillaRender(be -> false)
-                    .apply();
-            SimpleBlockEntityVisualizer.builder(AeroRegistry.BLADE_PITCH_BEARING_BE.get())
-                    .factory(SwivelBearingVisual::new)
-                    .skipVanillaRender(be -> false)
-                    .apply();
             SimpleBlockEntityVisualizer.builder(AeroRegistry.COMPACT_ANALOG_BEARING_BE.get())
                     .factory(AnalogBearingVisual::new)
                     .skipVanillaRender(be -> false)
@@ -70,10 +57,7 @@ public final class AeroSwashplateClient {
                     .skipVanillaRender(be -> false)
                     .apply();
 
-            ItemBlockRenderTypes.setRenderLayer(AeroRegistry.SWIVEL_PROPELLER_BEARING.get(), RenderType.cutoutMipped());
-            ItemBlockRenderTypes.setRenderLayer(AeroRegistry.COMPACT_ROTOR_BEARING.get(), RenderType.cutoutMipped());
             ItemBlockRenderTypes.setRenderLayer(AeroRegistry.COMPACT_ANALOG_BEARING.get(), RenderType.cutoutMipped());
-            ItemBlockRenderTypes.setRenderLayer(AeroRegistry.BLADE_PITCH_BEARING.get(), RenderType.cutoutMipped());
             ItemBlockRenderTypes.setRenderLayer(AeroRegistry.SWASHPLATE.get(), RenderType.cutoutMipped());
             ItemBlockRenderTypes.setRenderLayer(AeroRegistry.UPPER_RING.get(), RenderType.cutoutMipped());
             ItemBlockRenderTypes.setRenderLayer(AeroRegistry.REPEATER_RING.get(), RenderType.cutoutMipped());

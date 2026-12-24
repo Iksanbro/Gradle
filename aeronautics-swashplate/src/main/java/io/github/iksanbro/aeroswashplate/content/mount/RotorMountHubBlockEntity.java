@@ -14,14 +14,15 @@ import dev.ryanhcode.sable.sublevel.ServerSubLevel;
 import dev.ryanhcode.sable.sublevel.SubLevel;
 import dev.ryanhcode.sable.sublevel.plot.PlotChunkHolder;
 import dev.simulated_team.simulated.content.blocks.swivel_bearing.link_block.SwivelBearingPlateBlock;
-import io.github.iksanbro.aeroswashplate.content.compact.CompactRotorHubBlockEntity;
+import dev.simulated_team.simulated.content.blocks.swivel_bearing.link_block.SwivelBearingPlateBlockEntity;
 import io.github.iksanbro.aeroswashplate.content.linkage.HingeKinematics;
 import io.github.iksanbro.aeroswashplate.content.linkage.Link;
 import io.github.iksanbro.aeroswashplate.content.linkage.LinkConnectorBlockEntity;
 import io.github.iksanbro.aeroswashplate.content.linkage.LinkManager;
+import io.github.iksanbro.aeroswashplate.content.rotor.RotorBlockEntity;
 import io.github.iksanbro.aeroswashplate.content.rotor.RotorRegistry;
-import io.github.iksanbro.aeroswashplate.content.rotor.SwivelPropellerBearingBlockEntity;
 import io.github.iksanbro.aeroswashplate.content.swashplate.RingBlockEntity;
+import io.github.iksanbro.aeroswashplate.foundation.EarlyTicks;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.HolderLookup;
@@ -50,7 +51,7 @@ import java.util.UUID;
  * the ring of its rotor (another link keeps its length). The hub carries every blade along with itself in every
  * physics step, at the angle of its link; a blade without a link keeps its pitch.
  */
-public class RotorMountHubBlockEntity extends CompactRotorHubBlockEntity {
+public class RotorMountHubBlockEntity extends SwivelBearingPlateBlockEntity {
     /**
      * A link can not turn a blade further than this [rad]
      */
@@ -60,6 +61,7 @@ public class RotorMountHubBlockEntity extends CompactRotorHubBlockEntity {
      */
     private static final double SIGN_PROBE = 0.01;
 
+    private final EarlyTicks earlyTicks = new EarlyTicks();
     private final List<BladeHinge> hinges = new ArrayList<>();
     /**
      * Whether the links of the blades have been found since the hub was loaded, and how often they were looked for
@@ -116,11 +118,44 @@ public class RotorMountHubBlockEntity extends CompactRotorHubBlockEntity {
     }
 
     @Override
+    public void onLoad() {
+        super.onLoad();
+        this.registerAsActor();
+    }
+
+    /**
+     * Called by the mount in every tick of its own: does the tick of a hub that the level does not tick yet, because it
+     * was just loaded (see {@link EarlyTicks}).
+     */
+    void tickEarly() {
+        if (this.level != null && !this.isRemoved()) {
+            this.earlyTicks.tickEarly(this.level.getGameTime(), () -> {
+                this.registerAsActor();
+                this.tick();
+            });
+        }
+    }
+
+    /**
+     * The hub drives the rotor: in every physics step it has the mount set the servo that holds the rotor at the angle
+     * of the shaft. Sable gives those steps only to block entities it knows of, and it learns of them when their block
+     * is set; a plot loaded again (chunk unloaded and loaded, the world loaded) sets its blocks before their block
+     * entities exist, so the hub was forgotten and the rotor never turned again.
+     */
+    private void registerAsActor() {
+        EarlyTicks.registerActor(this);
+    }
+
+    @Override
     public void tick() {
+        this.earlyTicks.ticked();
         super.tick();
         final Level level = this.getLevel();
         if (level == null || level.isClientSide) {
             return;
+        }
+        if (level.getGameTime() % 10 == 0) {
+            this.registerAsActor();
         }
         if (this.hinges.isEmpty()) {
             this.bladeMass = 0.0;
@@ -270,7 +305,7 @@ public class RotorMountHubBlockEntity extends CompactRotorHubBlockEntity {
             return;
         }
         final PhysicsPipeline pipeline = container.physicsSystem().getPipeline();
-        final SwivelPropellerBearingBlockEntity bearing = RotorRegistry.findByRotor(level, rotor.getUniqueId());
+        final RotorBlockEntity bearing = RotorRegistry.findByRotor(level, rotor.getUniqueId());
         final ServerSubLevel craft = bearing != null && Sable.HELPER.getContaining(bearing) instanceof final ServerSubLevel found
                 && !found.isRemoved() && found != rotor ? found : null;
         for (final BladeHinge hinge : this.hinges) {
@@ -298,7 +333,7 @@ public class RotorMountHubBlockEntity extends CompactRotorHubBlockEntity {
      * Keeps a blade from touching the craft its rotor is mounted on, see {@link BladeHinge#craftHandle}.
      */
     private static void ensureCraftHandle(final PhysicsPipeline pipeline, final ServerLevel level, final BladeHinge hinge,
-                                          @Nullable final ServerSubLevel craft, @Nullable final SwivelPropellerBearingBlockEntity bearing) {
+                                          @Nullable final ServerSubLevel craft, @Nullable final RotorBlockEntity bearing) {
         final UUID craftId = craft != null ? craft.getUniqueId() : null;
         if (hinge.craftHandle != null && hinge.craftHandle.isValid() && java.util.Objects.equals(craftId, hinge.craft)) {
             return;
@@ -382,7 +417,7 @@ public class RotorMountHubBlockEntity extends CompactRotorHubBlockEntity {
      */
     private byte edgeOf(final BladeHinge hinge, final Vector3d c0) {
         final ServerSubLevel rotor = this.rotor();
-        final SwivelPropellerBearingBlockEntity bearing = rotor != null && this.getLevel() != null
+        final RotorBlockEntity bearing = rotor != null && this.getLevel() != null
                 ? RotorRegistry.findByRotor(this.getLevel(), rotor.getUniqueId()) : null;
         if (bearing == null || Math.abs(bearing.getRotorRpm()) < 1.0
                 || !this.getBlockState().hasProperty(SwivelBearingPlateBlock.FACING)) {
@@ -400,7 +435,7 @@ public class RotorMountHubBlockEntity extends CompactRotorHubBlockEntity {
      */
     private @Nullable RingBlockEntity ringOfThisRotor(final LinkConnectorBlockEntity driver, final Link link) {
         if (driver.resolve(link) instanceof final RingBlockEntity ring) {
-            final SwivelPropellerBearingBlockEntity bearing = ring.findBearing();
+            final RotorBlockEntity bearing = ring.findBearing();
             if (bearing != null && this.isRotorOf(bearing)) {
                 return ring;
             }
@@ -429,7 +464,7 @@ public class RotorMountHubBlockEntity extends CompactRotorHubBlockEntity {
         return anchor != null ? ring.azimuthTowards(anchor) : 0.0;
     }
 
-    private boolean isRotorOf(final SwivelPropellerBearingBlockEntity bearing) {
+    private boolean isRotorOf(final RotorBlockEntity bearing) {
         final ServerSubLevel rotor = this.rotor();
         return rotor != null && rotor.getUniqueId().equals(bearing.getSubLevelID());
     }
@@ -530,27 +565,6 @@ public class RotorMountHubBlockEntity extends CompactRotorHubBlockEntity {
     }
 
     /**
-     * @param axisOut set to the axis of the blade's bearing, in world space
-     * @return how far a blade held by a link is from the angle of the link [rad], 0 for a free blade
-     */
-    double pitchCorrection(final UUID blade, final SubLevel rotor, final Vector3d axisOut) {
-        for (final BladeHinge hinge : this.hinges) {
-            if (hinge.blade.equals(blade)) {
-                if (!hinge.driven) {
-                    return 0.0;
-                }
-                final double measured = this.measuredAngle(hinge);
-                if (Double.isNaN(measured)) {
-                    return 0.0;
-                }
-                rotor.logicalPose().transformNormal(axisOut.set(normal(hinge.side)));
-                return HingeKinematics.closest(hinge.angle - measured, 0.0);
-            }
-        }
-        return 0.0;
-    }
-
-    /**
      * Carries every blade along with the rotor, once per physics step, where its link (or, for a free blade, its own
      * pitch) puts it.
      * <p>
@@ -637,10 +651,10 @@ public class RotorMountHubBlockEntity extends CompactRotorHubBlockEntity {
 
     /**
      * @return whether the blade is held by a link; then its hinge and the turn the link holds it at, relative to the
-     * rotor (see {@code SwivelPropellerBearingBlockEntity#idealBladeFrame})
+     * rotor (see {@code RotorBlockEntity#idealBladeFrame})
      */
     boolean idealBladeFrame(final UUID blade, final Vector3d rotorAnchorOut, final Vector3d bladeAnchorOut,
-                            final org.joml.Quaterniond rotationOut) {
+                            final Quaterniond rotationOut) {
         for (final BladeHinge hinge : this.hinges) {
             if (hinge.blade.equals(blade)) {
                 if (!hinge.driven) {
@@ -655,7 +669,7 @@ public class RotorMountHubBlockEntity extends CompactRotorHubBlockEntity {
         return false;
     }
 
-        static Vector3d normal(final Direction side) {
+    static Vector3d normal(final Direction side) {
         return new Vector3d(side.getStepX(), side.getStepY(), side.getStepZ());
     }
 

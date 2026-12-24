@@ -9,7 +9,7 @@ import dev.simulated_team.simulated.content.blocks.swivel_bearing.SwivelBearingB
 import io.github.iksanbro.aeroswashplate.AeroSwashplate;
 import io.github.iksanbro.aeroswashplate.content.mount.RotorMountBlockEntity;
 import io.github.iksanbro.aeroswashplate.content.rotor.RotorDisk;
-import io.github.iksanbro.aeroswashplate.content.rotor.SwivelPropellerBearingBlockEntity;
+import io.github.iksanbro.aeroswashplate.content.rotor.RotorBlockEntity;
 import io.github.iksanbro.aeroswashplate.mixin.SwivelBearingBlockEntityAccessor;
 import net.minecraft.core.BlockPos;
 import net.minecraft.gametest.framework.GameTest;
@@ -216,7 +216,7 @@ public final class GyroGameTests {
      * are now.
      */
     private static void expect(final Leg leg, final ServerSubLevel craft, final List<RotorMountBlockEntity> mounts, final double torque) {
-        final SwivelPropellerBearingBlockEntity.ControlSample sample = new SwivelPropellerBearingBlockEntity.ControlSample();
+        final RotorBlockEntity.ControlSample sample = new RotorBlockEntity.ControlSample();
         double inertia = craft.getMassTracker().getInertiaTensor().m00();
         for (final RotorMountBlockEntity mount : mounts) {
             if (mount.sampleControl(sample)) {

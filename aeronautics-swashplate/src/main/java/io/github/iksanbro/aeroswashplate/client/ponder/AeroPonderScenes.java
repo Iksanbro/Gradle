@@ -151,7 +151,7 @@ public final class AeroPonderScenes {
         scene.world().setBlock(lower.north(), Blocks.AIR.defaultBlockState(), false);
 
         scene.overlay().showText(200)
-                .text("On the casing of every side: pitch at signal 15, signal mixing and phase angle in the upper row, two frequency slots in the lower row, like a redstone link, so every side can also listen to a frequency of its own. The autopilot mode makes the signal the angle of the craft: it takes that angle, keeps it, and is level without a signal")
+                .text("On the casing of every side: pitch at signal 15 and signal mixing in the upper row, two frequency slots in the lower row, like a redstone link, so every side can also listen to a frequency of its own. The autopilot mode makes the signal the angle of the craft: it takes that angle, keeps it, and is level without a signal")
                 .pointAt(util.vector().blockSurface(lower, Direction.NORTH))
                 .placeNearTarget();
         scene.idle(210);

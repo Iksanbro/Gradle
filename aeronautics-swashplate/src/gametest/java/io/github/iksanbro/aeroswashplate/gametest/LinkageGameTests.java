@@ -1956,8 +1956,8 @@ public final class LinkageGameTests {
                 .thenSucceed();
     }
 
-    private static String coaxialInfo(final io.github.iksanbro.aeroswashplate.content.rotor.SwivelPropellerBearingBlockEntity m1,
-                                      final io.github.iksanbro.aeroswashplate.content.rotor.SwivelPropellerBearingBlockEntity m2) {
+    private static String coaxialInfo(final RotorMountBlockEntity m1,
+                                      final RotorMountBlockEntity m2) {
         return String.format(Locale.ROOT, "rpm %.1f / %.1f thrust %.1f / %.1f torque %.2f / %.2f (sum %.2f) mirrored %s / %s",
                 m1.getRotorRpm(), m2.getRotorRpm(), m1.getRotorThrust(), m2.getRotorThrust(),
                 m1.getAxialTorque(), m2.getAxialTorque(), m1.getAxialTorque() + m2.getAxialTorque(), m1.isMirrored(), m2.isMirrored());

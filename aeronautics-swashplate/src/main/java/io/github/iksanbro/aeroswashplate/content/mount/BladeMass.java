@@ -25,7 +25,7 @@ import java.util.function.BooleanSupplier;
  * mass of the contraptions on a sub-level to it (that is how a Create contraption on a craft weighs on it); the blades
  * are given to the craft the same way, as a disk spinning about the rotor axis. Their spin is not part of it: the push
  * the craft gets when the rotor speeds up or slows down is added by the rotor (see
- * {@code SwivelPropellerBearingBlockEntity#applyRotorInertia}), and the disk of the blades as a gyroscope, which keeps its
+ * {@code RotorBlockEntity#applyRotorInertia}), and the disk of the blades as a gyroscope, which keeps its
  * own plane in the air and pulls the craft back to it, by the rotor disk (see
  * {@link io.github.iksanbro.aeroswashplate.content.rotor.RotorDisk}).
  * <p>

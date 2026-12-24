@@ -1,8 +1,6 @@
 package io.github.iksanbro.aeroswashplate.content.rotor;
 
-import com.simibubi.create.foundation.blockEntity.behaviour.BehaviourType;
-import com.simibubi.create.foundation.blockEntity.behaviour.BlockEntityBehaviour;
-import com.simibubi.create.foundation.blockEntity.behaviour.CenteredSideValueBoxTransform;
+import com.simibubi.create.content.kinetics.base.KineticBlockEntity;
 import dev.ryanhcode.sable.Sable;
 import dev.ryanhcode.sable.api.block.BlockSubLevelLiftProvider;
 import dev.ryanhcode.sable.api.physics.force.ForceGroups;
@@ -13,23 +11,17 @@ import dev.ryanhcode.sable.companion.math.Pose3d;
 import dev.ryanhcode.sable.physics.config.dimension_physics.DimensionPhysicsData;
 import dev.ryanhcode.sable.sublevel.ServerSubLevel;
 import dev.ryanhcode.sable.sublevel.SubLevel;
-import dev.ryanhcode.sable.sublevel.plot.PlotChunkHolder;
 import dev.simulated_team.simulated.content.blocks.swivel_bearing.SwivelBearingBlock;
 import dev.simulated_team.simulated.content.blocks.swivel_bearing.SwivelBearingBlockEntity;
 import io.github.iksanbro.aeroswashplate.AeroConfig;
 import io.github.iksanbro.aeroswashplate.AeroSwashplate;
-import io.github.iksanbro.aeroswashplate.content.mount.BladeHinge;
-import io.github.iksanbro.aeroswashplate.content.mount.RotorMountHubBlockEntity;
-import io.github.iksanbro.aeroswashplate.content.pitch.BladePitchBearingBlockEntity;
 import io.github.iksanbro.aeroswashplate.content.swashplate.RepeaterRingBlockEntity;
 import io.github.iksanbro.aeroswashplate.content.swashplate.RingStack;
 import io.github.iksanbro.aeroswashplate.content.swashplate.SwashplateBlockEntity;
 import io.github.iksanbro.aeroswashplate.content.swashplate.UpperRingBlockEntity;
-import io.github.iksanbro.aeroswashplate.content.swashplate.SwashplateState;
 import io.github.iksanbro.aeroswashplate.foundation.EarlyTicks;
-import io.github.iksanbro.aeroswashplate.foundation.KeyedScrollValueBehaviour;
 import io.github.iksanbro.aeroswashplate.foundation.PlateLinks;
-import net.createmod.catnip.math.VecHelper;
+import io.github.iksanbro.aeroswashplate.mixin.SwivelBearingBlockEntityAccessor;
 import net.minecraft.ChatFormatting;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.level.block.Block;
@@ -42,8 +34,6 @@ import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.Level;
-import net.minecraft.world.level.LevelAccessor;
-import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.entity.BlockEntityType;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.Vec3;
@@ -58,23 +48,24 @@ import java.util.Locale;
 import java.util.UUID;
 
 /**
- * Swivel bearing + propeller bearing.
+ * A rotor as the air and its craft feel it. The block that turns it is the
+ * {@link io.github.iksanbro.aeroswashplate.content.mount.RotorMountBlockEntity rotor mount}: a swivel bearing of Simulated
+ * whose shaft turns a hub with the blades on it.
  * <ul>
- *     <li>The cogwheel turns the assembled structure (inherited from Simulated's swivel bearing, a physical servo).</li>
- *     <li>The shaft passes through the bearing into the structure (inherited).</li>
- *     <li>Every sail of the structure, and of blades hinged on it with swivel / blade pitch bearings, is a blade
- *     element: its force is computed from its real speed and real orientation, so rotating a blade changes its
- *     thrust ({@link BladeElementModel}).</li>
- *     <li>A {@link SwashplateBlockEntity swashplate} directly behind the bearing adds collective and cyclic pitch.</li>
+ *     <li>Every symmetric sail of the blades is a blade element: its force is computed from its real speed and real
+ *     orientation, so turning a blade changes its thrust ({@link BladeElementModel}).</li>
+ *     <li>The disk of the blades tilts after their cyclic pitch and takes the thrust with it. It is a gyroscope that
+ *     steadies the craft ({@link RotorDisk}).</li>
+ *     <li>The loads of the rotor go straight to the craft it is mounted on: the air forces on its blades and the torque that
+ *     spins it up ({@link #applyRotorInertia}). The hub and the blades only show the rotor turning, the craft feels it.
+ *     Sable's bearing servo hands the torque of a loaded rotor on to the craft only in part (the craft was even pulled round
+ *     with the rotor); a propeller of Create Aeronautics, too, pushes its craft directly.</li>
+ *     <li>Where a rotor stands in the world, the ground holds it. Its loads must not go to the hub instead: the hub weighs
+ *     next to nothing, and the torque of the air, which is that at the spin of the last tick, turned it back by more than it
+ *     was too fast. Above 12 degrees of pitch the spin swung from side to side by hundreds of RPM, and the thrust with it.</li>
  * </ul>
  */
-public class SwivelPropellerBearingBlockEntity extends SwivelBearingBlockEntity {
-    private static final BehaviourType<?> SAIL_PITCH_TYPE = new BehaviourType<>("aeroswashplate_sail_pitch");
-
-    /**
-     * Below this relative angular speed [rad/s] the last known direction of rotation is kept
-     */
-    private static final double SPIN_THRESHOLD = 0.05;
+public abstract class RotorBlockEntity extends SwivelBearingBlockEntity {
     private static final double TICKS_PER_SECOND = 20.0;
     /**
      * Time over which the cyclic pitch of the blades is fitted [s]. A rotor with few blades needs a part of a
@@ -87,37 +78,22 @@ public class SwivelPropellerBearingBlockEntity extends SwivelBearingBlockEntity 
      */
     private static final double COVERED = 0.1;
     private static final double CYCLIC_REGULARISATION = 0.003;
-    /**
-     * Cyclic pitch below about this much is taken as noise, not as a command [rad]
-     */
-    private static final double CYCLIC_DEAD_ZONE = Math.toRadians(0.3);
     private static final double MAX_DISK_TILT = Math.toRadians(30.0);
     /**
      * The disk never lags further behind its mast than this [rad]
      */
     private static final double MAX_DISK_LAG = Math.toRadians(15.0);
 
-    // assigned from addBehaviours (called by the super constructor): no field initializer!
-    // assigned from addBehaviours (called by the super constructor): no field initializer!
-    private KeyedScrollValueBehaviour sailPitch;
-
     private final EarlyTicks earlyTicks = new EarlyTicks();
     /**
-     * Sub-levels hinged on the rotor (blades), refreshed every tick
+     * The blades, sub-levels of their own, refreshed every tick
      */
     private final List<UUID> blades = new ArrayList<>();
-    /**
-     * The rotor whose blade pitch bearings were already assembled together with it.
-     */
-    @Nullable
-    private UUID autoAssembledRotor;
 
     // rotor frame in world space, updated every physics sub-step
     private final Vector3d axis = new Vector3d();
     private final Vector3d hub = new Vector3d();
-    private final Vector3d thrustRef = new Vector3d();
     private boolean frameValid;
-    private int spinSign;
     private double spinRate;
 
     // Cyclic pitch of the blades and the resulting tilt of the rotor disk. The disk basis is fixed to the block the
@@ -139,7 +115,7 @@ public class SwivelPropellerBearingBlockEntity extends SwivelBearingBlockEntity 
     private double tiltAngle;
     /**
      * The normal of the rotor disk in world space: it follows the mast and the cyclic pitch a little late (see
-     * {@link RotorDisk}), and its forces turn with it: the rotation from the thrust reference to it
+     * {@link RotorDisk}), and the thrust turns with it: the rotation from the axis to it
      */
     private final Vector3d diskNormal = new Vector3d();
     private boolean diskValid;
@@ -151,7 +127,6 @@ public class SwivelPropellerBearingBlockEntity extends SwivelBearingBlockEntity 
     private double diskTime;
     private double hubStiffness;
     private double flapping;
-    private int cyclicSign;
 
     // statistics of the current tick
     private double stepThrust;
@@ -180,10 +155,15 @@ public class SwivelPropellerBearingBlockEntity extends SwivelBearingBlockEntity 
     private double throughFlow;
     private double throughFlowDamping;
     /**
-     * Radii of the sails, for their mean speed [m]
+     * Radii of the sails that work, for their mean speed [m]
      */
     private double stepRadiusSum;
     private int stepRadiusCount;
+    /**
+     * All sails of the rotor, however they stand, and their radii added up [m]: how strong each of them is depends on that
+     */
+    private int stepSails;
+    private double stepSailRadiusSum;
     // total aerodynamic force, in world space
     private final Vector3d stepForce = new Vector3d();
     private final Vector3d forceSum = new Vector3d();
@@ -219,7 +199,6 @@ public class SwivelPropellerBearingBlockEntity extends SwivelBearingBlockEntity 
     private boolean poseSpinValid;
     private double poseSpinRate;
 
-
     // shown in goggles, synced to the client
     private float displayThrust;
     private int displayElements;
@@ -250,16 +229,12 @@ public class SwivelPropellerBearingBlockEntity extends SwivelBearingBlockEntity 
     private final Vector3d direction = new Vector3d();
     // the speed the rotor gives the sail being evaluated
     private final Vector3d turning = new Vector3d();
-    // the blade being evaluated stands this far [rad] from where its pitch link holds it, about this world axis
-    private final Vector3d pitchAxis = new Vector3d();
-    private double pitchCorrection;
     /**
      * Whether the blade being evaluated stands where its link holds it ({@link #idealBladeFrame}), and that frame
      */
     private boolean idealBlade;
     /**
-     * Where the loads of the rotor go in this step: the craft (see {@link #loadsOnCraft}) or the rotor itself, null for the
-     * ground
+     * The craft that takes the loads of the rotor in this step, null where it stands in the world: the ground takes them
      */
     private @Nullable ServerSubLevel loadCarrier;
     /**
@@ -291,40 +266,8 @@ public class SwivelPropellerBearingBlockEntity extends SwivelBearingBlockEntity 
         return state.is(BLADE_SAILS);
     }
 
-    public SwivelPropellerBearingBlockEntity(final BlockEntityType<?> type, final BlockPos pos, final BlockState state) {
+    protected RotorBlockEntity(final BlockEntityType<?> type, final BlockPos pos, final BlockState state) {
         super(type, pos, state);
-    }
-
-    @Override
-    public void addBehaviours(final List<BlockEntityBehaviour> behaviours) {
-        super.addBehaviours(behaviours);
-
-        this.sailPitch = new KeyedScrollValueBehaviour(
-                Component.translatable(AeroSwashplate.MOD_ID + ".scroll_option.sail_pitch"), this,
-                new SailPitchSlot(), SAIL_PITCH_TYPE, "SailPitch");
-        this.sailPitch.between(-45, 45);
-        this.sailPitch.value = 0;
-        this.sailPitch.withFormatter(v -> v + "°");
-        behaviours.add(this.sailPitch);
-    }
-
-    /**
-     * @return the behaviour of the sail pitch setting, for subclasses without sails on the rotor (they remove it)
-     */
-    protected KeyedScrollValueBehaviour sailPitchBehaviour() {
-        return this.sailPitch;
-    }
-
-    /**
-     * @return the pitch every sail on the rotor itself gets, like a fixed-pitch propeller [deg]: positive pushes along
-     * the bearing facing, negative the other way (reverse thrust). Blades on bearings get their pitch from those.
-     */
-    public int getSailPitch() {
-        return this.sailPitch != null ? this.sailPitch.getValue() : 0;
-    }
-
-    public void setSailPitch(final int degrees) {
-        this.sailPitch.setValue(degrees);
     }
 
     /**
@@ -336,6 +279,61 @@ public class SwivelPropellerBearingBlockEntity extends SwivelBearingBlockEntity 
         return repeater != null && repeater.isReversing();
     }
 
+    // ------------------------------------------------------------------------------------------------------------
+    // what the mount knows of its rotor
+    // ------------------------------------------------------------------------------------------------------------
+
+    /**
+     * Adds the sub-levels of the blades on the rotor to {@code out}.
+     */
+    protected abstract void collectBlades(List<UUID> out);
+
+    /**
+     * @return the spin of the rotor relative to the block it is mounted on as its drive sets it, about the bearing facing
+     * [rad/s], or NaN if it is not assembled
+     */
+    protected abstract double drivenSpinRate();
+
+    /**
+     * @return the moment of inertia of the blades about the rotor axis [kpg m^2]: the craft carries them
+     */
+    protected abstract double carriedAxialInertia();
+
+    /**
+     * @return how hard the blades can turn the craft by their pull outwards: half the sum over the blades of mass, distance
+     * of its center from its hinge and distance of the hinge from the axis [kpg m^2]
+     */
+    protected abstract double carriedHubMoment();
+
+    /**
+     * Where the rotor is on its craft, for the air: on the axis of its bearing, turned by its drive. The rotor body is
+     * held there by the bearing servo, which gives a little: at top speed, while the craft tilts quickly, the hub sat up
+     * to a tenth of a block off the axis and leaned a little, each rotor of a coaxial pair by its own amount, and
+     * the large forces of the blades taken where the hub was gave a torque about the axis that the two rotors did not
+     * cancel. The hub only carries the blades along: they are taken where they belong.
+     *
+     * @param twistOut       set to the turn of the rotor about the bearing axis, in the frame of the craft
+     * @param rotorCenterOut set to a point of the rotor, in the coordinates of its plot
+     * @param craftCenterOut set to the point of the craft it sits on with the rotor not turned, in the craft's plot
+     * @return false while that is not known: the rotor is taken where its body is
+     */
+    protected abstract boolean craftFrameOfRotor(ServerSubLevel rotor, SubLevel body, Quaterniond twistOut,
+                                                 Vector3d rotorCenterOut, Vector3d craftCenterOut);
+
+    /**
+     * Where a blade held by a link stands, as a rigid blade would: hinged on the rotor at {@code rotorAnchorOut} (in the
+     * frame of the rotor), at {@code bladeAnchorOut} of its own frame, turned by {@code rotationOut} relative to the
+     * rotor. The physical blade follows that closely, but at high speed it shakes a little on its bearing; the air sees
+     * the blade where its link holds it, so the two rotors of a coaxial pair get the same forces.
+     *
+     * @return false for a blade not held by a link: its own pose is used
+     */
+    protected abstract boolean idealBladeFrame(UUID blade, Vector3d rotorAnchorOut, Vector3d bladeAnchorOut, Quaterniond rotationOut);
+
+    /**
+     * Called once after every physics step: the mount puts the blades where they are drawn.
+     */
+    protected abstract void afterPhysicsStep(double timeStep);
 
     // ------------------------------------------------------------------------------------------------------------
     // game tick
@@ -400,14 +398,8 @@ public class SwivelPropellerBearingBlockEntity extends SwivelBearingBlockEntity 
 
         RotorRegistry.register(this, rotorId);
         RotorRegistry.markManaged(level, rotorId);
-        // Swivel bearings assemble when their cogwheel starts turning, which is awkward for bearings riding on a
-        // rotor. The blade pitch bearings on a freshly assembled rotor are therefore assembled together with it.
-        final boolean freshRotor = !rotorId.equals(this.autoAssembledRotor);
-        this.refreshBlades(level, rotorId, freshRotor);
-        if (freshRotor) {
-            this.autoAssembledRotor = rotorId;
-            this.setChanged();
-        }
+        this.blades.clear();
+        this.collectBlades(this.blades);
         for (final UUID blade : this.blades) {
             RotorRegistry.markManaged(level, blade);
         }
@@ -443,72 +435,16 @@ public class SwivelPropellerBearingBlockEntity extends SwivelBearingBlockEntity 
     }
 
     /**
-     * A rotor with blades on it, or with sails that are blades themselves, collides with nothing (see {@link RotorColliders}).
-     * Whatever else someone lets turn on this bearing does.
+     * A rotor collides with nothing (see {@link RotorColliders}): it is carried on whatever is in the way of its blades.
      */
     private void keepOutOfCollisions(final Level level, final UUID rotorId) {
         final SubLevelContainer container = SubLevelContainer.getContainer(level);
         if (container == null || !(level instanceof final ServerLevel serverLevel)) {
             return;
         }
-        final List<ServerSubLevel> parts = new ArrayList<>(this.blades.size() + 1);
-        boolean blades = false;
         for (int i = -1; i < this.blades.size(); i++) {
             if (container.getSubLevel(i < 0 ? rotorId : this.blades.get(i)) instanceof final ServerSubLevel part && !part.isRemoved()) {
-                parts.add(part);
-                blades = blades || hasBladeSail(part);
-            }
-        }
-        if (blades) {
-            parts.forEach(part -> RotorColliders.claim(serverLevel, part));
-        }
-    }
-
-    private static boolean hasBladeSail(final ServerSubLevel part) {
-        for (final BlockSubLevelLiftProvider.LiftProviderContext sail : part.getPlot().getLiftProviders()) {
-            if (isBladeSail(sail.state())) {
-                return true;
-            }
-        }
-        return false;
-    }
-
-    /**
-     * Collects the sub-levels attached to the rotor through swivel bearings (blades).
-     */
-    private void refreshBlades(final Level level, final UUID rotorId, final boolean assemblePitchBearings) {
-        this.blades.clear();
-
-        final SubLevelContainer container = SubLevelContainer.getContainer(level);
-        if (container == null || !(container.getSubLevel(rotorId) instanceof final ServerSubLevel rotor)) {
-            return;
-        }
-
-        // Scan the block entities of the rotor plot. (Sable's list of plot actors is filled on block changes and can
-        // miss block entities that were moved into the plot during assembly.)
-        for (final PlotChunkHolder holder : rotor.getPlot().getLoadedChunks()) {
-            for (final BlockEntity blockEntity : holder.getChunk().getBlockEntities().values()) {
-                if (assemblePitchBearings && blockEntity instanceof final BladePitchBearingBlockEntity pitch
-                        && !pitch.isRemoved() && !pitch.isAssembled()) {
-                    pitch.assembleNextTick = true;
-                }
-                // the blades on the free bearings of a rotor mount
-                if (blockEntity instanceof final RotorMountHubBlockEntity hub && !hub.isRemoved()) {
-                    for (final BladeHinge hinge : hub.getHinges()) {
-                        if (!hinge.blade().equals(rotorId) && !this.blades.contains(hinge.blade())) {
-                            this.blades.add(hinge.blade());
-                        }
-                    }
-                }
-                // a propeller bearing on the rotor drives its own rotor
-                if (blockEntity instanceof final SwivelBearingBlockEntity swivel
-                        && !(blockEntity instanceof SwivelPropellerBearingBlockEntity)
-                        && !swivel.isRemoved() && swivel.isAssembled()) {
-                    final UUID blade = swivel.getSubLevelID();
-                    if (blade != null && !blade.equals(rotorId) && !this.blades.contains(blade)) {
-                        this.blades.add(blade);
-                    }
-                }
+                RotorColliders.claim(serverLevel, part);
             }
         }
     }
@@ -625,7 +561,7 @@ public class SwivelPropellerBearingBlockEntity extends SwivelBearingBlockEntity 
      * What the second half of a sub-step needs from the first one
      */
     private record Step(SubLevelContainer container, ServerSubLevel rotor, @Nullable SubLevel body, @Nullable ServerSubLevel craft,
-                        @Nullable SwashplateState swash, double phase, BladeElementModel.Params params, int budget) {
+                        BladeElementModel.Params params, int budget) {
     }
 
     private @Nullable Step step;
@@ -683,26 +619,7 @@ public class SwivelPropellerBearingBlockEntity extends SwivelBearingBlockEntity 
             rate = this.drivenSpinRate();
         }
         this.spinRate = rate;
-        if (Math.abs(rate) > SPIN_THRESHOLD) {
-            this.spinSign = rate > 0.0 ? 1 : -1;
-        } else if (this.spinSign == 0) {
-            this.spinSign = this.cogSpinSign();
-        }
 
-        final RingStack rings = this.getRings();
-        // Positive pitch pushes along the bearing facing, whichever way the rotor turns: the virtual pitch of sails
-        // on the rotor itself is that of mirrored blades when it turns the other way. Real blades push the way their
-        // angle and their motion make them push.
-        final int sign = 1;
-        this.thrustRef.set(this.axis);
-
-        SwashplateState swash = rings != null ? rings.state() : null;
-        if (swash != null && swash.isNeutral()) {
-            swash = null;
-        }
-        final double phase = rings != null ? Math.toRadians(rings.phaseDegrees()) : 0.0;
-
-        final BladeElementModel.Params params = AeroConfig.bladeParams();
         final int budget = AeroConfig.maxBladeElements();
 
         final ServerSubLevel craft = body instanceof final ServerSubLevel found && !found.isRemoved() && found != rotor ? found : null;
@@ -712,20 +629,23 @@ public class SwivelPropellerBearingBlockEntity extends SwivelBearingBlockEntity 
         // lift harder there. The disk leans instead (see RotorDisk). When the pitch was looked for in the past, the
         // blades pushed the craft with their full lift until that was found: every change of the cyclic pitch gave the
         // craft a kick, and taking the pitch away kicked it back.
-        this.updateDiskBasis(body, sign);
+        this.updateDiskBasis(body);
         this.cyclicNow.reset();
         this.cyclic.decay(Math.exp(-timeStep / CYCLIC_TIME_CONSTANT));
         this.stepHeightSum = 0.0;
         this.stepHeightWeight = 0.0;
         this.stepRadiusSum = 0.0;
         this.stepRadiusCount = 0;
-        this.applyToBlades(level, container, rotor, swash, phase, body, params, timeStep, budget, true);
+        this.stepSails = 0;
+        this.stepSailRadiusSum = 0.0;
+        this.applyToBlades(level, container, rotor, body, AeroConfig.bladeParams(0, 0.0), timeStep, budget, true);
+        final BladeElementModel.Params params = AeroConfig.bladeParams(this.stepSails, this.stepSailRadiusSum);
         if (this.stepHeightWeight > 0.0) {
             this.rotorHeight = this.stepHeightSum / this.stepHeightWeight;
         }
         this.solveCyclic();
         this.craftPitch = this.getSharedPitch();
-        this.step = new Step(container, rotor, body, craft, swash, phase, params, budget);
+        this.step = new Step(container, rotor, body, craft, params, budget);
     }
 
     /**
@@ -738,11 +658,11 @@ public class SwivelPropellerBearingBlockEntity extends SwivelBearingBlockEntity 
             return;
         }
         final ServerSubLevel craft = now.craft();
-        this.loadCarrier = this.loadsOnCraft() ? craft : now.rotor();
+        this.loadCarrier = craft;
         this.updateThroughFlow();
         // (the moment of the air is that of the last step)
         this.updateGyroscope(this.stepBladeMoment);
-        this.updateDisk(this.getHoldingRing() != null, timeStep);
+        this.updateDisk(timeStep);
 
         this.stepThrust = 0.0;
         this.stepThrustWeight = 0.0;
@@ -753,9 +673,9 @@ public class SwivelPropellerBearingBlockEntity extends SwivelBearingBlockEntity 
         this.stepForce.zero();
         this.stepMoment.zero();
         this.stepElements = 0;
-        this.applyToBlades(this.getLevel(), now.container(), now.rotor(), now.swash(), now.phase(), now.body(), now.params(), timeStep, now.budget(), false);
-        this.tiltThrust(this.loadCarrier, timeStep);
-        if (this.loadsOnCraft() && craft != null) {
+        this.applyToBlades(this.getLevel(), now.container(), now.rotor(), now.body(), now.params(), timeStep, now.budget(), false);
+        this.tiltThrust(craft, timeStep);
+        if (craft != null) {
             this.pullHub(craft, timeStep);
             this.applyRotorInertia(craft, timeStep);
         } else {
@@ -777,76 +697,20 @@ public class SwivelPropellerBearingBlockEntity extends SwivelBearingBlockEntity 
      *
      * @param measure only to find their pitch
      */
-    private void applyToBlades(final Level level, final SubLevelContainer container, final ServerSubLevel rotor, @Nullable final SwashplateState swash,
-                               final double phase, @Nullable final SubLevel body, final BladeElementModel.Params params, final double timeStep,
-                               final int budget, final boolean measure) {
-        this.pitchCorrection = 0.0;
+    private void applyToBlades(final Level level, final SubLevelContainer container, final ServerSubLevel rotor, @Nullable final SubLevel body,
+                               final BladeElementModel.Params params, final double timeStep, final int budget, final boolean measure) {
         this.idealBlade = false;
-        int evaluated = this.applyToSubLevel(level, rotor, rotor, swash, phase, body, params, timeStep, 0, budget, measure);
+        int evaluated = this.applyToSubLevel(level, rotor, rotor, body, params, timeStep, 0, budget, measure);
         for (final UUID bladeId : this.blades) {
             if (evaluated >= budget) {
                 break;
             }
             if (container.getSubLevel(bladeId) instanceof final ServerSubLevel blade && blade != rotor && !blade.isRemoved()) {
-                // blades get their pitch physically from their bearing, no virtual swashplate pitch
                 this.idealBlade = this.idealBladeFrame(bladeId, this.idealRotorAnchor, this.idealBladeAnchor, this.idealRotation);
-                this.pitchCorrection = this.idealBlade ? 0.0 : this.bladePitchCorrection(bladeId, rotor, this.pitchAxis);
-                evaluated = this.applyToSubLevel(level, blade, rotor, null, 0.0, body, params, timeStep, evaluated, budget, measure);
+                evaluated = this.applyToSubLevel(level, blade, rotor, body, params, timeStep, evaluated, budget, measure);
             }
         }
-        this.pitchCorrection = 0.0;
         this.idealBlade = false;
-    }
-
-    /**
-     * A blade held by a pitch link stands where the link holds it: the link is a rigid rod. The bearing that turns the
-     * blade is a stiff servo and stays a few tenths of a degree away from that, by different amounts on different
-     * rotors; the air sees the blade at the angle of its link.
-     *
-     * @param axisOut set to the axis the blade turns about, in world space
-     * @return how far the blade has to turn about it to stand at the angle of its link [rad], 0 for none
-     */
-    protected double bladePitchCorrection(final UUID blade, final ServerSubLevel rotor, final Vector3d axisOut) {
-        return 0.0;
-    }
-
-    /**
-     * Whether the loads of this rotor go straight to the craft it is mounted on: the air forces on its blades and the
-     * torque that spins it up (see {@link #applyRotorInertia}). So it is for a rotor whose blades
-     * are carried along by its hub: the hub and the blades only show the rotor turning, the craft feels it. Sable's
-     * bearing servo hands the torque of a loaded rotor on to the craft only in part (the craft was even pulled round
-     * with the rotor); a propeller of Create Aeronautics, too, pushes its craft directly.
-     * <p>
-     * Where such a rotor stands in the world, the ground holds it. Its loads must not go to the hub instead: the hub weighs next
-     * to nothing, and the torque of the air, which is that at the spin of the last tick, turned it back by more than it was
-     * too fast. Above 12 degrees of pitch the spin swung from side to side by hundreds of RPM, and the thrust with it.
-     */
-    protected boolean loadsOnCraft() {
-        return false;
-    }
-
-    /**
-     * @return the moment of inertia about the rotor axis of what turns with it that the craft carries (see
-     * {@link #loadsOnCraft}) [kpg m^2]
-     */
-    protected double carriedAxialInertia() {
-        return 0.0;
-    }
-
-    /**
-     * @return how hard the blades the craft carries can turn it by their pull outwards: half the sum over the blades of
-     * mass, distance of its center from its hinge and distance of the hinge from the axis [kpg m^2]
-     */
-    protected double carriedHubMoment() {
-        return 0.0;
-    }
-
-    /**
-     * @return the spin of the rotor relative to the bearing as its drive sets it, about the bearing facing [rad/s], or
-     * NaN to use the measured spin
-     */
-    protected double drivenSpinRate() {
-        return Double.NaN;
     }
 
     /**
@@ -861,7 +725,7 @@ public class SwivelPropellerBearingBlockEntity extends SwivelBearingBlockEntity 
         if (this.diskTurnAngle <= 0.0 || this.stepThrust == 0.0) {
             return;
         }
-        final Vector3d thrust = new Vector3d(this.thrustRef).mul(this.stepThrust);
+        final Vector3d thrust = new Vector3d(this.axis).mul(this.stepThrust);
         final Vector3d tilted = new Vector3d(thrust);
         BladeElementModel.rotateAbout(tilted, this.diskTurnAxis, this.diskTurnAngle);
         final Vector3d change = tilted.sub(thrust);
@@ -913,23 +777,6 @@ public class SwivelPropellerBearingBlockEntity extends SwivelBearingBlockEntity 
     }
 
     /**
-     * Where the rotor is on its craft, for the air: on the axis of its bearing, turned by its drive. The rotor body is
-     * held there by the bearing servo, which gives a little: at top speed, while the craft tilts quickly, the hub sat up
-     * to a tenth of a block off the axis and leaned a little, each rotor of a coaxial pair by its own amount, and
-     * the large forces of the blades taken where the hub was gave a torque about the axis that the two rotors did not
-     * cancel. A rotor whose blades the hub only carries along is taken where it belongs.
-     *
-     * @param twistOut       set to the turn of the rotor about the bearing axis, in the frame of the craft
-     * @param rotorCenterOut set to a point of the rotor, in the coordinates of its plot
-     * @param craftCenterOut set to the point of the craft it sits on with the rotor not turned, in the craft's plot
-     * @return false to take the rotor where its body is
-     */
-    protected boolean craftFrameOfRotor(final ServerSubLevel rotor, final SubLevel body, final Quaterniond twistOut,
-                                        final Vector3d rotorCenterOut, final Vector3d craftCenterOut) {
-        return false;
-    }
-
-    /**
      * How far the rotor is from where {@link #craftFrameOfRotor} takes it, for tests: points of the rotor at its hub and
      * two blocks out from it on four sides, where the rotor body has them against where the craft frame puts them.
      *
@@ -965,39 +812,17 @@ public class SwivelPropellerBearingBlockEntity extends SwivelBearingBlockEntity 
     }
 
     /**
-     * Called once after every physics step, for rotors that carry blades along themselves.
-     */
-    public void afterPhysicsStep(final double timeStep) {
-    }
-
-    /**
-     * Where a blade held by a link stands, as a rigid blade would: hinged on the rotor at {@code rotorAnchorOut} (in the
-     * frame of the rotor), at {@code bladeAnchorOut} of its own frame, turned by {@code rotationOut} relative to the
-     * rotor. The physical blade follows that closely, but at high speed it shakes a little on its bearing; the air sees
-     * the blade where its link holds it, so the two rotors of a coaxial pair get the same forces.
-     *
-     * @return false for a blade not held by a link: its own pose is used
-     */
-    protected boolean idealBladeFrame(final UUID blade, final Vector3d rotorAnchorOut, final Vector3d bladeAnchorOut,
-                                      final Quaterniond rotationOut) {
-        return false;
-    }
-
-    /**
-     * Evaluates the sails of {@code source} and queues their forces on the rotor.
+     * Evaluates the sails of {@code source} (a blade, or the hub with what someone built on it) and queues their forces on the
+     * craft.
      * <p>
      * The velocity of a sail is that of a point turning about the bearing axis at {@link #spinRate}, carried along by
      * the block the bearing sits on ({@link #linear}, {@link #angular}, {@link #bodyCenter}) except along that axis
      * ({@link #climbing}).
-     * The sails of a blade (a sub-level hanging on a blade pitch bearing) take their position and pitch from the
-     * blade, but their force goes to the rotor: the blade is held rigidly by its bearing except for the pitch, and a
-     * light blade body would start to shake under forces this large.
      *
      * @param measure only takes the pitch of the sails into the cyclic fit, without any force
      * @return the number of elements evaluated so far
      */
-    private int applyToSubLevel(final Level level, final ServerSubLevel source, final ServerSubLevel rotor,
-                                @Nullable final SwashplateState swash, final double phase, @Nullable final SubLevel body,
+    private int applyToSubLevel(final Level level, final ServerSubLevel source, final ServerSubLevel rotor, @Nullable final SubLevel body,
                                 final BladeElementModel.Params params, final double timeStep,
                                 int evaluated, final int budget, final boolean measure) {
         final Pose3d sourcePose = source.logicalPose();
@@ -1044,9 +869,6 @@ public class SwivelPropellerBearingBlockEntity extends SwivelBearingBlockEntity 
                 continue;
             }
             this.normal.normalize();
-            if (this.pitchCorrection != 0.0) {
-                BladeElementModel.rotateAbout(this.normal, this.pitchAxis, this.pitchCorrection);
-            }
 
             // velocity of the sail through the (still) air:
             // body linear + body angular x (p - body center) + spin * axis x (p - hub)
@@ -1062,10 +884,6 @@ public class SwivelPropellerBearingBlockEntity extends SwivelBearingBlockEntity 
             // everything that is pitch is the other way round there.
             final double ahead = !measure && this.velocity.dot(this.turning) < 0.0 ? -1.0 : 1.0;
 
-            // virtual pitch for sails on the rotor itself: the swashplate and the fixed sail pitch of the bearing
-            final double extraPitch = source == rotor
-                    ? ahead * Math.toRadians((swash != null ? this.pitchAt(this.worldPos, swash, phase, body, 0.0) : 0.0) + this.getSailPitch())
-                    : 0.0;
             final double pressure = this.airDensity;
 
             // direction of the element in the disk, in the coordinates of the cyclic fit
@@ -1076,6 +894,8 @@ public class SwivelPropellerBearingBlockEntity extends SwivelBearingBlockEntity 
             if (measure) {
                 this.stepHeightSum += radius * height;
                 this.stepHeightWeight += radius;
+                this.stepSails++;
+                this.stepSailRadiusSum += radius;
             }
             final double du = radius > 1.0e-6 ? this.relative.dot(this.diskU) / radius : 0.0;
             final double dv = radius > 1.0e-6 ? this.relative.dot(this.diskV) / radius : 0.0;
@@ -1083,17 +903,17 @@ public class SwivelPropellerBearingBlockEntity extends SwivelBearingBlockEntity 
             final double flap = measure ? 0.0 : ahead * this.flapping * this.reliefAt(du, dv);
 
             // (the pitch of a blade is that against the way the rotor turns it, whatever the craft does)
-            final boolean moves = BladeElementModel.compute(this.worldPos, this.normal, this.hub, this.axis, this.thrustRef,
-                    measure ? this.turning : this.velocity, extraPitch, flap, measure ? 0.0 : this.throughFlow, pressure, params, this.result);
+            final boolean moves = BladeElementModel.compute(this.worldPos, this.normal, this.hub, this.axis,
+                    measure ? this.turning : this.velocity, flap, measure ? 0.0 : this.throughFlow, pressure, params, this.result);
             if (!measure && share < 1.0 && sail.state().getBlock() instanceof final BlockSubLevelLiftProvider provider) {
-                BladeElementModel.rest(this.normal, this.velocity, this.thrustRef, share, provider.sable$getParallelDragScalar(), pressure, this.result);
+                BladeElementModel.rest(this.normal, this.velocity, this.axis, share, provider.sable$getParallelDragScalar(), pressure, this.result);
             } else if (!moves) {
                 continue;
             }
 
             if (measure) {
                 // the pitch of every blade, whatever turned it, feeds the cyclic fit
-                final double cos = Math.cos(this.result.geometricPitch);
+                final double cos = Math.cos(this.result.pitch);
                 final double weight = this.result.radius * cos * cos;
                 this.stepRadiusSum += this.result.radius;
                 this.stepRadiusCount++;
@@ -1115,7 +935,7 @@ public class SwivelPropellerBearingBlockEntity extends SwivelBearingBlockEntity 
             this.relative.set(this.worldPos).sub(this.hub).cross(this.result.force);
             this.stepMoment.add(this.relative);
 
-            // forces are queued as impulses, in the local frame of what carries them (see loadsOnCraft)
+            // forces are queued as impulses, in the local frame of the craft
             final ServerSubLevel carrier = this.loadCarrier;
             if (carrier == null) {
                 continue;
@@ -1137,12 +957,7 @@ public class SwivelPropellerBearingBlockEntity extends SwivelBearingBlockEntity 
     /**
      * The two directions across the mast the cyclic pitch is given in, fixed to the craft.
      */
-    private void updateDiskBasis(@Nullable final SubLevel body, final int sign) {
-        // the pitch is measured relative to the thrust direction, so the fit starts over when that flips
-        if (sign != this.cyclicSign) {
-            this.cyclic.reset();
-            this.cyclicSign = sign;
-        }
+    private void updateDiskBasis(@Nullable final SubLevel body) {
         final Direction facing = this.getBlockState().getValue(SwivelBearingBlock.FACING);
         if (facing.getAxis() == Direction.Axis.Y) {
             this.diskU.set(1.0, 0.0, 0.0);
@@ -1195,10 +1010,10 @@ public class SwivelPropellerBearingBlockEntity extends SwivelBearingBlockEntity 
     }
 
     /**
-     * @return how much the rotor lifts per pitch, compared to others in the same air: the speeds of its sails together [m/s]
+     * @return how much the rotor lifts per pitch, compared to others in the same air: its thrust at 10 degrees [pN]
      */
     double getLiftWeight() {
-        return this.step != null ? Math.abs(this.spinRate) * this.stepRadiusSum : 0.0;
+        return this.step != null ? this.step.params().liftPerSpeed() * Math.abs(this.spinRate) * this.stepRadiusSum : 0.0;
     }
 
     /**
@@ -1240,35 +1055,29 @@ public class SwivelPropellerBearingBlockEntity extends SwivelBearingBlockEntity 
     /**
      * Tilts the rotor disk after the cyclic pitch of the blades.
      */
-    private void updateDisk(final boolean held, final double timeStep) {
+    private void updateDisk(final double timeStep) {
         // The disk rises on the side with more pitch, so the thrust tilts away from it: rotating about
-        // (cyclic x thrustRef) turns thrustRef towards -cyclic.
+        // (cyclic x axis) turns the axis towards -cyclic.
         this.tiltAxis.set(this.diskU).mul(this.cyclicU).fma(this.cyclicV, this.diskV);
         final double amplitude = this.tiltAxis.length();
-        // Blades on bearings of their own never follow their links perfectly: a few tenths of a degree of cyclic pitch
-        // come and go with level rings and would sway the craft. A soft dead zone takes that out and leaves real cyclic
-        // pitch as it is. Blades a hub holds stand exactly where they should, and a ring that holds the angle of the
-        // craft means every small pitch it gives.
-        final double kept = held || this.loadsOnCraft() ? 1.0
-                : amplitude * amplitude / (amplitude * amplitude + CYCLIC_DEAD_ZONE * CYCLIC_DEAD_ZONE);
-        this.tiltAngle = Math.min(this.flapping * amplitude * kept, MAX_DISK_TILT);
+        this.tiltAngle = Math.min(this.flapping * amplitude, MAX_DISK_TILT);
         if (this.tiltAngle > 1.0e-6) {
-            this.tiltAxis.div(amplitude).cross(this.thrustRef).normalize();
+            this.tiltAxis.div(amplitude).cross(this.axis).normalize();
         } else {
             this.tiltAngle = 0.0;
         }
 
         // where the mast and the cyclic pitch put the disk; the disk itself follows a little late (a gyroscope)
-        final Vector3d target = new Vector3d(this.thrustRef);
+        final Vector3d target = new Vector3d(this.axis);
         BladeElementModel.rotateAbout(target, this.tiltAxis, this.tiltAngle);
         if (!this.diskValid) {
             this.diskNormal.set(target);
             this.diskValid = true;
         }
         RotorDisk.follow(this.diskNormal, target, this.diskTime, timeStep, MAX_DISK_LAG);
-        this.thrustRef.cross(this.diskNormal, this.diskTurnAxis);
+        this.axis.cross(this.diskNormal, this.diskTurnAxis);
         final double sin = this.diskTurnAxis.length();
-        final double cos = this.thrustRef.dot(this.diskNormal);
+        final double cos = this.axis.dot(this.diskNormal);
         this.diskTurnAngle = Math.atan2(sin, cos);
         if (sin > 1.0e-9) {
             this.diskTurnAxis.div(sin);
@@ -1416,50 +1225,8 @@ public class SwivelPropellerBearingBlockEntity extends SwivelBearingBlockEntity 
         this.frameValid = true;
     }
 
-    /**
-     * @return the sign of the cogwheel rotation about the bearing facing, +1 if it is not turning
-     */
-    private int cogSpinSign() {
-        final float speed = this.getExtraKinetics().getSpeed();
-        if (speed == 0.0f) {
-            return 1;
-        }
-        final Direction facing = this.getBlockState().getValue(SwivelBearingBlock.FACING);
-        return speed * facing.getAxisDirection().getStep() > 0.0f ? 1 : -1;
-    }
-
-    private int effectiveSpinSign() {
-        return this.spinSign == 0 ? 1 : this.spinSign;
-    }
-
-    /**
-     * Swashplate pitch for a point of the rotor.
-     *
-     * @param world        world position on the rotor
-     * @param leadSeconds  how far ahead in time to evaluate (the rotor keeps turning meanwhile)
-     * @return pitch [deg]
-     */
-    private double pitchAt(final Vector3dc world, final SwashplateState swash, final double phase,
-                           @Nullable final SubLevel body, final double leadSeconds) {
-        final Vector3d dir = this.direction.set(world).sub(this.hub);
-        dir.fma(-dir.dot(this.axis), this.axis);
-        final double length = dir.length();
-        if (length < 1.0e-6) {
-            return swash.collectiveDeg();
-        }
-        dir.div(length);
-
-        // the cyclic maximum is shifted by the phase angle in the direction of rotation
-        BladeElementModel.rotateAbout(dir, this.axis, this.spinRate * leadSeconds - this.effectiveSpinSign() * phase);
-
-        if (body != null) {
-            body.logicalPose().transformNormalInverse(dir);
-        }
-        return swash.pitchAt(dir);
-    }
-
     @Override
-    public float propagateRotationTo(final com.simibubi.create.content.kinetics.base.KineticBlockEntity target,
+    public float propagateRotationTo(final KineticBlockEntity target,
                                      final BlockState stateFrom, final BlockState stateTo, final BlockPos diff,
                                      final boolean connectedViaAxes, final boolean connectedViaCogs) {
         if (PlateLinks.isForeignPlate(target, this.getPlatePos())) {
@@ -1469,52 +1236,14 @@ public class SwivelPropellerBearingBlockEntity extends SwivelBearingBlockEntity 
     }
 
     @Override
-    public boolean isCustomConnection(final com.simibubi.create.content.kinetics.base.KineticBlockEntity other,
+    public boolean isCustomConnection(final KineticBlockEntity other,
                                       final BlockState state, final BlockState otherState) {
         return !PlateLinks.isForeignPlate(other, this.getPlatePos()) && super.isCustomConnection(other, state, otherState);
     }
 
     // ------------------------------------------------------------------------------------------------------------
-    // API for blade pitch bearings
+    // what the rotor did in the last tick
     // ------------------------------------------------------------------------------------------------------------
-
-    /**
-     * @param worldRoot   world position of a blade root on this rotor
-     * @param leadSeconds time to look ahead
-     * @return swashplate pitch [deg] for a blade at that position, or {@code NaN} without a swashplate
-     */
-    public double commandedPitchDegrees(final Vector3dc worldRoot, final double leadSeconds) {
-        final RingStack rings = this.getRings();
-        if (!this.frameValid || rings == null) {
-            return Double.NaN;
-        }
-        return this.pitchAt(worldRoot, rings.state(), Math.toRadians(rings.phaseDegrees()),
-                Sable.HELPER.getContaining(this), leadSeconds);
-    }
-
-    /**
-     * How a positive blade pitch maps onto the angle of a swivel bearing at {@code worldRoot} facing
-     * {@code worldFacing}: +1, -1, or 0 if the bearing does not pitch the blade (it should face along the radius).
-     */
-    public int pitchBearingSign(final Vector3dc worldRoot, final Vector3dc worldFacing) {
-        if (!this.frameValid) {
-            return 0;
-        }
-        final Vector3d radial = new Vector3d(worldRoot).sub(this.hub);
-        radial.fma(-radial.dot(this.axis), this.axis);
-        if (radial.lengthSquared() < 1.0e-6) {
-            return 0;
-        }
-        radial.normalize();
-
-        final Vector3d motion = new Vector3d(this.axis).cross(radial).mul(this.effectiveSpinSign());
-        // rotating the blade about the bearing facing must tilt its normal (thrust reference) back against the motion
-        final double alignment = new Vector3d(worldFacing).cross(this.thrustRef).dot(motion.negate());
-        if (Math.abs(alignment) < 0.3) {
-            return 0;
-        }
-        return alignment > 0.0 ? 1 : -1;
-    }
 
     /**
      * @return average thrust of the last tick, along the thrust direction (server: live, client: synced)
@@ -1617,13 +1346,6 @@ public class SwivelPropellerBearingBlockEntity extends SwivelBearingBlockEntity 
     }
 
     /**
-     * @return magnitude of the tilting moment of the last tick. Server side.
-     */
-    public double getTiltMoment() {
-        return this.tiltMoment.length();
-    }
-
-    /**
      * @return rotor speed relative to the bearing [RPM, signed about the bearing facing]
      */
     public float getRotorRpm() {
@@ -1638,28 +1360,17 @@ public class SwivelPropellerBearingBlockEntity extends SwivelBearingBlockEntity 
     }
 
     /**
-     * @return the directions along the shaft the swashplate rings are looked for in: behind the bearing
-     */
-    protected Direction[] ringDirections() {
-        return new Direction[]{this.getBlockState().getValue(SwivelBearingBlock.FACING).getOpposite()};
-    }
-
-    /**
-     * @return the swashplate rings on the shaft of this bearing: the upper ring next to it and the lower ring next to
-     * that, or just one of them
+     * @return the swashplate rings on the shaft of this rotor, on either end of it: the upper ring next to the mount and the
+     * lower ring next to that, or just one of them
      */
     public @Nullable RingStack getRings() {
         final Level level = this.getLevel();
         if (level == null || !this.getBlockState().hasProperty(SwivelBearingBlock.FACING)) {
             return null;
         }
-        for (final Direction direction : this.ringDirections()) {
-            final RingStack rings = RingStack.find(level, this.worldPosition, direction);
-            if (rings != null) {
-                return rings;
-            }
-        }
-        return null;
+        final Direction facing = this.getBlockState().getValue(SwivelBearingBlock.FACING);
+        final RingStack behind = RingStack.find(level, this.worldPosition, facing.getOpposite());
+        return behind != null ? behind : RingStack.find(level, this.worldPosition, facing);
     }
 
     /**
@@ -1744,9 +1455,6 @@ public class SwivelPropellerBearingBlockEntity extends SwivelBearingBlockEntity 
     @Override
     protected void write(final CompoundTag compound, final HolderLookup.Provider registries, final boolean clientPacket) {
         super.write(compound, registries, clientPacket);
-        if (!clientPacket && this.autoAssembledRotor != null) {
-            compound.putUUID("AutoAssembledRotor", this.autoAssembledRotor);
-        }
         if (clientPacket) {
             compound.putFloat("RotorThrust", this.displayThrust);
             compound.putInt("RotorElements", this.displayElements);
@@ -1764,12 +1472,11 @@ public class SwivelPropellerBearingBlockEntity extends SwivelBearingBlockEntity 
     protected void read(final CompoundTag compound, final HolderLookup.Provider registries, final boolean clientPacket) {
         super.read(compound, registries, clientPacket);
         if (!clientPacket) {
-            this.autoAssembledRotor = compound.hasUUID("AutoAssembledRotor") ? compound.getUUID("AutoAssembledRotor") : null;
             // Within a tick the servo goal moves from the target of the last tick to this one. Simulated does not save
             // the last one: loaded, it was 0 until the bearing ticked, and a rotor whose hub reached the physics before
             // that was yanked to 0 and back within a step. A light hub on a stiff servo spun off at hundreds of radians
             // per second or stopped dead, and the rotor never turned again after its chunk was loaded.
-            final io.github.iksanbro.aeroswashplate.mixin.SwivelBearingBlockEntityAccessor self = (io.github.iksanbro.aeroswashplate.mixin.SwivelBearingBlockEntityAccessor) this;
+            final SwivelBearingBlockEntityAccessor self = (SwivelBearingBlockEntityAccessor) this;
             self.aeroswashplate$setLastTargetAngle(self.aeroswashplate$getTargetAngle());
         }
         if (clientPacket) {
@@ -1782,35 +1489,6 @@ public class SwivelPropellerBearingBlockEntity extends SwivelBearingBlockEntity 
             this.displayTiltSide = compound.contains("RotorTiltSide") ? compound.getByte("RotorTiltSide") : -1;
             this.displayThrustTilt = compound.getFloat("RotorThrustTilt");
             this.displayThrustTiltSide = compound.contains("RotorThrustTiltSide") ? compound.getByte("RotorThrustTiltSide") : -1;
-        }
-    }
-
-    /**
-     * Sail pitch setting, on the side faces next to Simulated's locking selector.
-     */
-    private static class SailPitchSlot extends CenteredSideValueBoxTransform {
-        SailPitchSlot() {
-            super((state, side) -> state.hasProperty(SwivelBearingBlock.FACING)
-                    && side.getAxis() != state.getValue(SwivelBearingBlock.FACING).getAxis());
-        }
-
-        @Override
-        public Vec3 getLocalOffset(final LevelAccessor level, final BlockPos pos, final BlockState state) {
-            final Vec3 facing = Vec3.atLowerCornerOf(state.getValue(SwivelBearingBlock.FACING).getNormal());
-            final Vec3 sideways = Vec3.atLowerCornerOf(this.getSide().getNormal()).cross(facing);
-            return super.getLocalOffset(level, pos, state)
-                    .subtract(facing.scale(5 / 16f))
-                    .add(sideways.scale(5.5 / 16f));
-        }
-
-        @Override
-        protected Vec3 getSouthLocation() {
-            return VecHelper.voxelSpace(8, 8, 15.75);
-        }
-
-        @Override
-        public float getScale() {
-            return 0.3f;
         }
     }
 }

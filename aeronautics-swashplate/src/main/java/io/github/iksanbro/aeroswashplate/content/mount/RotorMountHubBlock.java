@@ -1,8 +1,9 @@
 package io.github.iksanbro.aeroswashplate.content.mount;
 
+import dev.ryanhcode.sable.api.block.BlockSubLevelCollisionShape;
+import dev.simulated_team.simulated.content.blocks.swivel_bearing.link_block.SwivelBearingPlateBlock;
 import dev.simulated_team.simulated.content.blocks.swivel_bearing.link_block.SwivelBearingPlateBlockEntity;
 import io.github.iksanbro.aeroswashplate.AeroRegistry;
-import io.github.iksanbro.aeroswashplate.content.compact.CompactRotorHubBlock;
 import net.createmod.catnip.math.VoxelShaper;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
@@ -16,10 +17,11 @@ import net.minecraft.world.phys.shapes.Shapes;
 import net.minecraft.world.phys.shapes.VoxelShape;
 
 /**
- * The turning hub of an assembled rotor mount (only exists inside rotors, no item). Its sides are free bearings that
- * hold the blades, see {@link RotorMountHubBlockEntity}.
+ * The turning hub of an assembled rotor mount (only exists inside rotors, no item). It is the link plate of the swivel bearing
+ * the mount is, and sits in the rotor at the place of the mount itself. Its sides are free bearings that hold the blades, see
+ * {@link RotorMountHubBlockEntity}.
  */
-public class RotorMountHubBlock extends CompactRotorHubBlock {
+public class RotorMountHubBlock extends SwivelBearingPlateBlock implements BlockSubLevelCollisionShape {
     /**
      * The hub is all the rotor body has, so it needs a body of its own (Sable removes bodies without mass): the four
      * corner posts. Turning, they stay clear of the casing core that stays in the mount.

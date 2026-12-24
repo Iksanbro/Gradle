@@ -33,19 +33,17 @@ class BladeElementModelTest {
         return new Vector3d(0, Math.cos(p), Math.sin(p));
     }
 
-    private static BladeElementModel.Result eval(final Vector3dc normal, final Vector3dc velocity, final Vector3dc thrustRef,
-                                                 final double extraPitchDeg) {
+    private static BladeElementModel.Result eval(final Vector3dc normal, final Vector3dc velocity) {
         final BladeElementModel.Result result = new BladeElementModel.Result();
-        BladeElementModel.compute(new Vector3d(2, 0, 0), normal, HUB, UP, thrustRef, velocity,
-                Math.toRadians(extraPitchDeg), 1.0, PARAMS, result);
+        BladeElementModel.compute(new Vector3d(2, 0, 0), normal, HUB, UP, velocity, 1.0, PARAMS, result);
         return result;
     }
 
     @Test
     void flatSymmetricSailMakesNoThrust() {
-        final BladeElementModel.Result result = eval(UP, spinVelocity(10, 2), UP, 0);
+        final BladeElementModel.Result result = eval(UP, spinVelocity(10, 2));
         assertTrue(result.valid);
-        assertEquals(0.0, result.geometricPitch, 1e-9);
+        assertEquals(0.0, result.pitch, 1e-9);
         assertEquals(0.0, result.thrust, 1e-9);
         // only drag, against the motion (-Z)
         assertTrue(result.force.z > 0);
@@ -53,7 +51,7 @@ class BladeElementModelTest {
 
     @Test
     void pitchedSailMakesTheReferenceThrust() {
-        final BladeElementModel.Result result = eval(pitchedNormal(10), spinVelocity(10, 2), UP, 0);
+        final BladeElementModel.Result result = eval(pitchedNormal(10), spinVelocity(10, 2));
         assertTrue(result.valid);
         assertEquals(2.0, result.radius, 1e-9);
         // at 10 degrees the element produces liftPerSpeed * speed of thrust
@@ -64,8 +62,8 @@ class BladeElementModelTest {
     @Test
     void negativePitchReversesTheThrust() {
         final Vector3d velocity = spinVelocity(10, 2);
-        final BladeElementModel.Result forward = eval(pitchedNormal(10), velocity, UP, 0);
-        final BladeElementModel.Result reverse = eval(pitchedNormal(-10), velocity, UP, 0);
+        final BladeElementModel.Result forward = eval(pitchedNormal(10), velocity);
+        final BladeElementModel.Result reverse = eval(pitchedNormal(-10), velocity);
         assertEquals(-forward.thrust, reverse.thrust, 1e-9);
         assertEquals(-forward.force.y, reverse.force.y, 1e-9);
         // the drag (and so the torque the drive works against) is the same both ways
@@ -79,11 +77,50 @@ class BladeElementModelTest {
     void thrustIsProportionalToThePitch() {
         final Vector3d velocity = spinVelocity(10, 2);
         for (int pitch = -45; pitch <= 45; pitch++) {
-            final BladeElementModel.Result result = eval(pitchedNormal(pitch), velocity, UP, 0);
+            final BladeElementModel.Result result = eval(pitchedNormal(pitch), velocity);
             assertEquals(K * 20.0 * pitch / 10.0, result.thrust, 1e-6, "pitch " + pitch);
             // and that is what the angle hold is told
             assertEquals(K * 20.0 / Math.toRadians(10.0), result.thrustSlope, 1e-6, "slope at " + pitch);
         }
+    }
+
+    /**
+     * A rotor at the reference pitch makes the thrust of a propeller bearing of Create Aeronautics with as many sails at the
+     * same speed, strength * sails^1.5 * RPM, wherever on its blades they are.
+     */
+    @Test
+    void aRotorIsAsStrongAsAPropellerWithAsManySails() {
+        final double strength = 0.2;
+        final BladeElementModel.Result result = new BladeElementModel.Result();
+        for (final int blades : new int[]{1, 2, 3, 4, 8}) {
+            for (final int length : new int[]{1, 2, 4, 9}) {
+                for (final int root : new int[]{0, 1, 3}) {
+                    final int sails = blades * length;
+                    double radiusSum = 0.0;
+                    for (int r = root + 1; r <= root + length; r++) {
+                        radiusSum += blades * r;
+                    }
+                    final BladeElementModel.Params params = new BladeElementModel.Params(
+                            BladeElementModel.liftLikeAPropeller(strength, sails, radiusSum), 0.02, 1.0, 1.0);
+                    for (final double rpm : new double[]{8, 64, 256}) {
+                        for (final double pitch : new double[]{-10, 5, 10, 45}) {
+                            double thrust = 0.0;
+                            for (int r = root + 1; r <= root + length; r++) {
+                                assertTrue(BladeElementModel.compute(new Vector3d(r, 0, 0), pitchedNormal(pitch), HUB, UP,
+                                        spinVelocity(rpm * Math.PI / 30.0, r), 1.0, params, result));
+                                thrust += blades * result.thrust;
+                            }
+                            final double propeller = strength * Math.pow(sails, 1.5) * rpm;
+                            assertEquals(propeller * pitch / 10.0, thrust, 1e-9 * propeller,
+                                    blades + " blades of " + length + " sails from " + root + " at " + rpm + " rpm, " + pitch + " degrees");
+                        }
+                    }
+                }
+            }
+        }
+        // a hub without sails, or with one on the axis
+        assertEquals(0.0, BladeElementModel.liftLikeAPropeller(strength, 0, 0.0), 0.0);
+        assertEquals(0.0, BladeElementModel.liftLikeAPropeller(strength, 1, 0.0), 0.0);
     }
 
     /**
@@ -119,8 +156,8 @@ class BladeElementModelTest {
     @Test
     void sailNormalSignDoesNotMatter() {
         final Vector3d velocity = spinVelocity(10, 2);
-        final BladeElementModel.Result a = eval(pitchedNormal(5), velocity, UP, 0);
-        final BladeElementModel.Result b = eval(pitchedNormal(5).negate(), velocity, UP, 0);
+        final BladeElementModel.Result a = eval(pitchedNormal(5), velocity);
+        final BladeElementModel.Result b = eval(pitchedNormal(5).negate(), velocity);
         assertEquals(a.force.x, b.force.x, 1e-9);
         assertEquals(a.force.y, b.force.y, 1e-9);
         assertEquals(a.force.z, b.force.z, 1e-9);
@@ -129,27 +166,17 @@ class BladeElementModelTest {
     @Test
     void pitchingTheBladeChangesThrust() {
         final Vector3d velocity = spinVelocity(10, 2);
-        final double base = eval(pitchedNormal(5), velocity, UP, 0).thrust;
-        final double more = eval(pitchedNormal(12), velocity, UP, 0).thrust;
-        final double less = eval(pitchedNormal(2), velocity, UP, 0).thrust;
-        final double reverse = eval(pitchedNormal(-5), velocity, UP, 0).thrust;
+        final double base = eval(pitchedNormal(5), velocity).thrust;
+        final double more = eval(pitchedNormal(12), velocity).thrust;
+        final double less = eval(pitchedNormal(2), velocity).thrust;
+        final double reverse = eval(pitchedNormal(-5), velocity).thrust;
 
         assertTrue(more > base, "more pitch should give more thrust");
         assertTrue(less < base && less > 0, "less pitch should give less thrust");
         assertTrue(reverse < 0, "negative pitch should reverse thrust");
 
-        // geometric pitch is read back correctly
-        assertEquals(12.0, Math.toDegrees(eval(pitchedNormal(12), velocity, UP, 0).geometricPitch), 1e-6);
-    }
-
-    @Test
-    void virtualPitchActsLikeGeometricPitch() {
-        final Vector3d velocity = spinVelocity(10, 2);
-        final double geometric = eval(pitchedNormal(6), velocity, UP, 0).thrust;
-        final double virtual = eval(pitchedNormal(0), velocity, UP, 6).thrust;
-        assertEquals(geometric, virtual, Math.abs(geometric) * 0.02);
-        final double negative = eval(pitchedNormal(0), velocity, UP, -6).thrust;
-        assertEquals(-virtual, negative, 1e-9);
+        // the pitch is read back correctly
+        assertEquals(12.0, Math.toDegrees(eval(pitchedNormal(12), velocity).pitch), 1e-6);
     }
 
     /**
@@ -162,9 +189,9 @@ class BladeElementModelTest {
         final Vector3d falling = new Vector3d(level).add(0, -3, 0);
 
         for (final double pitch : new double[]{0, 10}) {
-            final double thrust = eval(pitchedNormal(pitch), level, UP, 0).thrust;
-            assertTrue(eval(pitchedNormal(pitch), rising, UP, 0).thrust < thrust - 10.0);
-            assertTrue(eval(pitchedNormal(pitch), falling, UP, 0).thrust > thrust + 10.0);
+            final double thrust = eval(pitchedNormal(pitch), level).thrust;
+            assertTrue(eval(pitchedNormal(pitch), rising).thrust < thrust - 10.0);
+            assertTrue(eval(pitchedNormal(pitch), falling).thrust > thrust + 10.0);
         }
     }
 
@@ -173,7 +200,7 @@ class BladeElementModelTest {
      */
     private static BladeElementModel.Result inStream(final double pitchDeg, final double along) {
         final BladeElementModel.Result result = new BladeElementModel.Result();
-        BladeElementModel.compute(new Vector3d(2, 0, 0), pitchedNormal(pitchDeg), HUB, UP, UP, spinVelocity(10, 2), 0.0, 0.0,
+        BladeElementModel.compute(new Vector3d(2, 0, 0), pitchedNormal(pitchDeg), HUB, UP, spinVelocity(10, 2), 0.0,
                 BladeElementModel.throughFlow(Math.toRadians(pitchDeg), along, 20.0), 1.0, PARAMS, result);
         return result;
     }
@@ -232,7 +259,7 @@ class BladeElementModelTest {
         for (final double pitch : new double[]{-20, -5, 1.5, 5, 20}) {
             for (final double along : new double[]{-0.01, 0.01}) {
                 final double still = inStream(pitch, 0).thrust;
-                final double elements = eval(pitchedNormal(pitch), spinVelocity(10, 2).add(0, along, 0), UP, 0).thrust - still;
+                final double elements = eval(pitchedNormal(pitch), spinVelocity(10, 2).add(0, along, 0)).thrust - still;
                 // (less the drag of a steep blade, which held a falling craft a little, too)
                 assertEquals(elements, inStream(pitch, along).thrust - still, 0.08 * Math.abs(elements), "pitch " + pitch);
             }
@@ -269,17 +296,19 @@ class BladeElementModelTest {
     void theStreamLeavesPaddlesAlone() {
         final BladeElementModel.Result still = inStream(85, 0);
         final BladeElementModel.Result streamed = new BladeElementModel.Result();
-        BladeElementModel.compute(new Vector3d(2, 0, 0), pitchedNormal(85), HUB, UP, UP, spinVelocity(10, 2), 0.0, 0.0,
+        BladeElementModel.compute(new Vector3d(2, 0, 0), pitchedNormal(85), HUB, UP, spinVelocity(10, 2), 0.0,
                 BladeElementModel.throughFlow(Math.toRadians(20), -10.0, 20.0), 1.0, PARAMS, streamed);
         assertEquals(0.0, still.force.distance(streamed.force), 1e-9);
     }
 
+    /**
+     * The shaft turned the other way, seen along the axis that goes with it: everything is mirrored.
+     */
     @Test
-    void reversingRotationAndThrustReferenceMirrorsTheForce() {
-        final Vector3d forward = spinVelocity(10, 2);
-        final Vector3d backward = spinVelocity(-10, 2);
-        final BladeElementModel.Result a = eval(pitchedNormal(4), forward, UP, 0);
-        final BladeElementModel.Result b = eval(pitchedNormal(4), backward, DOWN, 0);
+    void theOtherWayRoundIsTheMirrorImage() {
+        final BladeElementModel.Result a = eval(pitchedNormal(4), spinVelocity(10, 2));
+        final BladeElementModel.Result b = new BladeElementModel.Result();
+        BladeElementModel.compute(new Vector3d(2, 0, 0), pitchedNormal(4), HUB, DOWN, spinVelocity(-10, 2), 1.0, PARAMS, b);
 
         assertEquals(a.thrust, b.thrust, 1e-9);
         assertEquals(a.force.y, -b.force.y, 1e-9);
@@ -288,46 +317,30 @@ class BladeElementModelTest {
     }
 
     @Test
-    void theThrustReferenceDoesNotChangeTheForceOfARealBlade() {
-        final Vector3d velocity = spinVelocity(10, 2);
-        final Vector3d normal = pitchedNormal(7);
-
-        final BladeElementModel.Result up = new BladeElementModel.Result();
-        final BladeElementModel.Result down = new BladeElementModel.Result();
-        BladeElementModel.compute(new Vector3d(2, 0, 0), normal, HUB, UP, UP, velocity, 0, 1, PARAMS, up);
-        BladeElementModel.compute(new Vector3d(2, 0, 0), normal, HUB, UP, DOWN, velocity, 0, 1, PARAMS, down);
-
-        assertEquals(up.force.x, down.force.x, 1e-9);
-        assertEquals(up.force.y, down.force.y, 1e-9);
-        assertEquals(up.force.z, down.force.z, 1e-9);
-        assertTrue(up.force.y > 0);
-    }
-
-    @Test
     void paddleAndRadialSailsMakeNoThrust() {
         final Vector3d velocity = spinVelocity(10, 2);
         // normal along the motion: a paddle
-        final BladeElementModel.Result paddle = eval(new Vector3d(0, 0, 1), velocity, UP, 0);
+        final BladeElementModel.Result paddle = eval(new Vector3d(0, 0, 1), velocity);
         assertTrue(paddle.valid);
         assertEquals(0.0, paddle.thrust, 1e-6);
         assertTrue(paddle.force.z > 0, "a paddle is pure drag");
 
         // normal pointing outwards along the radius
-        assertFalse(eval(new Vector3d(1, 0, 0), velocity, UP, 0).valid);
+        assertFalse(eval(new Vector3d(1, 0, 0), velocity).valid);
     }
 
     @Test
     void hubAndStillElementsAreIgnored() {
         final BladeElementModel.Result result = new BladeElementModel.Result();
-        assertFalse(BladeElementModel.compute(new Vector3d(0.1, 0, 0), UP, HUB, UP, UP, new Vector3d(0, 0, -1), 0, 1, PARAMS, result));
-        assertFalse(BladeElementModel.compute(new Vector3d(2, 0, 0), UP, HUB, UP, UP, new Vector3d(0, 5, 0), 0, 1, PARAMS, result));
+        assertFalse(BladeElementModel.compute(new Vector3d(0.1, 0, 0), UP, HUB, UP, new Vector3d(0, 0, -1), 1, PARAMS, result));
+        assertFalse(BladeElementModel.compute(new Vector3d(2, 0, 0), UP, HUB, UP, new Vector3d(0, 5, 0), 1, PARAMS, result));
     }
 
     @Test
     void airPressureScalesForce() {
         final Vector3d velocity = spinVelocity(10, 2);
         final BladeElementModel.Result thin = new BladeElementModel.Result();
-        BladeElementModel.compute(new Vector3d(2, 0, 0), pitchedNormal(10), HUB, UP, UP, velocity, 0, 0.5, PARAMS, thin);
+        BladeElementModel.compute(new Vector3d(2, 0, 0), pitchedNormal(10), HUB, UP, velocity, 0.5, PARAMS, thin);
         assertEquals(K * 20.0 * 0.5, thin.thrust, 1e-6);
     }
 
@@ -335,7 +348,7 @@ class BladeElementModelTest {
     void liftIsSquareToTheWayOfTheBlade() {
         // the side of the disk that goes down when the craft tilts: its lift leans forwards (along -Z)
         final Vector3d velocity = new Vector3d(0, -6, -20);
-        final BladeElementModel.Result result = eval(UP, velocity, UP, 0);
+        final BladeElementModel.Result result = eval(UP, velocity);
         assertTrue(result.force.z < 0, "air from below should pull the blade forwards");
     }
 
@@ -343,7 +356,7 @@ class BladeElementModelTest {
     void inPlaneFactorScalesOnlyTheTangentialForce() {
         final BladeElementModel.Params noTorque = new BladeElementModel.Params(K, 0.02, 1.0, 0.0);
         final BladeElementModel.Result result = new BladeElementModel.Result();
-        BladeElementModel.compute(new Vector3d(2, 0, 0), pitchedNormal(10), HUB, UP, UP, spinVelocity(10, 2), 0, 1, noTorque, result);
+        BladeElementModel.compute(new Vector3d(2, 0, 0), pitchedNormal(10), HUB, UP, spinVelocity(10, 2), 1, noTorque, result);
         assertEquals(0.0, result.force.z, 1e-12);
         assertEquals(K * 20.0, result.force.y, 1e-6);
     }
@@ -351,10 +364,10 @@ class BladeElementModelTest {
     @Test
     void flappingTakesAwayThePitch() {
         final Vector3d velocity = spinVelocity(10, 2);
-        final BladeElementModel.Result flat = eval(pitchedNormal(0), velocity, UP, 0);
+        final BladeElementModel.Result flat = eval(pitchedNormal(0), velocity);
         final BladeElementModel.Result pitched = new BladeElementModel.Result();
-        BladeElementModel.compute(new Vector3d(2, 0, 0), pitchedNormal(6), HUB, UP, UP, velocity,
-                0, Math.toRadians(6), 0.0, 1.0, PARAMS, pitched);
+        BladeElementModel.compute(new Vector3d(2, 0, 0), pitchedNormal(6), HUB, UP, velocity,
+                Math.toRadians(6), 0.0, 1.0, PARAMS, pitched);
 
         // the pitch is still reported, but a blade that flapped up by its extra pitch lifts like a flat one
         assertEquals(Math.toRadians(6), pitched.pitch, 1e-9);
@@ -370,7 +383,7 @@ class BladeElementModelTest {
                 final Vector3d velocity = new Vector3d(0, -10 * Math.sin(phi), -10 * Math.cos(phi));
                 final Vector3d normal = pitchedNormal(pitch);
                 final BladeElementModel.Result result = new BladeElementModel.Result();
-                BladeElementModel.compute(new Vector3d(2, 0, 0), normal, HUB, UP, UP, velocity, 0.0, 1.0,
+                BladeElementModel.compute(new Vector3d(2, 0, 0), normal, HUB, UP, velocity, 1.0,
                         new BladeElementModel.Params(K, 0.0, 1.0, 1.0), result);
                 assertTrue(result.valid);
                 final double along = result.force.dot(normal);
@@ -387,7 +400,7 @@ class BladeElementModelTest {
         for (final double turn : new double[]{-3.0, -0.5, 0.5, 3.0}) {
             for (final double down : new double[]{4.0, 10.0, 30.0}) {
                 final Vector3d velocity = new Vector3d(0, -down, turn);
-                final BladeElementModel.Result result = eval(UP, velocity, UP, 0);
+                final BladeElementModel.Result result = eval(UP, velocity);
                 BladeElementModel.rest(UP, velocity, UP, BladeElementModel.bladeShare(0.0, velocity.length()), 1.75, 1.0, result);
                 assertTrue(result.force.z * turn <= 0.0, "down " + down + " turn " + turn + ": " + result.force);
             }
@@ -417,7 +430,7 @@ class BladeElementModelTest {
 
         // carried along with the rotor stopped: pushed along the normal, by the drag of the sail
         final Vector3d falling = new Vector3d(1.0, -9.0, 2.0);
-        BladeElementModel.compute(position, normal, new Vector3d(), axis, axis, falling, 0.0, 1.0, PARAMS, out);
+        BladeElementModel.compute(position, normal, new Vector3d(), axis, falling, 1.0, PARAMS, out);
         final double asBlade = out.force.length();
         assertEquals(0.0, BladeElementModel.bladeShare(0.0, falling.length()), 1.0e-12);
         BladeElementModel.rest(normal, falling, axis, 0.0, drag, 1.0, out);
@@ -427,7 +440,7 @@ class BladeElementModelTest {
         assertTrue(asBlade > 8.0 * out.force.length(), "a blade is held much harder, " + asBlade + " against " + out.force.length());
 
         // straight down, not a bit of it sideways
-        BladeElementModel.compute(position, axis, new Vector3d(), axis, axis, new Vector3d(0.0, -9.0, 0.0), 0.0, 1.0, PARAMS, out);
+        BladeElementModel.compute(position, axis, new Vector3d(), axis, new Vector3d(0.0, -9.0, 0.0), 1.0, PARAMS, out);
         BladeElementModel.rest(axis, new Vector3d(0.0, -9.0, 0.0), axis, 0.0, drag, 1.0, out);
         assertEquals(9.0 * drag, out.thrust, 1.0e-9);
 

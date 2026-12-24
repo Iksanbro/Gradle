@@ -16,9 +16,8 @@ import java.util.WeakHashMap;
 /**
  * Server-side bookkeeping of the active rotors of every level.
  * <p>
- * A rotor is the sub-level assembled by a {@link SwivelPropellerBearingBlockEntity}. Blades are the sub-levels
- * attached to the rotor through swivel bearings (for example {@code Blade Pitch Bearings}). Both are "managed":
- * their sails are handled by our blade element model instead of Sable's sail lift.
+ * A rotor is the sub-level assembled by a {@link RotorBlockEntity}, its hub. Its blades are sub-levels of their own on the
+ * hinges of the hub. Both are "managed": their sails are handled by our blade element model instead of Sable's sail lift.
  * Everything here runs on the server thread (game ticks and Sable physics ticks).
  */
 public final class RotorRegistry {
@@ -33,8 +32,8 @@ public final class RotorRegistry {
     }
 
     private static final class LevelRotors {
-        final Set<SwivelPropellerBearingBlockEntity> bearings = new LinkedHashSet<>();
-        final Map<UUID, SwivelPropellerBearingBlockEntity> byRotor = new HashMap<>();
+        final Set<RotorBlockEntity> bearings = new LinkedHashSet<>();
+        final Map<UUID, RotorBlockEntity> byRotor = new HashMap<>();
         final Map<UUID, Long> managed = new HashMap<>();
         long lastCleanup;
     }
@@ -43,7 +42,7 @@ public final class RotorRegistry {
         return LEVELS.computeIfAbsent(level, l -> new LevelRotors());
     }
 
-    public static void register(final SwivelPropellerBearingBlockEntity bearing, final UUID rotor) {
+    public static void register(final RotorBlockEntity bearing, final UUID rotor) {
         final LevelRotors rotors = of(bearing.getLevel());
         rotors.bearings.add(bearing);
         if (rotors.byRotor.get(rotor) != bearing) {
@@ -52,7 +51,7 @@ public final class RotorRegistry {
         }
     }
 
-    public static void unregister(final SwivelPropellerBearingBlockEntity bearing) {
+    public static void unregister(final RotorBlockEntity bearing) {
         final Level level = bearing.getLevel();
         if (level == null) {
             return;
@@ -67,7 +66,7 @@ public final class RotorRegistry {
     /**
      * @return a snapshot of the registered bearings of a level
      */
-    public static List<SwivelPropellerBearingBlockEntity> bearings(final Level level) {
+    public static List<RotorBlockEntity> bearings(final Level level) {
         final LevelRotors rotors = LEVELS.get(level);
         if (rotors == null || rotors.bearings.isEmpty()) {
             return List.of();
@@ -76,9 +75,9 @@ public final class RotorRegistry {
     }
 
     /**
-     * @return the propeller bearing that drives the rotor sub-level with the given id
+     * @return the rotor whose hub is the sub-level with the given id
      */
-    public static @Nullable SwivelPropellerBearingBlockEntity findByRotor(final Level level, @Nullable final UUID rotor) {
+    public static @Nullable RotorBlockEntity findByRotor(final Level level, @Nullable final UUID rotor) {
         if (rotor == null) {
             return null;
         }
@@ -86,7 +85,7 @@ public final class RotorRegistry {
         if (rotors == null) {
             return null;
         }
-        final SwivelPropellerBearingBlockEntity bearing = rotors.byRotor.get(rotor);
+        final RotorBlockEntity bearing = rotors.byRotor.get(rotor);
         return bearing == null || bearing.isRemoved() ? null : bearing;
     }
 
@@ -106,8 +105,8 @@ public final class RotorRegistry {
                     iterator.remove();
                 }
             }
-            rotors.bearings.removeIf(SwivelPropellerBearingBlockEntity::isRemoved);
-            rotors.byRotor.values().removeIf(SwivelPropellerBearingBlockEntity::isRemoved);
+            rotors.bearings.removeIf(RotorBlockEntity::isRemoved);
+            rotors.byRotor.values().removeIf(RotorBlockEntity::isRemoved);
         }
     }
 

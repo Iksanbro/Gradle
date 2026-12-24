@@ -84,8 +84,8 @@ final class SignalVisuals {
                 player.setItemSlot(EquipmentSlot.HEAD, AllItems.GOGGLES.asStack());
                 int slot = 0;
                 for (final var item : new net.minecraft.world.level.ItemLike[]{AeroRegistry.COMPACT_ANALOG_BEARING_ITEM.get(), AeroRegistry.SWASHPLATE_ITEM.get(),
-                        AeroRegistry.UPPER_RING_ITEM.get(), AeroRegistry.REPEATER_RING_ITEM.get(), AeroRegistry.BLADE_PITCH_BEARING_ITEM.get(),
-                        AeroRegistry.COMPACT_ROTOR_BEARING_ITEM.get()}) {
+                        AeroRegistry.UPPER_RING_ITEM.get(), AeroRegistry.REPEATER_RING_ITEM.get(), AeroRegistry.ROTOR_MOUNT_ITEM.get(),
+                        AeroRegistry.LINK_CONNECTOR_ITEM.get(), AeroRegistry.LINK_ITEM.get()}) {
                     player.getInventory().setItem(slot++, new ItemStack(item));
                 }
                 player.getInventory().selected = 8;
@@ -98,7 +98,7 @@ final class SignalVisuals {
             case 272 -> VisualCheck.look(level, player, BASE.offset(4, 0, REPEATERS), 0.0, 0.5, 1.5);
             case 300 -> VisualCheck.shot("s14_goggles_repeater");
             case 304 -> {
-                for (int slot = 0; slot < 6; slot++) {
+                for (int slot = 0; slot < 7; slot++) {
                     player.getInventory().setItem(slot, ItemStack.EMPTY);
                 }
                 player.setItemSlot(EquipmentSlot.HEAD, ItemStack.EMPTY);

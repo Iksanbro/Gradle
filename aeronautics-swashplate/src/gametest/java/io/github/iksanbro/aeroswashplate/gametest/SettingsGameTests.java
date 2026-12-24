@@ -8,7 +8,6 @@ import com.simibubi.create.foundation.blockEntity.behaviour.ValueSettingsBoard;
 import com.simibubi.create.foundation.blockEntity.behaviour.ValueSettingsPacket;
 import com.simibubi.create.foundation.blockEntity.behaviour.scrollValue.ScrollOptionBehaviour;
 import com.simibubi.create.foundation.blockEntity.behaviour.scrollValue.ScrollValueBehaviour;
-import dev.simulated_team.simulated.content.blocks.swivel_bearing.SwivelBearingBlock;
 import io.github.iksanbro.aeroswashplate.AeroRegistry;
 import io.github.iksanbro.aeroswashplate.AeroSwashplate;
 import io.github.iksanbro.aeroswashplate.foundation.KeyedScrollValueBehaviour;
@@ -48,11 +47,6 @@ public final class SettingsGameTests {
                 .setValue(RotatedPillarKineticBlock.AXIS, Direction.Axis.Y)));
         blocks.add(place(helper, new BlockPos(5, 2, 1), AeroRegistry.REPEATER_RING.get().defaultBlockState()
                 .setValue(RotatedPillarKineticBlock.AXIS, Direction.Axis.Y)));
-        blocks.add(place(helper, new BlockPos(1, 2, 3), AeroRegistry.SWIVEL_PROPELLER_BEARING.get().defaultBlockState()
-                .setValue(SwivelBearingBlock.FACING, Direction.UP)));
-        blocks.add(place(helper, new BlockPos(3, 2, 3), AeroRegistry.COMPACT_ROTOR_BEARING.get().defaultBlockState()
-                .setValue(SwivelBearingBlock.FACING, Direction.UP)));
-
         final BlockPos analog = place(helper, new BlockPos(5, 2, 3), AeroRegistry.COMPACT_ANALOG_BEARING.get().defaultBlockState());
         blocks.add(analog);
 

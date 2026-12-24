@@ -13,7 +13,7 @@ import dev.ryanhcode.sable.sublevel.ServerSubLevel;
 import io.github.iksanbro.aeroswashplate.AeroConfig;
 import io.github.iksanbro.aeroswashplate.AeroSwashplate;
 import io.github.iksanbro.aeroswashplate.content.rotor.AngleHold;
-import io.github.iksanbro.aeroswashplate.content.rotor.SwivelPropellerBearingBlockEntity;
+import io.github.iksanbro.aeroswashplate.content.rotor.RotorBlockEntity;
 import io.github.iksanbro.aeroswashplate.foundation.KeyedScrollOptionBehaviour;
 import io.github.iksanbro.aeroswashplate.foundation.KeyedScrollValueBehaviour;
 import io.github.iksanbro.aeroswashplate.foundation.RingFaceSlot;
@@ -47,7 +47,8 @@ import java.util.Map;
 
 /**
  * The lower ring of the swashplate. Reads redstone on the four faces around its axis and turns it into a
- * {@link SwashplateState} (collective + cyclic blade pitch). The rotor bearing in front of it reads that state.
+ * {@link SwashplateState} (collective + cyclic blade pitch): that is how the ring stands, and the pitch links of the rotor
+ * follow it.
  * <p>
  * Every side face takes its signal directly, and also through a frequency of its own (two items, like Create's
  * redstone link): the stronger of the two counts.
@@ -66,7 +67,6 @@ import java.util.Map;
 public class SwashplateBlockEntity extends RingBlockEntity {
     private static final BehaviourType<?> MIXING_TYPE = new BehaviourType<>("aeroswashplate_mixing");
     private static final BehaviourType<?> RANGE_TYPE = new BehaviourType<>("aeroswashplate_pitch_range");
-    private static final BehaviourType<?> PHASE_TYPE = new BehaviourType<>("aeroswashplate_phase");
     private static final Map<Direction, BehaviourType<?>> LINK_TYPES = new EnumMap<>(Direction.class);
 
     static {
@@ -78,7 +78,6 @@ public class SwashplateBlockEntity extends RingBlockEntity {
     // assigned from addBehaviours (called by the super constructor): no field initializers!
     private KeyedScrollOptionBehaviour<MixingMode> mixing;
     private KeyedScrollValueBehaviour pitchRange;
-    private KeyedScrollValueBehaviour phase;
     private Map<Direction, RingLinkBehaviour> links;
     private int[] wireless;
 
@@ -100,7 +99,7 @@ public class SwashplateBlockEntity extends RingBlockEntity {
 
     private final AngleHold hold = new AngleHold();
     private final AngleHold.Craft holdCraft = new AngleHold.Craft();
-    private final SwivelPropellerBearingBlockEntity.ControlSample sample = new SwivelPropellerBearingBlockEntity.ControlSample();
+    private final RotorBlockEntity.ControlSample sample = new RotorBlockEntity.ControlSample();
     private boolean holdCraftValid;
     // whether the blades take the cyclic pitch of this ring as it is meant (1) or the other way round (-1)
     private int holdSense = 1;
@@ -124,7 +123,7 @@ public class SwashplateBlockEntity extends RingBlockEntity {
         // on the casing (the end away from the rotor): frequencies in the row at the end, settings in the row above them
         this.pitchRange = new KeyedScrollValueBehaviour(
                 Component.translatable(AeroSwashplate.MOD_ID + ".swashplate.pitch_range"), this,
-                new RingFaceSlot(4.4, 3.5, 0.26f, null), RANGE_TYPE, "PitchRange");
+                new RingFaceSlot(4.4, 5, 0.26f, null), RANGE_TYPE, "PitchRange");
         // negative: the ring and the pitch go the other way
         this.pitchRange.between(-45, 45);
         this.pitchRange.value = 10;
@@ -133,16 +132,8 @@ public class SwashplateBlockEntity extends RingBlockEntity {
 
         this.mixing = new KeyedScrollOptionBehaviour<>(MixingMode.class,
                 Component.translatable(AeroSwashplate.MOD_ID + ".swashplate.mixing"), this,
-                new RingFaceSlot(4.4, 8, 0.26f, null), MIXING_TYPE, "Mixing");
+                new RingFaceSlot(4.4, 11, 0.26f, null), MIXING_TYPE, "Mixing");
         behaviours.add(this.mixing);
-
-        this.phase = new KeyedScrollValueBehaviour(
-                Component.translatable(AeroSwashplate.MOD_ID + ".swashplate.phase"), this,
-                new RingFaceSlot(4.4, 12.5, 0.26f, null), PHASE_TYPE, "Phase");
-        this.phase.between(-180, 180);
-        this.phase.value = 0;
-        this.phase.withFormatter(v -> v + "°");
-        behaviours.add(this.phase);
 
         // a frequency for every face (only the side faces are used)
         this.wireless = new int[Direction.values().length];
@@ -211,13 +202,6 @@ public class SwashplateBlockEntity extends RingBlockEntity {
                 SwashplateState.Mixing.CYCLIC_ONLY).cyclicDeg()).mul(-Math.PI / 180.0);
     }
 
-    /**
-     * @return how far the craft is from upright, in the angle hold mode [deg]
-     */
-    public double getTiltDegrees() {
-        return this.tiltDegrees;
-    }
-
     public HoldStatus getHoldStatus() {
         return this.holdStatus;
     }
@@ -232,7 +216,7 @@ public class SwashplateBlockEntity extends RingBlockEntity {
      * @param rings    the rings of the level in this mode that have a rotor
      * @param bearings the rotors of the level
      */
-    public void holdAngle(final Collection<SwashplateBlockEntity> rings, final List<SwivelPropellerBearingBlockEntity> bearings, final double timeStep) {
+    public void holdAngle(final Collection<SwashplateBlockEntity> rings, final List<RotorBlockEntity> bearings, final double timeStep) {
         final Level level = this.getLevel();
         if (level == null || level.isClientSide || this.directions[0] == null) {
             return;
@@ -330,7 +314,7 @@ public class SwashplateBlockEntity extends RingBlockEntity {
     /**
      * Adds up what the rotors do that hold this craft: those of this ring, and of other rings that hold its angle too.
      */
-    private boolean sampleRotors(final List<SwivelPropellerBearingBlockEntity> bearings, final ServerSubLevel craft, final double timeStep) {
+    private boolean sampleRotors(final List<RotorBlockEntity> bearings, final ServerSubLevel craft, final double timeStep) {
         final Pose3d pose = craft.logicalPose();
         double disk = 0.0;
         double lifted = 0.0;
@@ -342,7 +326,7 @@ public class SwashplateBlockEntity extends RingBlockEntity {
         final Vector3d tilt = new Vector3d();
         final Vector3d followed = new Vector3d();
         boolean flipped = false;
-        for (final SwivelPropellerBearingBlockEntity bearing : bearings) {
+        for (final RotorBlockEntity bearing : bearings) {
             if (Sable.HELPER.getContaining(bearing) != craft) {
                 continue;
             }
@@ -531,14 +515,6 @@ public class SwashplateBlockEntity extends RingBlockEntity {
         return this.state == null ? SwashplateState.NEUTRAL : this.state;
     }
 
-    /**
-     * @return angle [deg] by which the cyclic input is shifted along the direction of rotation
-     */
-    public double getPhaseDegrees() {
-        // (the angle hold knows which way its rotor turns the craft)
-        return this.isHoldingAngle() ? 0.0 : this.phase.getValue();
-    }
-
     @Override
     public SwashplateBlockEntity tiltRing() {
         return this;
@@ -580,11 +556,6 @@ public class SwashplateBlockEntity extends RingBlockEntity {
     @Override
     public SwashplateState basePitchState() {
         return this.getState();
-    }
-
-    @Override
-    public double phaseDegrees() {
-        return this.getPhaseDegrees();
     }
 
     @Override

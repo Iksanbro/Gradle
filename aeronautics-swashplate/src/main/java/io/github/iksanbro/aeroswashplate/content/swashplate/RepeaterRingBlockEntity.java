@@ -7,7 +7,7 @@ import dev.simulated_team.simulated.content.blocks.swivel_bearing.SwivelBearingB
 import io.github.iksanbro.aeroswashplate.AeroSwashplate;
 import io.github.iksanbro.aeroswashplate.content.mount.BladeHinge;
 import io.github.iksanbro.aeroswashplate.content.mount.RotorMountBlockEntity;
-import io.github.iksanbro.aeroswashplate.content.rotor.SwivelPropellerBearingBlockEntity;
+import io.github.iksanbro.aeroswashplate.content.rotor.RotorBlockEntity;
 import io.github.iksanbro.aeroswashplate.foundation.KeyedScrollOptionBehaviour;
 import io.github.iksanbro.aeroswashplate.foundation.KeyedScrollValueBehaviour;
 import io.github.iksanbro.aeroswashplate.foundation.RingFaceSlot;
@@ -181,8 +181,8 @@ public class RepeaterRingBlockEntity extends InputRingBlockEntity {
      */
     public int getPlusTurn() {
         final RingBlockEntity source = this.findSource();
-        final SwivelPropellerBearingBlockEntity own = this.findBearing();
-        final SwivelPropellerBearingBlockEntity other = source != null ? source.findBearing() : null;
+        final RotorBlockEntity own = this.findBearing();
+        final RotorBlockEntity other = source != null ? source.findBearing() : null;
         if (own == null || other == null || this.getAxis() != Direction.Axis.Y || this.range.getValue() == 0) {
             return 0;
         }
@@ -193,7 +193,7 @@ public class RepeaterRingBlockEntity extends InputRingBlockEntity {
     /**
      * @return 1 if the rotor turns counter-clockwise seen from above (or from the positive end of its shaft), -1 if clockwise
      */
-    private static int spin(final SwivelPropellerBearingBlockEntity bearing) {
+    private static int spin(final RotorBlockEntity bearing) {
         if (!bearing.isAssembled() || Math.abs(bearing.getRotorRpm()) < 1.0f) {
             return 0;
         }
@@ -276,12 +276,6 @@ public class RepeaterRingBlockEntity extends InputRingBlockEntity {
     }
 
     @Override
-    public double phaseDegrees() {
-        final RingBlockEntity source = this.findSource();
-        return source != null ? source.phaseDegrees() : 0.0;
-    }
-
-    @Override
     public boolean addToGoggleTooltip(final List<Component> tooltip, final boolean isPlayerSneaking) {
         super.addToGoggleTooltip(tooltip, isPlayerSneaking);
         tooltip.add(Component.literal("    ").append(Component.translatable(AeroSwashplate.MOD_ID + ".repeater.title")
@@ -298,8 +292,8 @@ public class RepeaterRingBlockEntity extends InputRingBlockEntity {
                     .withStyle(ChatFormatting.GRAY)));
         }
         // which way each rotor turns, to see the reverse at work
-        final SwivelPropellerBearingBlockEntity own = this.findBearing();
-        final SwivelPropellerBearingBlockEntity other = source != null ? source.findBearing() : null;
+        final RotorBlockEntity own = this.findBearing();
+        final RotorBlockEntity other = source != null ? source.findBearing() : null;
         if (own != null && other != null && own.isAssembled() && other.isAssembled()) {
             tooltip.add(Component.literal("     ").append(Component.translatable(AeroSwashplate.MOD_ID + ".repeater.rotors",
                     String.format(Locale.ROOT, "%+.0f", other.getRotorRpm()), String.format(Locale.ROOT, "%+.0f", own.getRotorRpm()))

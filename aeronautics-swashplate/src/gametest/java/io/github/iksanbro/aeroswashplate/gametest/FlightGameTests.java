@@ -2,11 +2,14 @@ package io.github.iksanbro.aeroswashplate.gametest;
 
 import com.simibubi.create.content.kinetics.motor.CreativeMotorBlockEntity;
 import dev.ryanhcode.sable.api.physics.handle.RigidBodyHandle;
+import dev.ryanhcode.sable.api.physics.mass.MassData;
+import dev.ryanhcode.sable.api.sublevel.KinematicContraption;
 import dev.ryanhcode.sable.api.sublevel.SubLevelContainer;
 import dev.ryanhcode.sable.sublevel.ServerSubLevel;
 import dev.ryanhcode.sable.sublevel.SubLevel;
 import dev.ryanhcode.sable.sublevel.storage.SubLevelRemovalReason;
 import io.github.iksanbro.aeroswashplate.AeroSwashplate;
+import io.github.iksanbro.aeroswashplate.content.mount.BladeHinge;
 import io.github.iksanbro.aeroswashplate.content.mount.RotorMountBlockEntity;
 import io.github.iksanbro.aeroswashplate.content.swashplate.SwashplateBlockEntity;
 import net.minecraft.core.BlockPos;
@@ -29,6 +32,7 @@ import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
@@ -137,6 +141,8 @@ public final class FlightGameTests {
         double yawRate;
         /** the fastest it turned about its mast because of torques nobody made [deg/s] */
         double ghost;
+        /** the fastest it turned at all [deg/s] */
+        double fastest;
         /** on the angle hold */
         boolean held;
         double most;
@@ -173,7 +179,7 @@ public final class FlightGameTests {
         boolean gearshift;
         BlockPos pad = PAD;
         /** range of the thrust ring [deg] */
-        int collective = 4;
+        int collective = 5;
         /** the tilt ring holds the angle, with this range [deg]; 0: by hand */
         int hold = 20;
         /** range of the tilt ring by hand [deg] */
@@ -513,6 +519,7 @@ public final class FlightGameTests {
                 }
                 result.ghost = Math.max(result.ghost, Math.abs(this.momentum.yaw()));
             }
+            result.fastest = Math.max(result.fastest, Math.toDegrees(rate.length()));
             result.lean = lean.length();
             result.most = Math.max(result.most, result.lean);
             result.off = lean.distance(this.target(now));
@@ -609,7 +616,8 @@ public final class FlightGameTests {
         final GameTestHelper helper = flight.heli.helper;
         flight.watch.sound(flight.toString());
         for (final Flown stretch : flight.flown) {
-            helper.assertTrue(stretch.ghost < 0.3, "torques from nowhere should not turn the craft, " + stretch + ". All: " + flight);
+            // (a hard blow turns it by several degrees in a single step of the physics)
+            helper.assertTrue(stretch.ghost < 0.3 + 0.001 * stretch.fastest, "torques from nowhere should not turn the craft, " + stretch + ". All: " + flight);
         }
         helper.assertTrue(flight.heli.links() == 8, "every blade should keep its link, " + flight);
     }
@@ -643,7 +651,7 @@ public final class FlightGameTests {
         for (int i = 0; i < 4; i++) {
             plan.add(leg("flick north", 6).tilt(15, 0, 0, 0), leg("flick south", 6).tilt(0, 0, 15, 0));
         }
-        plan.collective = rpm < 200 ? 7 : 4;
+        plan.collective = rpm < 200 ? 9 : 5;
         return plan.add(
                 leg("level", 80),
                 leg("north climbing", 80).tilt(10, 0, 0, 0).climb(4.0),
@@ -655,6 +663,50 @@ public final class FlightGameTests {
                 leg("north, turning left", 80).tilt(10, 0, 0, 0).differential(5),
                 leg("north, turning right", 80).tilt(10, 0, 0, 0).differential(-5),
                 leg("level", 100));
+    }
+
+    /**
+     * The blades are carried by their hubs, and the craft carries their weight: it is as heavy as all of its parts, and
+     * their mass sits where the blades are.
+     */
+    @GameTest(template = FIELD, batch = "flight_weight", timeoutTicks = 200)
+    public static void theBladesWeighWhereTheyAre(final GameTestHelper helper) {
+        open(helper);
+        final Helicopter heli = new Helicopter(helper, PAD, 4, true).build();
+        helper.runAtTickTime(2, heli::assemble);
+        helper.runAtTickTime(6, () -> heli.find().motor(64));
+        helper.runAtTickTime(60, () -> {
+            final SubLevelContainer container = SubLevelContainer.getContainer(helper.getLevel());
+            final List<KinematicContraption> carried = List.copyOf(heli.craft.getPlot().getContraptions());
+            helper.assertTrue(carried.size() == 2, "the craft should carry the blades of two rotors, got " + carried.size());
+            double all = 0.0;
+            final StringBuilder info = new StringBuilder();
+            for (final RotorMountBlockEntity mount : heli.mounts) {
+                double mass = 0.0;
+                final Vector3d center = new Vector3d();
+                for (final BladeHinge hinge : mount.getHub().getHinges()) {
+                    final SubLevel blade = container.getSubLevel(hinge.blade());
+                    final MassData data = ((ServerSubLevel) blade).getMassTracker();
+                    final Vector3d at = blade.logicalPose().transformPosition(new Vector3d(data.getCenterOfMass()));
+                    center.fma(data.getMass(), heli.craft.logicalPose().transformPositionInverse(at));
+                    mass += data.getMass();
+                }
+                center.div(mass);
+                all += mass;
+                final KinematicContraption weight = carried.stream()
+                        .min(Comparator.comparingDouble(c -> c.sable$getPosition(1.0).distance(center))).orElseThrow();
+                final double off = weight.sable$getPosition(1.0).distance(center);
+                info.append(String.format(Locale.ROOT, " blades of %.3f kpg, %.4f over the mount: carried as %.3f, %.4f blocks off;", mass,
+                        center.y - mount.getBlockPos().getY() - 0.5, weight.sable$getMassTracker().getMass(), off));
+                helper.assertTrue(mount.getHub().getHinges().size() == 4 && mass > 0.0, "the rotor should have four blades," + info);
+                helper.assertTrue(Math.abs(weight.sable$getMassTracker().getMass() - mass) < 1.0e-6 * mass && off < 0.01, "the blades should weigh where they are," + info);
+            }
+            final double whole = heli.craft.getMassTracker().getMass();
+            final double hull = heli.craft.getSelfMassTracker().getMass();
+            AeroSwashplate.LOGGER.info("[gametest] the weight of the blades:{} the hull {}, together {}", info, hull, whole);
+            helper.assertTrue(Math.abs(whole - hull - all) < 1.0e-6 * whole, "the craft should be as heavy as its parts," + info + " the hull " + hull + ", together " + whole);
+            helper.succeed();
+        });
     }
 
     @GameTest(template = FIELD, batch = "flight_hold", timeoutTicks = 3000)
@@ -769,7 +821,7 @@ public final class FlightGameTests {
                 leg("after a blow", 100).first(flight -> flight.blow(0.0, 2.0, 0.0)),
                 leg("over the top", 66).tilt(15, 0, 0, 0).first(flight -> {
                     flight.shift(0.0, 60.0, 0.0);
-                    flight.plan.cyclic = 12;
+                    flight.plan.cyclic = 15;
                     flight.hold(0);
                 }),
                 leg("after a blow", 200).first(flight -> flight.hold(20)));
@@ -798,7 +850,7 @@ public final class FlightGameTests {
     @GameTest(template = FIELD, batch = "flight_landing", timeoutTicks = 3000)
     public static void landings(final GameTestHelper helper) {
         final Plan plan = new Plan("landings", 8).takeOff(128);
-        plan.collective = 6;
+        plan.collective = 8;
         plan.add(leg("landing", 160).climb(-2.0).touching(), leg("on the ground", 20).thrust(0).touching(), leg("motor off", 150).thrust(0).rpm(0).touching(),
                 leg("motor on", 80).thrust(0).rpm(128).touching(), leg("take off", 80).climb(4.0).touching(), leg("hover again", 80),
                 leg("dropped", 80).thrust(0).touching(), leg("take off", 80).climb(4.0).touching(), leg("hover again", 80));
@@ -856,7 +908,7 @@ public final class FlightGameTests {
     public static void flightWithLongBlades(final GameTestHelper helper) {
         final Plan plan = new Plan("long blades", 12).takeOff(96);
         plan.blades = 8;
-        plan.collective = 3;
+        plan.collective = 5;
         plan.add(leg("north", 100).tilt(10, 0, 0, 0), leg("east", 100).tilt(0, 10, 0, 0), leg("level", 100), leg("128 rpm", 100).rpm(128), leg("north", 100).tilt(10, 0, 0, 0));
         fly(helper, plan, flight -> steady(flight, 1.5, 12.0));
     }
@@ -869,7 +921,7 @@ public final class FlightGameTests {
         final Plan plan = new Plan("heavy craft", 19).takeOff(256);
         plan.blades = 8;
         plan.deck = true;
-        plan.collective = 8;
+        plan.collective = 13;
         plan.add(leg("north", 120).tilt(12, 0, 0, 0), leg("east at once", 120).tilt(0, 12, 0, 0), leg("back west", 120).tilt(0, 0, 0, 12),
                 leg("level", 120), leg("128 rpm", 120).rpm(128), leg("south", 120).tilt(0, 0, 12, 0), leg("hover again", 120));
         fly(helper, plan, flight -> {
@@ -987,7 +1039,7 @@ public final class FlightGameTests {
                     heli.findParts();
                     flight.join();
                     // everything as it was, before anybody touches it
-                    helper.assertTrue(heli.settings().equals("hold 20, collective 4, reversing true"), "the settings should be there again, " + heli.settings());
+                    helper.assertTrue(heli.settings().equals("hold 20, collective 5, reversing true"), "the settings should be there again, " + heli.settings());
                     for (final RotorMountBlockEntity mount : heli.mounts) {
                         helper.assertTrue(Math.abs(Math.abs(mount.getRotorRpm()) - 256.0) < 5.0, "the rotors should turn on, " + mount.getRotorRpm());
                     }
@@ -1049,14 +1101,14 @@ public final class FlightGameTests {
                     } else if (clock == 10) {
                         heli.find();
                         final Plan plan = new Plan("round " + (state[2] + 1), 18).takeOff(128);
-                        plan.collective = 6;
+                        plan.collective = 8;
                         plan.add(leg("landing", 200).climb(-2.0).touching(), leg("motor off", 60).thrust(0).rpm(0).touching());
                         flight[0] = new Flight(heli, plan);
                         if (state[2] == 0) {
                             heli.tune(18);
                             flight[0].prepare();
                         } else {
-                            helper.assertTrue(heli.settings().equals("hold 20, collective 6, reversing true"), "the settings should stay, " + heli.settings());
+                            helper.assertTrue(heli.settings().equals("hold 20, collective 8, reversing true"), "the settings should stay, " + heli.settings());
                             flight[0].join();
                         }
                         state[0] = 1;

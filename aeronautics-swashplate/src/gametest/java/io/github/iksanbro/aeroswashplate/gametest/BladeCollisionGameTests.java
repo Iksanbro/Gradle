@@ -12,8 +12,8 @@ import dev.simulated_team.simulated.content.blocks.swivel_bearing.SwivelBearingB
 import io.github.iksanbro.aeroswashplate.AeroRegistry;
 import io.github.iksanbro.aeroswashplate.AeroSwashplate;
 import io.github.iksanbro.aeroswashplate.content.mount.RotorMountBlockEntity;
+import io.github.iksanbro.aeroswashplate.content.rotor.RotorBlockEntity;
 import io.github.iksanbro.aeroswashplate.content.rotor.RotorColliders;
-import io.github.iksanbro.aeroswashplate.content.rotor.SwivelPropellerBearingBlockEntity;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.gametest.framework.GameTest;
@@ -83,7 +83,7 @@ public final class BladeCollisionGameTests {
      * Lets a rotor spin up in the air, then puts blocks in its way: it turns on as if there was nothing.
      */
     private static void throughBlocks(final GameTestHelper helper, final String name, final BlockPos hub, final int length, final BlockState block,
-                                      final Supplier<SwivelPropellerBearingBlockEntity> find) {
+                                      final Supplier<RotorMountBlockEntity> find) {
         final Cost[] costs = new Cost[2];
         final double[] slowest = {Double.POSITIVE_INFINITY, Double.POSITIVE_INFINITY};
         final int[] walls = new int[1];
@@ -97,7 +97,7 @@ public final class BladeCollisionGameTests {
         helper.runAtTickTime(SPIN_UP + MEASURED + 5, Cost::take);
         helper.onEachTick(() -> {
             final long tick = helper.getTick();
-            final SwivelPropellerBearingBlockEntity bearing = find.get();
+            final RotorMountBlockEntity bearing = find.get();
             if (bearing != null && tick > SPIN_UP && costs[1] == null) {
                 final int part = tick < SPIN_UP + MEASURED ? 0 : 1;
                 slowest[part] = Math.min(slowest[part], Math.abs(bearing.getRotorRpm()));
@@ -118,12 +118,12 @@ public final class BladeCollisionGameTests {
     /**
      * Gives the outermost sail of every blade another colour.
      */
-    private static void paintBlades(final ServerLevel level, final SwivelPropellerBearingBlockEntity bearing) {
+    private static void paintBlades(final ServerLevel level, final RotorMountBlockEntity bearing) {
         int painted = 0;
         for (final ServerSubLevel part : partsOf(level, bearing)) {
             for (final BlockPos pos : DupeGameTests.blocksOf(level, part)) {
                 final BlockState state = level.getBlockState(pos);
-                if (SwivelPropellerBearingBlockEntity.isBladeSail(state) && ++painted % 2 == 0) {
+                if (RotorBlockEntity.isBladeSail(state) && ++painted % 2 == 0) {
                     level.setBlock(pos, dev.simulated_team.simulated.index.SimBlocks.DYED_SYMMETRIC_SAILS.get(net.minecraft.world.item.DyeColor.RED)
                             .getDefaultState().setValue(RotatedPillarBlock.AXIS, state.getValue(RotatedPillarBlock.AXIS)), 3);
                 }
@@ -134,14 +134,14 @@ public final class BladeCollisionGameTests {
     /**
      * @return the rotor of a bearing and the blades on it
      */
-    private static List<ServerSubLevel> partsOf(final ServerLevel level, final SwivelPropellerBearingBlockEntity bearing) {
+    private static List<ServerSubLevel> partsOf(final ServerLevel level, final RotorMountBlockEntity bearing) {
         final SubLevelContainer container = SubLevelContainer.getContainer(level);
         final List<ServerSubLevel> parts = new ArrayList<>();
         if (container.getSubLevel(bearing.getSubLevelID()) instanceof final ServerSubLevel rotor) {
             parts.add(rotor);
         }
-        if (bearing instanceof final RotorMountBlockEntity mount && mount.getHub() != null) {
-            mount.getHub().getHinges().forEach(hinge -> {
+        if (bearing.getHub() != null) {
+            bearing.getHub().getHinges().forEach(hinge -> {
                 if (container.getSubLevel(hinge.blade()) instanceof final ServerSubLevel blade) {
                     parts.add(blade);
                 }
@@ -176,63 +176,22 @@ public final class BladeCollisionGameTests {
         mount(helper, Blocks.OAK_LEAVES.defaultBlockState());
     }
 
-    @GameTest(template = FIELD, batch = "blades_compact", timeoutTicks = 900)
-    public static void compactRotorPassesThroughStone(final GameTestHelper helper) {
-        FlightGameTests.open(helper);
-        final BlockPos bearing = new BlockPos(12, 4, 12);
-        helper.setBlock(bearing, AeroRegistry.COMPACT_ROTOR_BEARING.get().defaultBlockState().setValue(SwivelBearingBlock.FACING, Direction.UP));
-        blades(helper, bearing, 4);
-        LinkageGameTests.addMotor(helper, bearing.below(), RPM);
-        throughBlocks(helper, "of a compact bearing", bearing, 4, Blocks.STONE.defaultBlockState(), () -> helper.getBlockEntity(bearing));
-    }
-
-    @GameTest(template = FIELD, batch = "blades_propeller", timeoutTicks = 900)
-    public static void propellerPassesThroughStone(final GameTestHelper helper) {
-        FlightGameTests.open(helper);
-        final BlockPos bearing = new BlockPos(12, 4, 12);
-        helper.setBlock(bearing, AeroRegistry.SWIVEL_PROPELLER_BEARING.get().defaultBlockState().setValue(SwivelBearingBlock.FACING, Direction.UP));
-        helper.setBlock(bearing.above(), Blocks.OAK_PLANKS);
-        blades(helper, bearing.above(), 4);
-        RotorGameTests.addDrive(helper, bearing, 128);
-        throughBlocks(helper, "of a propeller bearing", bearing.above(), 4, Blocks.STONE.defaultBlockState(), () -> helper.getBlockEntity(bearing));
-    }
-
     /**
-     * Arms of planks on the same bearing are no blades: what is in their way holds them up.
+     * Arms of planks without a sail on them, a balance bar for one: the hub carries them along just the same.
      */
-    @GameTest(template = FIELD, batch = "blades_none", timeoutTicks = 400)
-    public static void armsWithoutSailsAreStopped(final GameTestHelper helper) {
+    @GameTest(template = FIELD, batch = "blades_none", timeoutTicks = 900)
+    public static void armsWithoutSailsPassThroughStoneToo(final GameTestHelper helper) {
         FlightGameTests.open(helper);
-        final BlockPos bearing = new BlockPos(12, 4, 12);
-        helper.setBlock(bearing, AeroRegistry.COMPACT_ROTOR_BEARING.get().defaultBlockState().setValue(SwivelBearingBlock.FACING, Direction.UP));
+        final BlockPos mount = new BlockPos(12, 4, 12);
+        helper.setBlock(mount, AeroRegistry.ROTOR_MOUNT.get().defaultBlockState().setValue(SwivelBearingBlock.FACING, Direction.UP));
         for (final Direction side : Direction.Plane.HORIZONTAL) {
             for (int r = 1; r <= 3; r++) {
-                helper.setBlock(bearing.relative(side, r), Blocks.OAK_PLANKS);
+                helper.setBlock(mount.relative(side, r), Blocks.OAK_PLANKS);
             }
-            HardStressGameTests.glue(helper.getLevel(), helper.absolutePos(bearing), helper.absolutePos(bearing.relative(side, 3)));
+            HardStressGameTests.glue(helper.getLevel(), helper.absolutePos(mount), helper.absolutePos(mount.relative(side, 3)));
         }
-        LinkageGameTests.addMotor(helper, bearing.below(), 32);
-        final SwivelPropellerBearingBlockEntity[] found = new SwivelPropellerBearingBlockEntity[1];
-        final double[] turning = new double[2];
-        helper.runAtTickTime(100, () -> {
-            found[0] = helper.getBlockEntity(bearing);
-            turning[0] = Math.abs(found[0].getRotorRpm());
-            // a post between the arms, in the way of the next one
-            helper.setBlock(bearing.offset(2, 0, 2), Blocks.STONE);
-            helper.setBlock(bearing.offset(-2, 0, -2), Blocks.STONE);
-        });
-        // (the drive is strong: now and then it forces the planks past a post, and they snap on to the next one)
-        helper.onEachTick(() -> {
-            if (helper.getTick() > 105 && helper.getTick() <= 205) {
-                turning[1] += Math.abs(found[0].getRotorRpm()) < 10.0f ? 1 : 0;
-            }
-        });
-        helper.runAtTickTime(206, () -> {
-            AeroSwashplate.LOGGER.info("[gametest] blades none, arms of planks: {} rpm, then stopped for {} of 100 ticks", turning[0], turning[1]);
-            helper.assertTrue(partsOf(helper.getLevel(), found[0]).stream().noneMatch(RotorColliders::isHidden), "arms of planks should collide");
-            helper.assertTrue(turning[0] > 30.0 && turning[1] > 50.0, "the posts should hold the arms up, " + turning[0] + " rpm, stopped for " + turning[1] + " of 100 ticks");
-            helper.succeed();
-        });
+        LinkageGameTests.addMotor(helper, mount.below(), RPM);
+        throughBlocks(helper, "of planks", mount, 3, Blocks.STONE.defaultBlockState(), () -> helper.getBlockEntity(mount));
     }
 
     /**
@@ -292,7 +251,7 @@ public final class BladeCollisionGameTests {
         final UUID[] rotor = new UUID[1];
         final Cost[] costs = new Cost[2];
         final double[] slowest = {Double.POSITIVE_INFINITY};
-        final Supplier<SwivelPropellerBearingBlockEntity> find = () -> level.getBlockEntity(pos) instanceof final SwivelPropellerBearingBlockEntity found
+        final Supplier<RotorMountBlockEntity> find = () -> level.getBlockEntity(pos) instanceof final RotorMountBlockEntity found
                 && found.isAssembled() && SubLevelContainer.getContainer(level).getSubLevel(found.getSubLevelID()) != null ? found : null;
         helper.onEachTick(() -> {
             state[1]++;
@@ -300,7 +259,7 @@ public final class BladeCollisionGameTests {
                 case 0 -> {
                     level.setChunkForced(cx, cz, true);
                     level.getChunk(cx, cz);
-                    level.setBlock(pos, AeroRegistry.COMPACT_ROTOR_BEARING.get().defaultBlockState().setValue(SwivelBearingBlock.FACING, Direction.UP), 3);
+                    level.setBlock(pos, AeroRegistry.ROTOR_MOUNT.get().defaultBlockState().setValue(SwivelBearingBlock.FACING, Direction.UP), 3);
                     for (final Direction side : Direction.Plane.HORIZONTAL) {
                         for (int r = 1; r <= 4; r++) {
                             level.setBlock(pos.relative(side, r), LinkageGameTests.sail(), 3);
@@ -312,7 +271,7 @@ public final class BladeCollisionGameTests {
                     state[1] = 0;
                 }
                 case 1 -> {
-                    final SwivelPropellerBearingBlockEntity bearing = find.get();
+                    final RotorMountBlockEntity bearing = find.get();
                     if (bearing != null && Math.abs(bearing.getRotorRpm()) > 250.0) {
                         wallAround(pos, 4).forEach(at -> level.setBlock(at, Blocks.STONE.defaultBlockState(), 2));
                         Cost.take();
@@ -326,7 +285,7 @@ public final class BladeCollisionGameTests {
                 case 2 -> {
                     if (state[1] == 60) {
                         costs[0] = Cost.take();
-                        final SwivelPropellerBearingBlockEntity bearing = find.get();
+                        final RotorMountBlockEntity bearing = find.get();
                         helper.assertTrue(bearing != null && Math.abs(bearing.getRotorRpm()) > 250.0, "the rotor should turn in the stone");
                         level.setChunkForced(cx, cz, false);
                         state[0] = 3;
@@ -354,7 +313,7 @@ public final class BladeCollisionGameTests {
                     }
                 }
                 default -> {
-                    final SwivelPropellerBearingBlockEntity bearing = find.get();
+                    final RotorMountBlockEntity bearing = find.get();
                     if (bearing != null && state[1] > 30) {
                         slowest[0] = Math.min(slowest[0], Math.abs(bearing.getRotorRpm()));
                     }
@@ -367,21 +326,13 @@ public final class BladeCollisionGameTests {
                         helper.assertTrue(bearing != null && partsOf(level, bearing).stream().allMatch(RotorColliders::isHidden), "the rotor should be back and touch nothing");
                         helper.assertTrue(slowest[0] > 250.0 && slowest[0] < 1000.0, "the rotor should turn on, " + slowest[0]);
                         helper.assertTrue(after == 0, "nothing should be hit after loading, " + after + " sounds at " + pos + ": " + costs[1].heard);
-                        SubLevelContainer.getContainer(level).removeSubLevel(SubLevelContainer.getContainer(level).getSubLevel(rotor[0]), SubLevelRemovalReason.REMOVED);
+                        partsOf(level, bearing).forEach(part -> SubLevelContainer.getContainer(level).removeSubLevel(part, SubLevelRemovalReason.REMOVED));
                         level.setChunkForced(cx, cz, false);
                         helper.succeed();
                     }
                 }
             }
         });
-    }
-
-    private static void blades(final GameTestHelper helper, final BlockPos hub, final int length) {
-        for (final Direction side : Direction.Plane.HORIZONTAL) {
-            for (int r = 1; r <= length; r++) {
-                helper.setBlock(hub.relative(side, r), LinkageGameTests.sail());
-            }
-        }
     }
 
     /**

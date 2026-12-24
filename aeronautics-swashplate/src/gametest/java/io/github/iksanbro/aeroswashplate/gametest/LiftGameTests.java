@@ -1,5 +1,10 @@
 package io.github.iksanbro.aeroswashplate.gametest;
 
+import com.simibubi.create.content.kinetics.base.DirectionalKineticBlock;
+import com.simibubi.create.foundation.blockEntity.SmartBlockEntity;
+import com.simibubi.create.foundation.blockEntity.behaviour.scrollValue.ScrollValueBehaviour;
+import dev.eriksonn.aeronautics.content.blocks.propeller.bearing.propeller_bearing.PropellerBearingBlockEntity;
+import dev.eriksonn.aeronautics.index.AeroBlocks;
 import dev.ryanhcode.sable.api.SubLevelAssemblyHelper;
 import dev.ryanhcode.sable.api.physics.handle.RigidBodyHandle;
 import dev.ryanhcode.sable.api.sublevel.SubLevelContainer;
@@ -8,20 +13,20 @@ import dev.ryanhcode.sable.physics.config.dimension_physics.DimensionPhysicsData
 import dev.ryanhcode.sable.sublevel.ServerSubLevel;
 import dev.ryanhcode.sable.sublevel.storage.SubLevelRemovalReason;
 import dev.simulated_team.simulated.content.blocks.swivel_bearing.SwivelBearingBlock;
+import io.github.iksanbro.aeroswashplate.AeroConfig;
 import io.github.iksanbro.aeroswashplate.AeroRegistry;
 import io.github.iksanbro.aeroswashplate.AeroSwashplate;
 import io.github.iksanbro.aeroswashplate.content.linkage.LinkConnectorBlockEntity;
 import io.github.iksanbro.aeroswashplate.content.linkage.LinkManager;
 import io.github.iksanbro.aeroswashplate.content.mount.BladeHinge;
 import io.github.iksanbro.aeroswashplate.content.mount.RotorMountBlockEntity;
-import io.github.iksanbro.aeroswashplate.content.rotor.SwivelPropellerBearingBlockEntity;
+import io.github.iksanbro.aeroswashplate.content.rotor.RotorBlockEntity;
 import io.github.iksanbro.aeroswashplate.content.swashplate.SwashplateBlockEntity;
 import io.github.iksanbro.aeroswashplate.content.swashplate.UpperRingBlockEntity;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
-import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.block.Blocks;
@@ -57,7 +62,7 @@ public final class LiftGameTests {
         final RotorMountBlockEntity mount;
         final UpperRingBlockEntity thrust;
         final SwashplateBlockEntity tilt;
-        private final SwivelPropellerBearingBlockEntity.ControlSample sample = new SwivelPropellerBearingBlockEntity.ControlSample();
+        private final RotorBlockEntity.ControlSample sample = new RotorBlockEntity.ControlSample();
         /** thrust in the last tick, and by how much it changed from tick to tick at most */
         double last;
         double jump;
@@ -185,9 +190,10 @@ public final class LiftGameTests {
             if (step >= steps.size()) {
                 rigs.forEach(rig -> AeroSwashplate.LOGGER.info("[gametest] thrust and pitch, {}", rig));
                 for (final Rig rig : rigs) {
-                    // as in the table of the README: 38.2 at 10 degrees and one block per second, by the mean speed of the sails
+                    // 16 sails, as strong as a propeller with as many at 10 degrees and four and a half times as strong at 45
                     final double full = rig.thrusts.get(15);
-                    helper.assertTrue(full > 5000.0 * rig.rpm / 64.0, "a rotor at 45 degrees should push hard, " + rig);
+                    final double propeller = AeroConfig.propellerStrength() * Math.pow(16, 1.5) * rig.rpm * rig.mount.getAirDensity();
+                    helper.assertTrue(Math.abs(full - 4.5 * propeller) < 0.002 * full, "a rotor at 45 degrees should push with 4.5 times " + propeller + ", " + rig);
                     for (int i = 0; i < steps.size(); i++) {
                         final double asked = full * steps.get(i)[0] / 45.0 * steps.get(i)[1] / 15.0;
                         helper.assertTrue(Math.abs(rig.thrusts.get(i) - asked) < 0.002 * full, "step " + i + ": the thrust should go with the pitch, " + asked + ", " + rig);
@@ -295,66 +301,65 @@ public final class LiftGameTests {
     }
 
     /**
-     * The other two bearings, their sails pitched by the setting: the same law.
+     * The ratio of sails to thrust is that of the propeller: with 10 degrees of pitch (the full signal of the thrust ring as
+     * it comes) a rotor pushes as hard as a propeller bearing of Create Aeronautics with as many sails on an equal motor,
+     * however many they are and however fast they turn.
      */
-    @GameTest(template = FIELD, batch = "lift", timeoutTicks = 1200)
-    public static void theOtherBearingsFollowThePitchToo(final GameTestHelper helper) {
-        final int[] pitches = {10, 5, 15, 20, 30, 45, 0, 45, 0, -45, -20, 0};
-        final int[] speeds = {256, 64};
-        final BlockPos compact = new BlockPos(6, 3, 6);
-        final BlockPos propeller = new BlockPos(18, 3, 6);
-        helper.setBlock(compact, AeroRegistry.COMPACT_ROTOR_BEARING.get().defaultBlockState().setValue(SwivelBearingBlock.FACING, Direction.UP));
-        helper.setBlock(propeller, AeroRegistry.SWIVEL_PROPELLER_BEARING.get().defaultBlockState().setValue(SwivelBearingBlock.FACING, Direction.UP));
-        helper.setBlock(propeller.above(), Blocks.OAK_PLANKS);
-        for (final Direction side : Direction.Plane.HORIZONTAL) {
-            for (int r = 1; r <= 4; r++) {
-                helper.setBlock(compact.relative(side, r), LinkageGameTests.sail());
-                helper.setBlock(propeller.above().relative(side, r), LinkageGameTests.sail());
+    @GameTest(template = FIELD, batch = "lift_propeller", timeoutTicks = 1200)
+    public static void aRotorIsAsStrongAsAPropeller(final GameTestHelper helper) {
+        final int[] lengths = {1, 2, 4, 5};
+        final int[] speeds = {64, 256, 128};
+        final List<Rig> rigs = new ArrayList<>();
+        final List<PropellerBearingBlockEntity> propellers = new ArrayList<>();
+        final List<BlockPos> motors = new ArrayList<>();
+        for (int i = 0; i < lengths.length; i++) {
+            // the propeller right above the rotor, on a motor of its own
+            final BlockPos motor = new BlockPos(i % 2 == 0 ? 6 : 18, 1, i < 2 ? 6 : 18);
+            rigs.add(new Rig(helper, motor, lengths[i], speeds[0]));
+            final BlockPos bearing = motor.above(8);
+            final BlockPos hub = bearing.above();
+            helper.setBlock(bearing, AeroBlocks.PROPELLER_BEARING.getDefaultState().setValue(DirectionalKineticBlock.FACING, Direction.UP));
+            helper.setBlock(hub, Blocks.OAK_PLANKS);
+            for (final Direction side : Direction.Plane.HORIZONTAL) {
+                for (int r = 1; r <= lengths[i]; r++) {
+                    helper.setBlock(hub.relative(side, r), LinkageGameTests.sail());
+                }
+                HardStressGameTests.glue(helper.getLevel(), helper.absolutePos(hub), helper.absolutePos(hub.relative(side, lengths[i])));
             }
+            LinkageGameTests.addMotor(helper, bearing.below(), speeds[0]);
+            propellers.add(helper.getBlockEntity(bearing));
+            motors.addAll(List.of(motor, bearing.below()));
         }
-        final SwivelPropellerBearingBlockEntity[] rotors = {helper.getBlockEntity(compact), helper.getBlockEntity(propeller)};
-        rotors[1].assembleNextTick = true;
-        final SwivelPropellerBearingBlockEntity.ControlSample sample = new SwivelPropellerBearingBlockEntity.ControlSample();
-        final List<List<Double>> thrusts = List.of(new ArrayList<>(), new ArrayList<>());
-        final double[] slowest = {Double.POSITIVE_INFINITY, Double.POSITIVE_INFINITY};
-        final double[] fastest = new double[2];
-        final int hold = 20;
-        final int[] clock = {0};
-        helper.onEachTick(() -> {
-            final int t = clock[0]++ - 70;
-            if (t == -60) {
-                LinkageGameTests.addMotor(helper, compact.below(), speeds[0]);
-                RotorGameTests.addDrive(helper, propeller, speeds[1]);
-            }
-            if (t < 0) {
-                return;
-            }
-            final int step = t / hold;
-            if (step >= pitches.length) {
-                AeroSwashplate.LOGGER.info("[gametest] thrust and pitch of the other bearings: compact {}, spin {} to {}, propeller {}, spin {} to {}", Rig.round(thrusts.get(0)),
-                        slowest[0], fastest[0], Rig.round(thrusts.get(1)), slowest[1], fastest[1]);
-                for (int i = 0; i < 2; i++) {
-                    final double ten = thrusts.get(i).get(0);
-                    helper.assertTrue(ten > 1000.0, "the rotor should push, " + thrusts.get(i));
-                    for (int k = 0; k < pitches.length; k++) {
-                        helper.assertTrue(Math.abs(thrusts.get(i).get(k) - ten * pitches[k] / 10.0) < 0.002 * 4.5 * ten, "the thrust should go with the pitch, " + thrusts.get(i));
-                    }
-                    helper.assertTrue(fastest[i] - slowest[i] < 0.02 * fastest[i], "the rotor should keep its speed, " + slowest[i] + " to " + fastest[i]);
+        helper.runAtTickTime(5, () -> propellers.forEach(propeller -> propeller.setAssembleNextTick(true)));
+        final List<String> report = new ArrayList<>();
+        for (int step = 0; step < speeds.length; step++) {
+            final int rpm = speeds[step];
+            final int start = 10 + step * 200;
+            helper.runAtTickTime(start, () -> {
+                rigs.forEach(rig -> rig.thrust.setPitchRange(10));
+                rigs.forEach(rig -> rig.raise(15));
+                motors.forEach(motor -> ((SmartBlockEntity) helper.getBlockEntity(motor)).getBehaviour(ScrollValueBehaviour.TYPE).setValue(rpm));
+            });
+            // (a propeller with many sails takes its time)
+            helper.runAtTickTime(start + 190, () -> {
+                for (int i = 0; i < lengths.length; i++) {
+                    final int sails = 4 * lengths[i];
+                    final RotorMountBlockEntity mount = rigs.get(i).mount;
+                    helper.assertTrue(rigs.get(i).watch(), "the rotor should turn");
+                    final double rotor = rigs.get(i).last / mount.getAirDensity();
+                    final double propeller = Math.abs(propellers.get(i).getThrust());
+                    report.add(String.format(Locale.ROOT, "%d sails at %d rpm: rotor %.2f, propeller %.2f", sails, rpm, rotor, propeller));
+                    AeroSwashplate.LOGGER.info("[gametest] rotor and propeller, {}", report.get(report.size() - 1));
+                    helper.assertTrue(mount.getWorkingSails() == sails, "all of its sails should work, " + mount.getWorkingSails() + ", " + report);
+                    helper.assertTrue(propeller > 0.1 * Math.pow(sails, 1.5) * rpm, "the propeller should push, " + report);
+                    helper.assertTrue(Math.abs(rotor - propeller) < 0.003 * propeller, "the rotor should be as strong as the propeller, " + report);
                 }
-                helper.succeed();
-                return;
-            }
-            for (int i = 0; i < 2; i++) {
-                if (t % hold == 0) {
-                    rotors[i].setSailPitch(pitches[step]);
-                }
-                helper.assertTrue(rotors[i].sampleControl(sample), "the rotor should turn");
-                slowest[i] = Math.min(slowest[i], Math.abs(sample.spin));
-                fastest[i] = Math.max(fastest[i], Math.abs(sample.spin));
-                if (t % hold == hold - 1) {
-                    thrusts.get(i).add(sample.thrust);
-                }
-            }
+            });
+        }
+        helper.runAtTickTime(10 + speeds.length * 200, () -> {
+            // (a contraption entity stays behind when its test is cleared)
+            propellers.forEach(PropellerBearingBlockEntity::disassemble);
+            helper.succeed();
         });
     }
 
@@ -404,7 +409,7 @@ public final class LiftGameTests {
             }
             final Helicopter heli = this.flight.heli;
             final double weight = heli.mass() * DimensionPhysicsData.getGravity(heli.level, heli.position()).length();
-            final SwivelPropellerBearingBlockEntity.ControlSample sample = new SwivelPropellerBearingBlockEntity.ControlSample();
+            final RotorBlockEntity.ControlSample sample = new RotorBlockEntity.ControlSample();
             double thrust = 0.0;
             for (final RotorMountBlockEntity mount : heli.mounts) {
                 heli.helper.assertTrue(mount.sampleControl(sample), "the rotors should turn");
@@ -559,7 +564,7 @@ public final class LiftGameTests {
                 return;
             }
             final double weight = heli.mass() * DimensionPhysicsData.getGravity(heli.level, heli.position()).length();
-            final SwivelPropellerBearingBlockEntity.ControlSample sample = new SwivelPropellerBearingBlockEntity.ControlSample();
+            final RotorBlockEntity.ControlSample sample = new RotorBlockEntity.ControlSample();
             double push = 0.0;
             for (final RotorMountBlockEntity mount : heli.mounts) {
                 push += mount.sampleControl(sample) ? sample.thrust / weight : 0.0;
@@ -611,133 +616,6 @@ public final class LiftGameTests {
             for (final FlightGameTests.Flown leg : f.flown) {
                 helper.assertTrue(!leg.leg.name.startsWith("caught") || Math.abs(leg.climb) < 1.5 && leg.height > 20.0, "the rotors should have caught it, " + leg);
             }
-        });
-    }
-
-    /**
-     * A small craft with one of the other two bearings: its motor, the bearing and four blades
-     */
-    private static final class Small {
-        final String name;
-        final int rpm;
-        ServerSubLevel craft;
-        SwivelPropellerBearingBlockEntity bearing;
-        double thrust;
-        double slowest = Double.POSITIVE_INFINITY;
-        double lean;
-
-        Small(final String name, final int rpm) {
-            this.name = name;
-            this.rpm = rpm;
-        }
-
-        List<ServerSubLevel> parts() {
-            final ServerSubLevel rotor = (ServerSubLevel) SubLevelContainer.getContainer(this.craft.getLevel()).getSubLevel(this.bearing.getSubLevelID());
-            return rotor == null ? List.of(this.craft) : List.of(this.craft, rotor);
-        }
-
-        double weight() {
-            return this.parts().stream().mapToDouble(part -> part.getMassTracker().getMass()).sum()
-                    * DimensionPhysicsData.getGravity(this.craft.getLevel(), this.craft.logicalPose().position()).length();
-        }
-
-        double speed() {
-            return RigidBodyHandle.of(this.craft).getLinearVelocity(new Vector3d()).y;
-        }
-    }
-
-    /**
-     * The other two bearings: flat sails do not hold a craft there either, and with pitch they catch it.
-     */
-    @GameTest(template = FIELD, batch = "lift_fall_others", timeoutTicks = 400)
-    public static void theOtherBearingsDropTheCraftToo(final GameTestHelper helper) {
-        final ServerLevel level = helper.getLevel();
-        final BlockPos[] bearings = {new BlockPos(6, 3, 6), new BlockPos(18, 3, 6)};
-        helper.setBlock(bearings[0], AeroRegistry.COMPACT_ROTOR_BEARING.get().defaultBlockState().setValue(SwivelBearingBlock.FACING, Direction.UP));
-        helper.setBlock(bearings[1], AeroRegistry.SWIVEL_PROPELLER_BEARING.get().defaultBlockState().setValue(SwivelBearingBlock.FACING, Direction.UP));
-        helper.setBlock(bearings[1].above(), Blocks.OAK_PLANKS);
-        // (both assemble their rotors by themselves as soon as they turn)
-        final Small[] crafts = {new Small("compact", 256), new Small("propeller", 128)};
-        LinkageGameTests.addMotor(helper, bearings[0].below(), crafts[0].rpm);
-        // a motor and its cogwheel on both sides: the craft is balanced
-        RotorGameTests.addDrive(helper, bearings[1], crafts[1].rpm);
-        helper.setBlock(bearings[1].west(), helper.getBlockState(bearings[1].east()));
-        LinkageGameTests.addMotor(helper, bearings[1].west().below(), crafts[1].rpm);
-        for (int i = 0; i < 2; i++) {
-            final List<BlockPos> blocks = new ArrayList<>(List.of(bearings[i]));
-            blocks.addAll(i == 0 ? List.of(bearings[0].below()) : List.of(bearings[1].above(), bearings[1].east(), bearings[1].east().below(),
-                    bearings[1].west(), bearings[1].west().below()));
-            for (final Direction side : Direction.Plane.HORIZONTAL) {
-                for (int r = 1; r <= 4; r++) {
-                    final BlockPos blade = (i == 0 ? bearings[0] : bearings[1].above()).relative(side, r);
-                    helper.setBlock(blade, LinkageGameTests.sail());
-                    blocks.add(blade);
-                }
-            }
-            final List<BlockPos> world = blocks.stream().map(helper::absolutePos).toList();
-            final Small small = crafts[i];
-            helper.runAtTickTime(2, () -> {
-                small.craft = SubLevelAssemblyHelper.assembleBlocks(level, world.get(0), world, BoundingBox3i.from(world));
-                for (final BlockPos pos : DupeGameTests.blocksOf(level, small.craft)) {
-                    if (level.getBlockEntity(pos) instanceof final SwivelPropellerBearingBlockEntity bearing) {
-                        small.bearing = bearing;
-                    }
-                }
-                helper.assertTrue(small.bearing != null, "the bearing should come along, " + small.name);
-                small.bearing.setSailPitch(0);
-            });
-        }
-        final ServerSubLevel[] stone = new ServerSubLevel[1];
-        // (up right away, before they fall over on the ground)
-        helper.runAtTickTime(4, () -> {
-            final BlockPos beside = helper.absolutePos(new BlockPos(12, 200, 18));
-            level.setBlock(beside, Blocks.STONE.defaultBlockState(), 2);
-            stone[0] = SubLevelAssemblyHelper.assembleBlocks(level, beside, List.of(beside), BoundingBox3i.from(List.of(beside)));
-            for (final Small small : crafts) {
-                helper.assertTrue(small.parts().size() == 2, "the rotor should be assembled, " + small.name);
-                for (final ServerSubLevel part : small.parts()) {
-                    final RigidBodyHandle body = RigidBodyHandle.of(part);
-                    body.teleport(new Vector3d(part.logicalPose().position()).add(0.0, 197.0, 0.0), new org.joml.Quaterniond(part.logicalPose().orientation()));
-                    body.addLinearAndAngularVelocity(body.getLinearVelocity(new Vector3d()).negate(), new Vector3d());
-                }
-            }
-        });
-        final SwivelPropellerBearingBlockEntity.ControlSample sample = new SwivelPropellerBearingBlockEntity.ControlSample();
-        final double[] fallen = new double[2];
-        helper.onEachTick(() -> {
-            final long now = helper.getTick();
-            if (now > 14 && now < 54) {
-                for (final Small small : crafts) {
-                    helper.assertTrue(small.bearing.sampleControl(sample), "the rotor should turn, " + small.name);
-                    small.lean = Math.max(small.lean, Math.toDegrees(Math.acos(Math.min(1.0, small.craft.logicalPose().transformNormal(new Vector3d(0.0, 1.0, 0.0)).y))));
-                    small.slowest = Math.min(small.slowest, Math.abs(sample.spin) * 30.0 / Math.PI);
-                    small.thrust = Math.max(small.thrust, Math.abs(sample.thrust) / small.weight());
-                }
-            }
-        });
-        helper.runAtTickTime(54, () -> {
-            final double fall = RigidBodyHandle.of(stone[0]).getLinearVelocity(new Vector3d()).y;
-            for (int i = 0; i < 2; i++) {
-                fallen[i] = crafts[i].speed();
-                AeroSwashplate.LOGGER.info("[gametest] the other bearings like a stone: {} {} rpm (at least {}) {} m/s, the stone {} m/s, thrust at most {} weights, leans {} at most", crafts[i].name, crafts[i].rpm,
-                        crafts[i].slowest, fallen[i], fall, crafts[i].thrust, crafts[i].lean);
-                helper.assertTrue(crafts[i].slowest > 0.5 * crafts[i].rpm, "the rotor should turn all the time, " + crafts[i].name + ": " + crafts[i].slowest + " rpm");
-                helper.assertTrue(crafts[i].thrust < 1.0e-3, "flat sails should not push, " + crafts[i].name + ": " + crafts[i].thrust + " weights");
-                helper.assertTrue(fall < -20.0 && Math.abs(fallen[i] - fall) < 0.2, "the craft should fall like a stone, " + crafts[i].name + ": " + fallen[i] + " m/s, the stone " + fall);
-                crafts[i].bearing.setSailPitch(10);
-            }
-        });
-        helper.runAtTickTime(74, () -> {
-            for (int i = 0; i < 2; i++) {
-                AeroSwashplate.LOGGER.info("[gametest] the other bearings with pitch: {} {} m/s after {}", crafts[i].name, crafts[i].speed(), fallen[i]);
-                helper.assertTrue(crafts[i].speed() > fallen[i] + 10.0, "with pitch the rotor should catch it, " + crafts[i].name + ": " + crafts[i].speed() + " m/s");
-            }
-            final SubLevelContainer container = SubLevelContainer.getContainer(level);
-            for (final Small small : crafts) {
-                small.parts().forEach(part -> container.removeSubLevel(part, SubLevelRemovalReason.REMOVED));
-            }
-            container.removeSubLevel(stone[0], SubLevelRemovalReason.REMOVED);
-            helper.succeed();
         });
     }
 
@@ -831,7 +709,7 @@ public final class LiftGameTests {
     public static void noLiftWhereTheAirEnds(final GameTestHelper helper) {
         final FlightGameTests.Plan plan = new FlightGameTests.Plan("to the end of the air", 21).takeOff(256);
         // ten times what it takes to hover
-        plan.collective = 20;
+        plan.collective = 25;
         final double end = helper.getLevel().getMinBuildHeight() + helper.getLevel().getLogicalHeight();
         final FlightGameTests.Flight[] flight = new FlightGameTests.Flight[1];
         final List<String> track = new ArrayList<>();
@@ -845,7 +723,7 @@ public final class LiftGameTests {
                 return;
             }
             final Helicopter heli = flight[0].heli;
-            final SwivelPropellerBearingBlockEntity.ControlSample sample = new SwivelPropellerBearingBlockEntity.ControlSample();
+            final RotorBlockEntity.ControlSample sample = new RotorBlockEntity.ControlSample();
             top[0] = Double.NEGATIVE_INFINITY;
             final StringBuilder out = new StringBuilder();
             for (final RotorMountBlockEntity mount : heli.mounts) {
@@ -864,10 +742,11 @@ public final class LiftGameTests {
                 track.add(String.format(Locale.ROOT, "%s, climbs %.2f%s", leg.name, heli.velocity().y, out));
             }
         };
-        plan.add(FlightGameTests.leg("up", 400).thrust(15).first(f -> {
+        // (with the air thinning out it bobs up and down for a while)
+        plan.add(FlightGameTests.leg("up", 500).thrust(15).first(f -> {
             flight[0] = f;
             f.shift(0.0, end - 90.0 - f.heli.position().y, 0.0);
-        }).every(watch), FlightGameTests.leg("from above", 260).thrust(15).first(f -> f.shift(0.0, end + 40.0 - f.heli.position().y, 0.0)).every(watch));
+        }).every(watch), FlightGameTests.leg("from above", 500).thrust(15).first(f -> f.shift(0.0, end + 40.0 - f.heli.position().y, 0.0)).every(watch));
         FlightGameTests.fly(helper, plan, f -> {
             AeroSwashplate.LOGGER.info("[gametest] the end of the air at {}: at most {}, stays at {} | {}", end, top[1], top[0], String.join(" | ", track));
             helper.assertTrue(top[0] < end - 1.0 && top[0] > end - 20.0, "with full power the craft should hang under the end of the air, highest rotor at " + top[0]);

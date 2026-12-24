@@ -181,20 +181,6 @@ public class AnalogBearingBlockEntity extends SwivelBearingBlockEntity implement
     }
 
     /**
-     * @param degrees angle at a difference of a full signal
-     */
-    public void setRange(final int degrees) {
-        this.range.setValue(degrees);
-    }
-
-    /**
-     * @param degreesPerSecond how fast the plate turns at most, in steps of 10
-     */
-    public void setTurningSpeed(final int degreesPerSecond) {
-        this.speed.setValue(degreesPerSecond / SPEED_STEP);
-    }
-
-    /**
      * @return whether the signals changed
      */
     private boolean readSignals(final Level level) {

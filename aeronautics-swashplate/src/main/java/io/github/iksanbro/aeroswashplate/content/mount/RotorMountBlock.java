@@ -1,12 +1,22 @@
 package io.github.iksanbro.aeroswashplate.content.mount;
 
+import com.simibubi.create.content.kinetics.base.IRotate;
+import dev.ryanhcode.sable.api.block.BlockSubLevelCollisionShape;
+import dev.simulated_team.simulated.content.blocks.swivel_bearing.SwivelBearingBlock;
 import dev.simulated_team.simulated.content.blocks.swivel_bearing.SwivelBearingBlockEntity;
 import io.github.iksanbro.aeroswashplate.AeroRegistry;
-import io.github.iksanbro.aeroswashplate.content.compact.CompactRotorBearingBlock;
+import io.github.iksanbro.aeroswashplate.foundation.AeroBearing;
+import io.github.iksanbro.aeroswashplate.foundation.NoCogwheel;
 import net.createmod.catnip.math.VoxelShaper;
+import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
+import net.minecraft.world.item.context.BlockPlaceContext;
+import net.minecraft.world.level.BlockGetter;
+import net.minecraft.world.level.LevelReader;
 import net.minecraft.world.level.block.entity.BlockEntityType;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.phys.shapes.CollisionContext;
+import net.minecraft.world.phys.shapes.Shapes;
 import net.minecraft.world.phys.shapes.VoxelShape;
 
 /**
@@ -14,7 +24,7 @@ import net.minecraft.world.phys.shapes.VoxelShape;
  * Once assembled, the casing core with the shaft stays in the body; only the hub around it (the corner posts and the
  * four bearing plates) turns with the rotor.
  */
-public class RotorMountBlock extends CompactRotorBearingBlock {
+public class RotorMountBlock extends SwivelBearingBlock implements AeroBearing, BlockSubLevelCollisionShape {
     /**
      * The core: narrow enough that the turning corner posts and plates never reach it
      */
@@ -25,8 +35,37 @@ public class RotorMountBlock extends CompactRotorBearingBlock {
     }
 
     @Override
-    protected VoxelShape assembledShape(final BlockState state) {
-        return CORE.get(state.getValue(FACING));
+    public BlockState getStateForPlacement(final BlockPlaceContext context) {
+        // the axis goes along the clicked face, like a shaft: placed on top of a shaft it continues it
+        final Direction facing = context.getPlayer() != null && context.getPlayer().isShiftKeyDown()
+                ? context.getClickedFace().getOpposite()
+                : context.getClickedFace();
+        return this.defaultBlockState().setValue(FACING, facing);
+    }
+
+    @Override
+    protected VoxelShape getShape(final BlockState state, final BlockGetter level, final BlockPos pos, final CollisionContext context) {
+        return shape(state);
+    }
+
+    @Override
+    public VoxelShape getSubLevelCollisionShape(final BlockGetter level, final BlockState state) {
+        return shape(state);
+    }
+
+    private static VoxelShape shape(final BlockState state) {
+        return state.getValue(ASSEMBLED) ? CORE.get(state.getValue(FACING)) : Shapes.block();
+    }
+
+    @Override
+    public boolean hasShaftTowards(final LevelReader level, final BlockPos pos, final BlockState state, final Direction face) {
+        // the shaft goes straight through, assembled or not
+        return face.getAxis() == state.getValue(FACING).getAxis();
+    }
+
+    @Override
+    public IRotate getExtraKineticsRotationConfiguration() {
+        return NoCogwheel.INSTANCE;
     }
 
     @Override

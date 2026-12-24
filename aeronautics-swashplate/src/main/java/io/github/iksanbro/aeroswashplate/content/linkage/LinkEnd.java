@@ -22,10 +22,6 @@ public record LinkEnd(Kind kind, UUID id, BlockPos offset, float azimuth) {
         CONNECTOR, RING
     }
 
-    public LinkEnd withOffset(final BlockPos newOffset) {
-        return new LinkEnd(this.kind, this.id, newOffset, this.azimuth);
-    }
-
     public LinkEnd withAzimuth(final float newAzimuth) {
         return new LinkEnd(this.kind, this.id, this.offset, newAzimuth);
     }

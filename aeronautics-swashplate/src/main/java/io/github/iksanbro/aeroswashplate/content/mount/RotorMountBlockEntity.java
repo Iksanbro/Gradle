@@ -1,7 +1,11 @@
 package io.github.iksanbro.aeroswashplate.content.mount;
 
+import com.simibubi.create.api.stress.BlockStressValues;
 import com.simibubi.create.content.contraptions.AssemblyException;
 import com.simibubi.create.content.contraptions.glue.SuperGlueEntity;
+import com.simibubi.create.content.kinetics.base.KineticBlockEntity;
+import com.simibubi.create.foundation.blockEntity.behaviour.BlockEntityBehaviour;
+import com.simibubi.create.foundation.blockEntity.behaviour.scrollValue.ScrollOptionBehaviour;
 import dev.ryanhcode.sable.Sable;
 import dev.ryanhcode.sable.api.SubLevelAssemblyHelper;
 import dev.ryanhcode.sable.api.physics.PhysicsPipeline;
@@ -14,6 +18,7 @@ import dev.ryanhcode.sable.sublevel.SubLevel;
 import dev.ryanhcode.sable.sublevel.plot.ServerLevelPlot;
 import dev.ryanhcode.sable.sublevel.system.SubLevelPhysicsSystem;
 import dev.simulated_team.simulated.content.blocks.swivel_bearing.SwivelBearingBlock;
+import dev.simulated_team.simulated.content.blocks.swivel_bearing.SwivelBearingBlockEntity;
 import dev.simulated_team.simulated.content.blocks.swivel_bearing.link_block.SwivelBearingPlateBlock;
 import dev.simulated_team.simulated.content.blocks.swivel_bearing.link_block.SwivelBearingPlateBlockEntity;
 import dev.simulated_team.simulated.content.entities.honey_glue.HoneyGlueEntity;
@@ -21,18 +26,20 @@ import dev.simulated_team.simulated.index.SimSoundEvents;
 import dev.simulated_team.simulated.util.SimAssemblyHelper;
 import io.github.iksanbro.aeroswashplate.AeroRegistry;
 import io.github.iksanbro.aeroswashplate.AeroSwashplate;
-import net.minecraft.ChatFormatting;
-import net.minecraft.network.chat.Component;
-import io.github.iksanbro.aeroswashplate.content.compact.CompactAssemblyContraption;
-import io.github.iksanbro.aeroswashplate.content.compact.CompactRotorBearingBlockEntity;
+import io.github.iksanbro.aeroswashplate.content.rotor.RotorBlockEntity;
+import io.github.iksanbro.aeroswashplate.foundation.PlateLinks;
 import io.github.iksanbro.aeroswashplate.mixin.SimAssemblyHelperInvoker;
 import io.github.iksanbro.aeroswashplate.mixin.SwivelBearingBlockEntityAccessor;
 import it.unimi.dsi.fastutil.objects.ObjectArrayList;
-import com.simibubi.create.foundation.blockEntity.behaviour.BlockEntityBehaviour;
+import net.minecraft.ChatFormatting;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
+import net.minecraft.core.HolderLookup;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.sounds.SoundSource;
+import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.Level;
@@ -42,6 +49,8 @@ import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import org.jetbrains.annotations.Nullable;
+import org.joml.Matrix3d;
+import org.joml.Quaterniond;
 import org.joml.Vector3d;
 import org.joml.Vector3dc;
 
@@ -51,13 +60,50 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
+import java.util.UUID;
 
 /**
- * Rotor mount: the shaft runs through it (both ends) and turns its hub, like a compact rotor bearing. Each of the four
- * other sides is a free bearing: whatever is attached there becomes a blade of its own that can turn about that side.
- * Pitch links from connectors on the blades to a swashplate ring set their angle.
+ * Rotor mount.
+ * <ul>
+ *     <li>A shaft runs straight through the mount along its axis (both ends) and keeps turning whatever is behind.</li>
+ *     <li>The same shaft turns the rotor: its hub follows the angle of the shaft, like a swivel bearing follows its
+ *     cogwheel. The mount assembles when the shaft starts turning (or with an empty hand).</li>
+ *     <li>Each of the four other sides is a free bearing: whatever is attached there becomes a blade of its own that can turn
+ *     about that side. Pitch links from connectors on the blades to a swashplate ring set their angle.</li>
+ *     <li>The rings of the swashplate can sit on either end of the shaft.</li>
+ * </ul>
+ * Internally it is a swivel bearing whose link plate, the {@link RotorMountHubBlock hub}, sits in the rotor at the place of
+ * the mount itself, exactly like Simulated does it. What the blades do in the air is up to {@link RotorBlockEntity}.
  */
-public class RotorMountBlockEntity extends CompactRotorBearingBlockEntity {
+public class RotorMountBlockEntity extends RotorBlockEntity {
+    /**
+     * How fast the rotor follows a change of the shaft speed: from standstill to the speed of the shaft, or from that speed
+     * to a stop, in this many ticks. A rotor that jumped to full speed in one tick would be yanked by its stiff servo, and
+     * the physics would not do that alike for the two rotors of a coaxial pair: the craft would get a kick. Real rotors spin
+     * up gently.
+     */
+    private static final double SPIN_UP_TICKS = 20.0;
+    /**
+     * Speed the rotor is driven at now [RPM], following the shaft
+     */
+    private double rotorSpeed;
+    /**
+     * The shaft speed it follows, and by how much it changes its own in a tick to get there [RPM]
+     */
+    private float followed = Float.NaN;
+    private double change;
+    /**
+     * How far the rotor hangs behind the angle its servo turns it to [deg]
+     */
+    private double servoLag;
+    /**
+     * Just loaded: the servo goes on from where the rotor stands, see {@link #resumeServo}
+     */
+    private boolean resume;
+    /**
+     * While the tooltip is put together, see {@link #getExtraKinetics}
+     */
+    private boolean describing;
     /**
      * The mass of the blades on the craft, and the craft it is given to
      */
@@ -71,8 +117,13 @@ public class RotorMountBlockEntity extends CompactRotorBearingBlockEntity {
     @Override
     public void addBehaviours(final List<BlockEntityBehaviour> behaviours) {
         super.addBehaviours(behaviours);
-        // the blades get their pitch from their links: there are no sails on the hub that a sail pitch could turn
-        behaviours.remove(this.sailPitchBehaviour());
+        // the rotor always holds the angle of the shaft: no locking setting
+        final ScrollOptionBehaviour<SwivelBearingBlockEntity.LockingSetting> locking =
+                ((SwivelBearingBlockEntityAccessor) this).aeroswashplate$getLockedDefaultOption();
+        if (locking != null) {
+            locking.setValue(SwivelBearingBlockEntity.LockingSetting.LOCKED_ALWAYS.ordinal());
+            behaviours.remove(locking);
+        }
     }
 
     /**
@@ -85,54 +136,137 @@ public class RotorMountBlockEntity extends CompactRotorBearingBlockEntity {
                 ? hub : null;
     }
 
+    // ------------------------------------------------------------------------------------------------------------
+    // driven by the shaft
+    // ------------------------------------------------------------------------------------------------------------
+
     @Override
-    protected double bladePitchCorrection(final java.util.UUID blade, final dev.ryanhcode.sable.sublevel.ServerSubLevel rotor,
-                                          final org.joml.Vector3d axisOut) {
-        final RotorMountHubBlockEntity hub = this.getHub();
-        return hub != null ? hub.pitchCorrection(blade, rotor, axisOut) : 0.0;
+    public void tick() {
+        if (this.level != null && !this.level.isClientSide && this.isAssembled()) {
+            this.resumeServo();
+        }
+        super.tick();
+        if (this.level instanceof final ServerLevel serverLevel) {
+            this.turnRotor(serverLevel);
+            this.updateBladeMass();
+        }
+    }
+
+    private void turnRotor(final ServerLevel level) {
+        if (!this.isAssembled()) {
+            this.resume = false;
+            this.rotorSpeed = 0.0;
+            this.followed = Float.NaN;
+            return;
+        }
+        // a hub whose plot came back from disk does not tick at once
+        if (PlateLinks.claimPlate(this) instanceof final RotorMountHubBlockEntity hub) {
+            hub.tickEarly();
+        }
+        final SubLevelPhysicsSystem system = SubLevelPhysicsSystem.get(level);
+        if (system != null && system.getPaused()) {
+            return;
+        }
+
+        // Not limited like the cogwheel of a swivel bearing: the rotor keeps up with any shaft speed of Create
+        final SwivelBearingBlockEntityAccessor self = (SwivelBearingBlockEntityAccessor) this;
+        final float shaft = this.getSpeed();
+        if (shaft != this.followed) {
+            // (by the faster of the two: a shaft that stops takes its rotor along, which else would carry the craft on)
+            this.change = Math.max(1.0, Math.max(Math.abs(shaft), Math.abs(this.rotorSpeed)) / SPIN_UP_TICKS);
+            this.followed = shaft;
+        }
+        this.rotorSpeed += Math.max(-this.change, Math.min(this.change, shaft - this.rotorSpeed));
+        final double speed = this.rotorSpeed;
+        if (speed == 0.0) {
+            return;
+        }
+
+        // the rotor turns with the shaft: right-handed about the positive axis for positive speed, like Create renders it
+        final Direction facing = this.getBlockState().getValue(SwivelBearingBlock.FACING);
+        final double step = convertToAngular((float) speed) * facing.getAxisDirection().getStep();
+        self.aeroswashplate$setTargetAngle((self.aeroswashplate$getTargetAngle() + step) % 360.0);
+        PlateLinks.wakeUp(this);
     }
 
     /**
-     * After every physics step: the blades back where their bearings hold them (see the hub).
+     * A craft can be saved between the tick of its blocks and the step that moves it: the angle the servo turns the rotor to
+     * was then a tick ahead of the rotor (77 degrees at 256 RPM), and after loading the rotor raced after it, with three
+     * times the thrust for a moment. A rotor that was just loaded goes on from the angle it stands at.
      */
-    @Override
-    public void afterPhysicsStep(final double timeStep) {
-        final RotorMountHubBlockEntity hub = this.getHub();
-        if (hub != null) {
-            // the rotor has turned on: the links (and the blades) stand where they are now
-            hub.updateHinges(timeStep);
-            hub.placeBlades(timeStep);
+    private void resumeServo() {
+        final double angle = this.rotorAngleDegrees();
+        if (Double.isNaN(angle)) {
+            return;
+        }
+        final SwivelBearingBlockEntityAccessor self = (SwivelBearingBlockEntityAccessor) this;
+        if (this.resume) {
+            this.resume = false;
+            self.aeroswashplate$setTargetAngle((angle + this.servoLag) % 360.0);
+        } else {
+            this.servoLag = Mth.wrapDegrees(self.aeroswashplate$getTargetAngle() - angle);
         }
     }
 
     @Override
-    protected boolean idealBladeFrame(final java.util.UUID blade, final org.joml.Vector3d rotorAnchorOut,
-                                      final org.joml.Vector3d bladeAnchorOut, final org.joml.Quaterniond rotationOut) {
-        final RotorMountHubBlockEntity hub = this.getHub();
-        return hub != null && hub.idealBladeFrame(blade, rotorAnchorOut, bladeAnchorOut, rotationOut);
+    protected double drivenSpinRate() {
+        if (!this.isAssembled()) {
+            return Double.NaN;
+        }
+        final Direction facing = this.getBlockState().getValue(SwivelBearingBlock.FACING);
+        return Math.toRadians(convertToAngular((float) this.rotorSpeed) * facing.getAxisDirection().getStep() * 20.0);
     }
 
-    /**
-     * The blades only show the rotor turning (the hub carries them along): the craft carries their mass and feels their
-     * air forces and their spin directly.
-     */
     @Override
-    protected boolean loadsOnCraft() {
-        return true;
+    public void onSpeedChanged(final float previousSpeed) {
+        super.onSpeedChanged(previousSpeed);
+        // like the cogwheel of a swivel bearing: a shaft that starts turning assembles the rotor
+        if (this.level != null && !this.level.isClientSide && this.getSpeed() != 0.0f && !this.isAssembled()) {
+            this.assembleNextTick = true;
+        }
+    }
+
+    @Override
+    public float calculateStressApplied() {
+        // the load is on the shaft (a swivel bearing has it on its cogwheel)
+        final float impact = (float) BlockStressValues.getImpact(this.getBlockState().getBlock());
+        this.lastStressApplied = impact;
+        return impact;
+    }
+
+    // ------------------------------------------------------------------------------------------------------------
+    // the blades
+    // ------------------------------------------------------------------------------------------------------------
+
+    @Override
+    protected void collectBlades(final List<UUID> out) {
+        final RotorMountHubBlockEntity hub = this.getHub();
+        if (hub != null) {
+            for (final BladeHinge hinge : hub.getHinges()) {
+                out.add(hinge.blade());
+            }
+        }
+    }
+
+    @Override
+    protected boolean idealBladeFrame(final UUID blade, final Vector3d rotorAnchorOut, final Vector3d bladeAnchorOut,
+                                      final Quaterniond rotationOut) {
+        final RotorMountHubBlockEntity hub = this.getHub();
+        return hub != null && hub.idealBladeFrame(blade, rotorAnchorOut, bladeAnchorOut, rotationOut);
     }
 
     /**
      * The hub turns inside this block, about the axis, by the drive.
      */
     @Override
-    protected boolean craftFrameOfRotor(final ServerSubLevel rotor, final SubLevel body, final org.joml.Quaterniond twistOut,
+    protected boolean craftFrameOfRotor(final ServerSubLevel rotor, final SubLevel body, final Quaterniond twistOut,
                                         final Vector3d rotorCenterOut, final Vector3d craftCenterOut) {
         final BlockPos plate = this.getPlatePos();
         if (plate == null) {
             return false;
         }
         final Direction facing = this.getBlockState().getValue(SwivelBearingBlock.FACING);
-        final org.joml.Quaterniond relative = new org.joml.Quaterniond(body.logicalPose().orientation()).conjugate()
+        final Quaterniond relative = new Quaterniond(body.logicalPose().orientation()).conjugate()
                 .mul(rotor.logicalPose().orientation());
         final double along = relative.x * facing.getStepX() + relative.y * facing.getStepY() + relative.z * facing.getStepZ();
         twistOut.fromAxisAngleRad(facing.getStepX(), facing.getStepY(), facing.getStepZ(), 2.0 * Math.atan2(along, relative.w));
@@ -141,6 +275,43 @@ public class RotorMountBlockEntity extends CompactRotorBearingBlockEntity {
         final BlockPos pos = this.getBlockPos();
         craftCenterOut.set(pos.getX() + 0.5, pos.getY() + 0.5, pos.getZ() + 0.5);
         return true;
+    }
+
+    /**
+     * The blades take the pitch their links give them where the rotor stands now, before the air sees them. At top
+     * speed the rotor turns 38° in a physics step: with the pitch of the step before, the cyclic pitch came a step late,
+     * turned along with each rotor (one way for the lower rotor of a coaxial pair, the other way for the upper one), and
+     * the craft tilted to the side of where it was steered.
+     */
+    @Override
+    protected void measureBlades(final double timeStep) {
+        final RotorMountHubBlockEntity hub = this.getHub();
+        if (hub != null) {
+            hub.updateHinges(timeStep);
+        }
+        super.measureBlades(timeStep);
+    }
+
+    @Override
+    protected void pushCraft(final double timeStep) {
+        super.pushCraft(timeStep);
+        final RotorMountHubBlockEntity hub = this.getHub();
+        if (hub != null) {
+            hub.holdBlades(timeStep);
+        }
+    }
+
+    /**
+     * The blades back where their bearings hold them (see the hub).
+     */
+    @Override
+    protected void afterPhysicsStep(final double timeStep) {
+        final RotorMountHubBlockEntity hub = this.getHub();
+        if (hub != null) {
+            // the rotor has turned on: the links (and the blades) stand where they are now
+            hub.updateHinges(timeStep);
+            hub.placeBlades(timeStep);
+        }
     }
 
     @Override
@@ -153,14 +324,6 @@ public class RotorMountBlockEntity extends CompactRotorBearingBlockEntity {
     protected double carriedHubMoment() {
         final RotorMountHubBlockEntity hub = this.getHub();
         return hub != null ? hub.getBladeHubMoment() : 0.0;
-    }
-
-    @Override
-    public void tick() {
-        super.tick();
-        if (this.getLevel() instanceof ServerLevel) {
-            this.updateBladeMass();
-        }
     }
 
     @Override
@@ -189,12 +352,13 @@ public class RotorMountBlockEntity extends CompactRotorBearingBlockEntity {
         }
         final Direction facing = this.getBlockState().getValue(SwivelBearingBlock.FACING);
         final Vector3d axis = new Vector3d(facing.getStepX(), facing.getStepY(), facing.getStepZ());
-        final BlockPos front = this.getBlockPos().relative(facing);
-        final Vector3d center = new Vector3d(front.getX() + 0.5, front.getY() + 0.5, front.getZ() + 0.5)
+        // (the hub turns inside this block)
+        final BlockPos pos = this.getBlockPos();
+        final Vector3d center = new Vector3d(pos.getX() + 0.5, pos.getY() + 0.5, pos.getZ() + 0.5)
                 .fma(hub.getBladeHeight(), axis);
         final double across = hub.getBladeCrossInertia();
         final double along = hub.getBladeAxialInertia();
-        final org.joml.Matrix3d inertia = new org.joml.Matrix3d().scaling(across);
+        final Matrix3d inertia = new Matrix3d().scaling(across);
         inertia.m00 += (along - across) * axis.x * axis.x;
         inertia.m11 += (along - across) * axis.y * axis.y;
         inertia.m22 += (along - across) * axis.z * axis.z;
@@ -213,33 +377,26 @@ public class RotorMountBlockEntity extends CompactRotorBearingBlockEntity {
         }
     }
 
+    // ------------------------------------------------------------------------------------------------------------
+    // goggles & saving
+    // ------------------------------------------------------------------------------------------------------------
+
     /**
-     * The blades take the pitch their links give them where the rotor stands now, before the air sees them. At top
-     * speed the rotor turns 38° in a physics step: with the pitch of the step before, the cyclic pitch came a step late,
-     * turned along with each rotor (one way for the lower rotor of a coaxial pair, the other way for the upper one), and
-     * the craft tilted to the side of where it was steered.
+     * @return the cogwheel of a swivel bearing. This block has none to be seen, so the goggles do not tell about it.
      */
     @Override
-    protected void measureBlades(final double timeStep) {
-        final RotorMountHubBlockEntity hub = this.getHub();
-        if (hub != null) {
-            hub.updateHinges(timeStep);
-        }
-        super.measureBlades(timeStep);
-    }
-
-    @Override
-    protected void pushCraft(final double timeStep) {
-        super.pushCraft(timeStep);
-        final RotorMountHubBlockEntity hub = this.getHub();
-        if (hub != null) {
-            hub.holdBlades(timeStep);
-        }
+    public @Nullable KineticBlockEntity getExtraKinetics() {
+        return this.describing ? null : super.getExtraKinetics();
     }
 
     @Override
     public boolean addToGoggleTooltip(final List<Component> tooltip, final boolean isPlayerSneaking) {
-        super.addToGoggleTooltip(tooltip, isPlayerSneaking);
+        this.describing = true;
+        try {
+            super.addToGoggleTooltip(tooltip, isPlayerSneaking);
+        } finally {
+            this.describing = false;
+        }
         final RotorMountHubBlockEntity hub = this.getHub();
         if (hub == null || hub.getHinges().isEmpty()) {
             return true;
@@ -260,6 +417,28 @@ public class RotorMountBlockEntity extends CompactRotorBearingBlockEntity {
             }
         }
         return true;
+    }
+
+    @Override
+    protected void write(final CompoundTag tag, final HolderLookup.Provider registries, final boolean clientPacket) {
+        super.write(tag, registries, clientPacket);
+        if (!clientPacket) {
+            tag.putDouble("RotorSpeed", this.rotorSpeed);
+            tag.putDouble("ServoLag", this.servoLag);
+        }
+    }
+
+    @Override
+    protected void read(final CompoundTag tag, final HolderLookup.Provider registries, final boolean clientPacket) {
+        super.read(tag, registries, clientPacket);
+        if (!clientPacket) {
+            // a rotor loaded at speed keeps that speed
+            this.rotorSpeed = tag.getDouble("RotorSpeed");
+            if (tag.contains("ServoLag")) {
+                this.servoLag = tag.getDouble("ServoLag");
+                this.resume = true;
+            }
+        }
     }
 
     // ------------------------------------------------------------------------------------------------------------
@@ -290,7 +469,7 @@ public class RotorMountBlockEntity extends CompactRotorBearingBlockEntity {
                 if (level.getBlockState(start).isAir() || claimed.contains(start)) {
                     continue;
                 }
-                final CompactAssemblyContraption contraption = new CompactAssemblyContraption(pos, facing.getAxis());
+                final BladeAssemblyContraption contraption = new BladeAssemblyContraption(pos, facing.getAxis());
                 contraption.searchMovedStructure(level, start);
                 final List<BlockPos> blocks = new ArrayList<>(contraption.getBlocks());
                 blocks.removeAll(claimed);

@@ -22,8 +22,9 @@ import org.slf4j.Logger;
 /**
  * Create Aeronautics: Swashplate.
  * <p>
- * Adds a propeller bearing built on Simulated's swivel bearing (a physically simulated rotor), a swashplate and blade
- * pitch bearings, so helicopters and drones can be steered with collective and cyclic blade pitch.
+ * Adds the head of a helicopter: a rotor mount with hinged blades (a physically simulated rotor), the rings of a swashplate
+ * and the pitch links between them, so helicopters and drones can be steered with collective and cyclic blade pitch. And an
+ * analog swivel bearing for whatever else has to turn on them.
  */
 @Mod(AeroSwashplate.MOD_ID)
 public final class AeroSwashplate {
@@ -46,18 +47,12 @@ public final class AeroSwashplate {
 
     private static void commonSetup(final FMLCommonSetupEvent event) {
         event.enqueueWork(() -> {
-            BlockStressValues.IMPACTS.register(AeroRegistry.SWIVEL_PROPELLER_BEARING.get(),
-                    () -> AeroConfig.stress(AeroConfig.PROPELLER_BEARING_STRESS, 8.0));
-            BlockStressValues.IMPACTS.register(AeroRegistry.COMPACT_ROTOR_BEARING.get(),
-                    () -> AeroConfig.stress(AeroConfig.COMPACT_BEARING_STRESS, 8.0));
             BlockStressValues.IMPACTS.register(AeroRegistry.ROTOR_MOUNT.get(),
-                    () -> AeroConfig.stress(AeroConfig.COMPACT_BEARING_STRESS, 8.0));
+                    () -> AeroConfig.stress(AeroConfig.ROTOR_MOUNT_STRESS, 8.0));
             BlockStressValues.IMPACTS.register(AeroRegistry.UPPER_RING.get(),
                     () -> AeroConfig.stress(AeroConfig.UPPER_RING_STRESS, 2.0));
             BlockStressValues.IMPACTS.register(AeroRegistry.REPEATER_RING.get(),
                     () -> AeroConfig.stress(AeroConfig.UPPER_RING_STRESS, 2.0));
-            BlockStressValues.IMPACTS.register(AeroRegistry.BLADE_PITCH_BEARING.get(),
-                    () -> AeroConfig.stress(AeroConfig.PITCH_BEARING_STRESS, 2.0));
         });
     }
 

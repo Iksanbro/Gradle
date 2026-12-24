@@ -11,9 +11,8 @@ import org.joml.Vector3dc;
  * <ul>
  *     <li>the speed of the element through the air (mostly {@code omega * r});</li>
  *     <li>its <b>pitch</b>: the angle between the plate and the rotor disk, measured around the radial direction.
- *     This is read from the real, current orientation of the block, so a blade that is physically rotated
- *     (for example by the link of a rotor mount or a blade pitch bearing) changes its lift. A swashplate can add a
- *     virtual pitch to sails that sit on the rotor itself;</li>
+ *     This is read from the real, current orientation of the block, so a blade that is turned (by its pitch link) changes its
+ *     lift;</li>
  *     <li>its speed along the axis against the other blades: when the craft tilts, a blade that goes down lifts more and
  *     one that goes up lifts less, which slows every rocking.</li>
  * </ul>
@@ -31,7 +30,8 @@ import org.joml.Vector3dc;
  * pushed squarely, like any plate.
  * <p>
  * Like Sable's sail lift and Aeronautics' propellers, the force scales <b>linearly</b> with speed (not quadratically),
- * which keeps rotors at different RPM well behaved.
+ * which keeps rotors at different RPM well behaved. How strong a sail is depends on how many the rotor has, so that the whole
+ * rotor is as strong as a propeller with as many ({@link #liftLikeAPropeller}).
  * <p>
  * This holds for sails that the rotor swings around. Blades that stand still are sails like any other on the craft, and the
  * air holds those much less ({@link #rest}).
@@ -138,7 +138,7 @@ public final class BladeElementModel {
          */
         public final Vector3d force = new Vector3d();
         /**
-         * Force component along the thrust reference direction [pN]
+         * Force component along the rotor axis [pN]
          */
         public double thrust;
         /**
@@ -154,12 +154,7 @@ public final class BladeElementModel {
          */
         public double radius;
         /**
-         * Geometric pitch of the plate relative to the rotor disk [rad]. Positive raises the leading edge towards
-         * the thrust reference direction.
-         */
-        public double geometricPitch;
-        /**
-         * Pitch of the element: geometric pitch plus virtual pitch, before the flapping correction [rad]
+         * Pitch of the plate relative to the rotor disk [rad]. Positive raises the leading edge along the rotor axis.
          */
         public double pitch;
         /**
@@ -177,7 +172,6 @@ public final class BladeElementModel {
             this.thrustSlope = 0.0;
             this.thrustPerLift = 0.0;
             this.radius = 0.0;
-            this.geometricPitch = 0.0;
             this.pitch = 0.0;
             this.angleOfAttack = 0.0;
             this.valid = false;
@@ -185,8 +179,30 @@ public final class BladeElementModel {
     }
 
     private static final ThreadLocal<Vector3d[]> SCRATCH = ThreadLocal.withInitial(() -> new Vector3d[]{
-            new Vector3d(), new Vector3d(), new Vector3d(), new Vector3d(), new Vector3d()
+            new Vector3d(), new Vector3d(), new Vector3d(), new Vector3d()
     });
+
+    /**
+     * How strong each sail of a rotor is for the whole rotor to be as strong as a propeller bearing of Create Aeronautics with
+     * as many sails. That one makes
+     * <pre>
+     * thrust = strength * sails^1.5 * RPM
+     * </pre>
+     * wherever its sails are; it cannot turn them. A rotor whose blades all have {@link #REFERENCE_PITCH} makes the same, and
+     * more or less in proportion to its pitch. The sails further out are faster and do more of it.
+     *
+     * @param strength  thrust of a propeller with a single sail at 1 RPM [pN]
+     * @param sails     number of sails of the rotor
+     * @param radiusSum their distances from the rotor axis, added up [m]
+     * @return {@link Params#liftPerSpeed} for the sails of this rotor [pN / (m/s)]
+     */
+    public static double liftLikeAPropeller(final double strength, final int sails, final double radiusSum) {
+        if (radiusSum < 1.0e-6) {
+            return 0.0;
+        }
+        // at 1 RPM the sails together move at radiusSum * pi / 30
+        return strength * Math.pow(sails, 1.5) * 30.0 / Math.PI / radiusSum;
+    }
 
     /**
      * What air that streams through the whole disk does to the lift of its blades: the craft climbs or sinks, or it flies
@@ -206,7 +222,7 @@ public final class BladeElementModel {
      * and blades without pitch never push. The torque of the rotor does not change with it.
      *
      * @param collective pitch the blades share [rad]
-     * @param along      speed of the rotor through the air along the thrust reference [m/s]
+     * @param along      speed of the rotor through the air along its axis [m/s]
      * @param turning    mean speed the rotor gives its sails [m/s]
      * @return change of the lift coefficient, the same for every blade
      */
@@ -221,7 +237,7 @@ public final class BladeElementModel {
     }
 
     /**
-     * @return lift coefficient that {@link #throughFlow} takes away per speed along the thrust reference [1 / (m/s)]
+     * @return lift coefficient that {@link #throughFlow} takes away per speed along the rotor axis [1 / (m/s)]
      */
     public static double throughFlowDamping(final double collective, final double along, final double turning) {
         final double screw = Math.abs(collective) * turning;
@@ -238,13 +254,11 @@ public final class BladeElementModel {
     /**
      * Computes the aerodynamic force on a single blade element, without flapping correction and air through the disk.
      *
-     * @see #compute(Vector3dc, Vector3dc, Vector3dc, Vector3dc, Vector3dc, Vector3dc, double, double, double, double, Params, Result)
+     * @see #compute(Vector3dc, Vector3dc, Vector3dc, Vector3dc, Vector3dc, double, double, double, Params, Result)
      */
-    public static boolean compute(final Vector3dc position, final Vector3dc normal, final Vector3dc hub,
-                                  final Vector3dc axis, final Vector3dc thrustRef, final Vector3dc velocity,
-                                  final double extraPitchRad, final double airPressure, final Params params,
-                                  final Result out) {
-        return compute(position, normal, hub, axis, thrustRef, velocity, extraPitchRad, 0.0, 0.0, airPressure, params, out);
+    public static boolean compute(final Vector3dc position, final Vector3dc normal, final Vector3dc hub, final Vector3dc axis,
+                                  final Vector3dc velocity, final double airPressure, final Params params, final Result out) {
+        return compute(position, normal, hub, axis, velocity, 0.0, 0.0, airPressure, params, out);
     }
 
     /**
@@ -253,11 +267,9 @@ public final class BladeElementModel {
      * @param position          world position of the element [m]
      * @param normal            world normal of the plate (unit length, sign does not matter)
      * @param hub               a world point on the rotor axis [m]
-     * @param axis              unit rotor axis
-     * @param thrustRef         unit vector, {@code +axis} or {@code -axis}: the direction positive pitch pushes in
+     * @param axis              unit rotor axis: positive pitch pushes along it, whichever way the rotor turns
      * @param velocity          velocity of the element relative to the air, without the speed of the whole rotor along its
      *                          axis (see {@link #throughFlow}) [m/s]
-     * @param extraPitchRad     virtual pitch (swashplate input for sails on the rotor itself) [rad]
      * @param flapPitchRad      pitch taken away by flapping [rad]: a flapping blade rises where it has more pitch
      *                          until its angle of attack is back to normal, so the cyclic pitch tilts the rotor disk
      *                          (and its thrust) instead of changing the lift of the blade
@@ -268,9 +280,8 @@ public final class BladeElementModel {
      * @param out               result
      * @return {@code out.valid}
      */
-    public static boolean compute(final Vector3dc position, final Vector3dc normal, final Vector3dc hub,
-                                  final Vector3dc axis, final Vector3dc thrustRef, final Vector3dc velocity,
-                                  final double extraPitchRad, final double flapPitchRad, final double throughFlow,
+    public static boolean compute(final Vector3dc position, final Vector3dc normal, final Vector3dc hub, final Vector3dc axis,
+                                  final Vector3dc velocity, final double flapPitchRad, final double throughFlow,
                                   final double airPressure, final Params params, final Result out) {
         out.reset();
 
@@ -302,7 +313,7 @@ public final class BladeElementModel {
         // direction the element actually moves in
         tangent.mul(Math.signum(vt), motion);
         final double vx = Math.abs(vt);
-        final double vy = velocity.dot(thrustRef);
+        final double vy = velocity.dot(axis);
 
         // project the plate normal onto the plane spanned by the motion and the axis (pitch is a rotation about radial)
         plate.set(normal).fma(-normal.dot(radial), radial);
@@ -314,22 +325,15 @@ public final class BladeElementModel {
         }
         plate.div(plateLength);
 
-        // a flat plate is symmetric, make the normal point "up" along the thrust reference
-        if (plate.dot(thrustRef) < 0.0) {
+        // a flat plate is symmetric, make the normal point "up" along the axis
+        if (plate.dot(axis) < 0.0) {
             plate.negate();
         }
 
-        // leading edge raised towards the thrust reference <=> normal tilted back against the motion
-        final double geometricPitch = Math.atan2(-plate.dot(motion), plate.dot(thrustRef));
-        out.geometricPitch = geometricPitch;
+        // leading edge raised along the axis <=> normal tilted back against the motion
+        out.pitch = Math.atan2(-plate.dot(motion), plate.dot(axis));
 
-        // The virtual swashplate pitch only applies to blades lying close to the disk. cos^2 fades it out smoothly for
-        // blades turned edge-on, and keeps the 180 degree symmetry of a flat plate.
-        final double cos = Math.cos(geometricPitch);
-        final double pitch = geometricPitch + extraPitchRad * cos * cos;
-        out.pitch = pitch;
-
-        final double alpha = pitch - flapPitchRad - Math.atan2(vy, vx);
+        final double alpha = out.pitch - flapPitchRad - Math.atan2(vy, vx);
         out.angleOfAttack = alpha;
 
         final double speed = Math.sqrt(vx * vx + vy * vy);
@@ -339,7 +343,7 @@ public final class BladeElementModel {
         final double lift = scale * (lift(alpha) + follows * throughFlow);
         final double drag = scale * drag(alpha, params);
 
-        // 2D section frame: x = motion, y = thrust reference
+        // 2D section frame: x = motion, y = axis
         final double ux = vx / speed;
         final double uy = vy / speed;
 
@@ -347,7 +351,7 @@ public final class BladeElementModel {
         final double fx = lift * -uy - drag * ux;
         final double fy = lift * ux - drag * uy;
 
-        out.force.set(motion).mul(fx * params.inPlaneFactor()).fma(fy, thrustRef);
+        out.force.set(motion).mul(fx * params.inPlaneFactor()).fma(fy, axis);
         out.thrust = fy;
         out.thrustSlope = scale * liftSlope(alpha) * ux;
         out.thrustPerLift = scale * follows * ux;
@@ -379,10 +383,10 @@ public final class BladeElementModel {
      * @param drag        drag of the sail at rest [pN / (m/s)]
      * @param airPressure air pressure multiplier (1 at sea level)
      */
-    public static void rest(final Vector3dc normal, final Vector3dc velocity, final Vector3dc thrustRef, final double share,
+    public static void rest(final Vector3dc normal, final Vector3dc velocity, final Vector3dc axis, final double share,
                             final double drag, final double airPressure, final Result out) {
         out.force.mul(share).fma(-(1.0 - share) * drag * airPressure * normal.dot(velocity), normal);
-        out.thrust = out.force.dot(thrustRef);
+        out.thrust = out.force.dot(axis);
         out.thrustSlope *= share;
         out.thrustPerLift *= share;
         out.valid = true;

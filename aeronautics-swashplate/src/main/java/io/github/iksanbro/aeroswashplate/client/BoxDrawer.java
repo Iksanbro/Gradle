@@ -19,7 +19,6 @@ public final class BoxDrawer {
 
     public static final ResourceLocation BRASS = ResourceLocation.fromNamespaceAndPath("create", "block/brass_block");
     public static final ResourceLocation IRON = ResourceLocation.fromNamespaceAndPath("create", "block/industrial_iron_block");
-    public static final ResourceLocation ANDESITE = ResourceLocation.fromNamespaceAndPath("create", "block/andesite_casing");
 
     // corner indices of the six faces: bottom 0-3, top 4-7, both counter-clockwise seen from the top
     private static final int[][] FACES = {

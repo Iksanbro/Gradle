@@ -179,12 +179,6 @@ public class UpperRingBlockEntity extends InputRingBlockEntity {
     }
 
     @Override
-    public double phaseDegrees() {
-        final SwashplateBlockEntity lower = this.getLowerRing();
-        return lower != null ? lower.getPhaseDegrees() : 0.0;
-    }
-
-    @Override
     public boolean addToGoggleTooltip(final List<Component> tooltip, final boolean isPlayerSneaking) {
         super.addToGoggleTooltip(tooltip, isPlayerSneaking);
         tooltip.add(Component.literal("    ").append(Component.translatable(AeroSwashplate.MOD_ID + ".upper_ring.title")

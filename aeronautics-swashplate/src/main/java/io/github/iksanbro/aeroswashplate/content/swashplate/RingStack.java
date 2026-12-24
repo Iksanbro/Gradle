@@ -52,13 +52,9 @@ public record RingStack(RingBlockEntity first, @Nullable SwashplateBlockEntity l
     }
 
     /**
-     * @return the pitch the rings give the blades of the rotor
+     * @return the pitch the rings ask of the blades of the rotor
      */
     public SwashplateState state() {
         return this.first.pitchState();
-    }
-
-    public double phaseDegrees() {
-        return this.first.phaseDegrees();
     }
 }
