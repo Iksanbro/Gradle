@@ -14,10 +14,12 @@ import dev.simulated_team.simulated.content.blocks.swivel_bearing.SwivelBearingB
 import dev.simulated_team.simulated.content.blocks.swivel_bearing.SwivelBearingBlockEntity;
 import dev.simulated_team.simulated.content.blocks.swivel_bearing.link_block.SwivelBearingPlateBlock;
 import io.github.iksanbro.aeroswashplate.AeroSwashplate;
+import io.github.iksanbro.aeroswashplate.foundation.ControllerLevels;
 import io.github.iksanbro.aeroswashplate.foundation.EarlyTicks;
 import io.github.iksanbro.aeroswashplate.foundation.FrequencyInputs;
 import io.github.iksanbro.aeroswashplate.foundation.HullTurning;
 import io.github.iksanbro.aeroswashplate.foundation.KeyedScrollValueBehaviour;
+import io.github.iksanbro.aeroswashplate.foundation.PercentInputs;
 import io.github.iksanbro.aeroswashplate.foundation.PlateLinks;
 import io.github.iksanbro.aeroswashplate.foundation.QuarterTurns;
 import io.github.iksanbro.aeroswashplate.foundation.RingLinkBehaviour;
@@ -47,15 +49,16 @@ import java.util.UUID;
 /**
  * Compact analog swivel bearing: a swivel bearing of Simulated whose angle is set by redstone instead of a cogwheel.
  * <p>
- * Two opposite faces take a signal each, directly or through a frequency of their own (two items, like Create's redstone
- * link), whichever is stronger. The difference of the two signals sets the angle, in proportion, towards the face with the
- * stronger one ({@link AnalogBearingBlock} tells which faces and which way that is); equal signals bring it back.
+ * Two opposite faces take a signal each, directly, through a frequency of their own (two items, like Create's redstone
+ * link), or any percentage from a controller of another mod ({@link PercentInputs}), whichever is stronger. The difference of
+ * the two signals sets the angle, in proportion, towards the face with the stronger one ({@link AnalogBearingBlock} tells
+ * which faces and which way that is); equal signals bring it back.
  * <p>
  * It assembles when a signal starts to turn it (like a swivel bearing does when its cogwheel starts turning), or with an
  * empty hand. The angle changes smoothly ({@link AnalogTravel}), and the joint of the physics engine turns what is on the
  * bearing: on a craft the craft gets the counter-torque.
  */
-public class AnalogBearingBlockEntity extends SwivelBearingBlockEntity implements FrequencyInputs {
+public class AnalogBearingBlockEntity extends SwivelBearingBlockEntity implements FrequencyInputs, PercentInputs {
     private static final BehaviourType<?> RANGE_TYPE = new BehaviourType<>("aeroswashplate_analog_range");
     private static final BehaviourType<?> SPEED_TYPE = new BehaviourType<>("aeroswashplate_analog_speed");
     private static final BehaviourType<?>[] LINK_TYPES = {
@@ -80,9 +83,14 @@ public class AnalogBearingBlockEntity extends SwivelBearingBlockEntity implement
     private final EarlyTicks earlyTicks = new EarlyTicks();
     private int settleTicks;
     /**
-     * The signals: of the face that turns the plate by a positive angle, of the opposite one
+     * The redstone signals: of the face that turns the plate by a positive angle, of the opposite one
      */
     private final int[] signals = new int[2];
+    /**
+     * What controllers of other mods give to the two, and whether they gave something else since the last tick
+     */
+    private final ControllerLevels controllers = new ControllerLevels(2);
+    private boolean controllersChanged;
     /**
      * Where the mark of the plate is taken to, from the rest mark, right-handed about the facing: now, a tick ago [deg],
      * and how far it moved in the last tick
@@ -163,10 +171,36 @@ public class AnalogBearingBlockEntity extends SwivelBearingBlockEntity implement
     }
 
     /**
-     * @return the signal a face gets, directly or through its frequency (see {@link #inputSide})
+     * @return the redstone signal a face gets, directly or through its frequency (see {@link #inputSide})
      */
     public int getSignal(final int port) {
         return this.signals[port];
+    }
+
+    @Override
+    public ControllerLevels controllerLevels() {
+        return this.controllers;
+    }
+
+    @Override
+    public void onControllerLevels() {
+        this.controllersChanged = true;
+        this.setChanged();
+    }
+
+    @Override
+    public int inputOn(final Direction side) {
+        return side == this.inputSide(0) ? 0 : side == this.inputSide(1) ? 1 : -1;
+    }
+
+    @Override
+    public int opposite(final int input) {
+        return 1 - input;
+    }
+
+    @Override
+    public int redstoneOf(final int input) {
+        return this.signals[input];
     }
 
     public RingLinkBehaviour getLink(final int port) {
@@ -177,7 +211,7 @@ public class AnalogBearingBlockEntity extends SwivelBearingBlockEntity implement
      * @return the angle the signals ask for, from the rest mark, right-handed about the facing [deg]
      */
     public double wantedAngle() {
-        return AnalogTravel.wanted(this.signals[0], this.signals[1], this.range.getValue());
+        return AnalogTravel.wanted(this.levelOf(0), this.levelOf(1), this.range.getValue());
     }
 
     /**
@@ -239,10 +273,14 @@ public class AnalogBearingBlockEntity extends SwivelBearingBlockEntity implement
             return;
         }
 
-        if (this.readSignals(level)) {
+        final boolean redstoneChanged = this.readSignals(level);
+        if (this.tickControllers(level.getGameTime(), redstoneChanged)) {
             this.setChanged();
             this.sendData();
-            if (!this.isAssembled() && this.signals[0] != this.signals[1]
+        }
+        if (redstoneChanged || this.controllersChanged) {
+            this.controllersChanged = false;
+            if (!this.isAssembled() && this.levelOf(0) != this.levelOf(1)
                     && !level.getBlockState(this.worldPosition.relative(this.facing())).canBeReplaced()) {
                 this.assembleNextTick = true;
             }
@@ -477,7 +515,7 @@ public class AnalogBearingBlockEntity extends SwivelBearingBlockEntity implement
         }
         tooltip.add(Component.literal("    ").append(text("title").withStyle(ChatFormatting.WHITE)));
         for (int port = 0; port < 2; port++) {
-            line(tooltip, text("signal", sideName(this.inputSide(port)), this.signals[port]), ChatFormatting.GRAY);
+            line(tooltip, this.describe(this.inputSide(port), port), ChatFormatting.GRAY);
         }
         final double wanted = this.wantedAngle();
         if (wanted == 0.0) {
@@ -522,6 +560,7 @@ public class AnalogBearingBlockEntity extends SwivelBearingBlockEntity implement
     protected void write(final CompoundTag tag, final HolderLookup.Provider registries, final boolean clientPacket) {
         super.write(tag, registries, clientPacket);
         tag.putIntArray("AnalogSignals", this.signals);
+        PercentInputs.write(this.controllers, tag, clientPacket);
         tag.putDouble("AnalogAngle", this.angle);
         tag.putDouble("AnalogRate", this.rate);
         if (this.plateMark != null) {
@@ -540,6 +579,7 @@ public class AnalogBearingBlockEntity extends SwivelBearingBlockEntity implement
         super.read(tag, registries, clientPacket);
         final int[] read = tag.getIntArray("AnalogSignals");
         System.arraycopy(read, 0, this.signals, 0, Math.min(read.length, this.signals.length));
+        PercentInputs.read(this.controllers, tag, clientPacket);
         this.angle = tag.getDouble("AnalogAngle");
         this.lastAngle = this.angle;
         this.rate = tag.getDouble("AnalogRate");

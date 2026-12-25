@@ -8,6 +8,8 @@ import dev.ryanhcode.sable.api.block.BlockEntitySubLevelActor;
 import dev.ryanhcode.sable.api.sublevel.SubLevelContainer;
 import dev.ryanhcode.sable.sublevel.ServerSubLevel;
 import dev.ryanhcode.sable.sublevel.SubLevel;
+import dev.ryanhcode.sable.sublevel.system.SubLevelPhysicsSystem;
+import io.github.iksanbro.aeroswashplate.AeroSwashplate;
 import io.github.iksanbro.aeroswashplate.content.linkage.Link;
 import io.github.iksanbro.aeroswashplate.content.linkage.LinkClientHelper;
 import io.github.iksanbro.aeroswashplate.content.linkage.LinkConnectorBlockEntity;
@@ -18,10 +20,13 @@ import io.github.iksanbro.aeroswashplate.content.linkage.LinkRegistry;
 import io.github.iksanbro.aeroswashplate.content.rotor.RotorBlockEntity;
 import io.github.iksanbro.aeroswashplate.foundation.EarlyTicks;
 import io.github.iksanbro.aeroswashplate.foundation.FrequencyInputs;
+import net.minecraft.ChatFormatting;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.HolderLookup;
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.network.chat.Component;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.entity.BlockEntityType;
@@ -65,6 +70,10 @@ public abstract class RingBlockEntity extends SplitShaftBlockEntity implements L
      * would move the blades away from where they were left
      */
     private static final int SETTLE_TICKS = 20;
+    /**
+     * Time a flight computer needs for the full stroke of a ring [s]
+     */
+    private static final double STEERED_STROKE = 0.2;
     private int settleTicks;
     private final EarlyTicks earlyTicks = new EarlyTicks();
 
@@ -77,6 +86,14 @@ public abstract class RingBlockEntity extends SplitShaftBlockEntity implements L
      */
     private @Nullable UUID formerRingId;
     private boolean registered;
+
+    private final ComputerLink computerLink = new ComputerLink();
+    /**
+     * When a flight computer last set this ring (see {@link #isSteered}), and whether the clients know of it
+     */
+    private long steeredTime = Long.MIN_VALUE / 2;
+    private boolean steered;
+    private boolean computerActive;
 
     protected RingBlockEntity(final BlockEntityType<?> type, final BlockPos pos, final BlockState state) {
         super(type, pos, state);
@@ -115,6 +132,9 @@ public abstract class RingBlockEntity extends SplitShaftBlockEntity implements L
         }
         if (this.level != null && !this.level.isClientSide && this.level.getGameTime() % 10 == 0 && !this.isSettling()) {
             this.faceTheRotor();
+        }
+        if (this.level instanceof final ServerLevel serverLevel) {
+            this.tickComputer(serverLevel);
         }
     }
 
@@ -220,6 +240,12 @@ public abstract class RingBlockEntity extends SplitShaftBlockEntity implements L
     public void onBroken() {
         if (this.level != null && !this.level.isClientSide) {
             LinkManager.ringRemoved(this.level, this.ringId);
+            final BlockPos computer = this.computerLink.computer(this.worldPosition);
+            final FlightComputers computers = FlightComputers.get();
+            if (computer != null && computers != null) {
+                this.computerLink.link(this.worldPosition, null);
+                computers.forget(this.level, computer, this.worldPosition);
+            }
         }
     }
 
@@ -239,6 +265,147 @@ public abstract class RingBlockEntity extends SplitShaftBlockEntity implements L
             }
         }
         return links;
+    }
+
+    // ------------------------------------------------------------------------------------------------------------
+    // flight computers of other mods
+    // ------------------------------------------------------------------------------------------------------------
+
+    private void tickComputer(final ServerLevel level) {
+        final long time = level.getGameTime();
+        if (time - this.steeredTime == 1) {
+            final SubLevelPhysicsSystem system = SubLevelPhysicsSystem.get(level);
+            if (system != null && system.getPaused()) {
+                // nothing moves, no computer computes: the ring stays where it is
+                this.steeredTime = time;
+            }
+        }
+        final BlockPos computer = this.computerLink.computer(this.worldPosition);
+        if (computer != null && (time + this.worldPosition.asLong()) % 20 == 0) {
+            final FlightComputers computers = FlightComputers.get();
+            if (computers != null && !computers.knows(level, computer, this.worldPosition)) {
+                this.linkToComputer(null);
+            }
+        }
+        final boolean nowSteered = this.isSteered();
+        final boolean nowActive = this.computerLink.isActive(time);
+        if (nowSteered != this.steered || nowActive != this.computerActive) {
+            this.steered = nowSteered;
+            this.computerActive = nowActive;
+            this.setChanged();
+            this.sendData();
+        }
+    }
+
+    /**
+     * The link of the rotor head, if it is on this ring (see {@link #linkedRing}).
+     */
+    public ComputerLink computerLink() {
+        return this.computerLink;
+    }
+
+    /**
+     * @param computer position of the computer, null to take the link away
+     */
+    public void linkToComputer(@Nullable final BlockPos computer) {
+        this.computerLink.link(this.worldPosition, computer);
+        this.setChanged();
+        if (this.level != null && !this.level.isClientSide) {
+            this.sendData();
+        }
+    }
+
+    /**
+     * @return the ring that stands for the rotor head this one belongs to: the lowest of the rings of its (lower) rotor; null for a
+     * repeater ring with nothing to repeat
+     */
+    public @Nullable RingBlockEntity headRing() {
+        return this;
+    }
+
+    /**
+     * @return the thrust ring of the rotor head this ring belongs to
+     */
+    public abstract @Nullable UpperRingBlockEntity thrustRing();
+
+    /**
+     * @return the ring of this rotor head that is linked to a computer. That is the {@link #headRing}, or the thrust ring if it was
+     * alone when it was linked.
+     */
+    public final @Nullable RingBlockEntity linkedRing() {
+        final RingBlockEntity head = this.headRing();
+        if (head == null || head.computerLink.isLinked()) {
+            return head;
+        }
+        final UpperRingBlockEntity upper = head.thrustRing();
+        return upper != null && upper.computerLink().isLinked() ? upper : null;
+    }
+
+    /**
+     * @return whether the rotor head of this ring is linked to a computer
+     */
+    public final boolean isComputerLinked() {
+        return FlightComputers.get() != null && this.linkedRing() != null;
+    }
+
+    /**
+     * @return whether an input of this ring gets a signal. That goes before what a computer wants of the ring.
+     */
+    public abstract boolean hasSignal();
+
+    /**
+     * @return whether a flight computer sets this ring now
+     */
+    public boolean isSteered() {
+        if (this.level == null || this.level.isClientSide) {
+            return this.steered;
+        }
+        return this.level.getGameTime() - this.steeredTime <= 2;
+    }
+
+    /**
+     * Called whenever a computer sets the ring.
+     */
+    protected void markSteered() {
+        if (this.level != null) {
+            this.steeredTime = this.level.getGameTime();
+        }
+    }
+
+    /**
+     * How far a computer moves the ring in a physics step: at once for the small corrections it makes all the time, and
+     * within {@link #STEERED_STROKE} for its full stroke.
+     *
+     * @param now     where the ring stands [deg]
+     * @param wanted  where the computer wants it [deg]
+     * @param range   its stroke [deg]
+     * @param fastest what can move it by at most in a tick (its shaft) [deg]
+     */
+    protected static double steered(final double now, final double wanted, final double range, final double fastest, final double timeStep) {
+        final double most = Math.min(Math.max(1.0, Math.abs(range)) / STEERED_STROKE, fastest * 20.0) * timeStep;
+        return now + Math.max(-most, Math.min(most, wanted - now));
+    }
+
+    protected void addComputerToTooltip(final List<Component> tooltip) {
+        final BlockPos computer = this.computerLink.computer(this.worldPosition);
+        final FlightComputers computers = FlightComputers.get();
+        if (computers == null || this.level == null) {
+            return;
+        }
+        if (computer != null) {
+            final int number = computers.numberOf(this.level, computer, this.worldPosition);
+            tooltip.add(Component.literal("     ").append((number > 0
+                    ? Component.translatable(AeroSwashplate.MOD_ID + ".computer.linked_as", number)
+                    : Component.translatable(AeroSwashplate.MOD_ID + ".computer.linked")).withStyle(ChatFormatting.GREEN)));
+        }
+        final RingBlockEntity linked = this.linkedRing();
+        if (this.isSteered()) {
+            tooltip.add(Component.literal("     ").append(Component.translatable(AeroSwashplate.MOD_ID + ".computer.steers")
+                    .withStyle(ChatFormatting.AQUA)));
+        } else if (linked != null && linked.computerActive && this.hasSignal()) {
+            tooltip.add(Component.literal("     ").append(Component.translatable(AeroSwashplate.MOD_ID + ".computer.signal_first")
+                    .withStyle(ChatFormatting.GOLD)));
+        }
     }
 
     // ------------------------------------------------------------------------------------------------------------
@@ -535,6 +702,11 @@ public abstract class RingBlockEntity extends SplitShaftBlockEntity implements L
         if (this.formerRingId != null) {
             tag.putUUID("FormerRingId", this.formerRingId);
         }
+        this.computerLink.write(tag);
+        if (clientPacket) {
+            tag.putBoolean("Steered", this.steered);
+            tag.putBoolean("ComputerActive", this.computerActive);
+        }
     }
 
     @Override
@@ -552,5 +724,10 @@ public abstract class RingBlockEntity extends SplitShaftBlockEntity implements L
             this.ringId = read;
         }
         this.formerRingId = tag.hasUUID("FormerRingId") ? tag.getUUID("FormerRingId") : null;
+        this.computerLink.read(tag);
+        if (clientPacket) {
+            this.steered = tag.getBoolean("Steered");
+            this.computerActive = tag.getBoolean("ComputerActive");
+        }
     }
 }

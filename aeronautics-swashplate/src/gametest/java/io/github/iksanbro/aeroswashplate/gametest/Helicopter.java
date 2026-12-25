@@ -128,7 +128,7 @@ final class Helicopter {
         return this.ground.offset(x, y, z);
     }
 
-    private void put(final int x, final int y, final int z, final BlockState state) {
+    void put(final int x, final int y, final int z, final BlockState state) {
         this.level.setBlock(this.at(x, y, z), state, 3);
     }
 

@@ -290,6 +290,70 @@ class BladeElementModelTest {
     }
 
     /**
+     * A flight computer asks for a thrust: the pitch for it, back through the same model, gives that thrust, whatever the craft
+     * does and whatever other rotors do that push along the same line.
+     */
+    @Test
+    void thePitchForAThrustGivesThatThrust() {
+        final double turning = 20.0;
+        int checked = 0;
+        for (final double part : new double[]{1.0, 0.7, 0.3}) {
+            for (final double others : new double[]{-6.0, 0.0, 3.0}) {
+                for (double along = -40.0; along <= 40.0; along += 1.25) {
+                    for (double wanted = -3.0; wanted <= 3.0; wanted += 0.125) {
+                        final double other = part < 1.0 ? Math.toRadians(others) : 0.0;
+                        final double mean = part * wanted * BladeElementModel.REFERENCE_PITCH + (1.0 - part) * other;
+                        final double shared = BladeElementModel.sharedPitchFor(mean, part, along, turning);
+                        final double pitch = BladeElementModel.pitchFor(wanted, shared, along, turning);
+                        final String where = "part " + part + " others " + others + " along " + along + " thrust " + wanted;
+                        assertTrue(Double.isFinite(shared) && Double.isFinite(pitch), where);
+                        // (the flow follows blades up to there, and no ring goes further)
+                        if (Math.abs(shared) < Math.toRadians(45.0) && Math.abs(pitch) < Math.toRadians(45.0)) {
+                            assertEquals(part * pitch + (1.0 - part) * other, shared, 1e-9, where + ": the pitch they share");
+                            assertEquals(wanted, BladeElementModel.thrust(pitch, shared, along, turning), 1e-9, where);
+                            checked++;
+                        }
+                    }
+                }
+            }
+        }
+        assertTrue(checked > 5000, "only " + checked);
+        // a rotor that stands does nothing, whatever is asked
+        assertEquals(0.1, BladeElementModel.sharedPitchFor(0.1, 1.0, 5.0, 0.0), 0.0);
+        assertEquals(0.0, BladeElementModel.pitchFor(0.0, 0.0, -10.0, turning), 0.0);
+    }
+
+    /**
+     * The pitch difference a coaxial pair needs for a torque gives that torque.
+     */
+    @Test
+    void thePitchDifferenceForATorqueGivesThatTorque() {
+        final double strength = 5000.0;
+        final double least = Math.toRadians(1.0);
+        for (double pitch = -30.0; pitch <= 30.0; pitch += 0.5) {
+            final double p = Math.toRadians(pitch);
+            double last = Double.NEGATIVE_INFINITY;
+            for (double torque = -400.0; torque <= 400.0; torque += 25.0) {
+                final double difference = BladeElementModel.differentialFor(torque, strength, p, least);
+                assertTrue(Double.isFinite(difference) && Math.abs(difference) <= Math.PI / 2.0);
+                final double first = Math.pow(Math.sin(p + 0.5 * difference), 2.0);
+                final double second = Math.pow(Math.sin(p - 0.5 * difference), 2.0);
+                final double given = strength * (first - second);
+                if (Math.abs(pitch) >= 1.0 && Math.abs(torque) < 0.99 * strength * Math.abs(Math.sin(2.0 * p))) {
+                    assertEquals(torque, given, 1e-6, "pitch " + pitch);
+                } else {
+                    // never more than that, and never the other way
+                    assertTrue(given * torque >= -1e-9 && Math.abs(given) <= Math.abs(torque) + 1e-6, "pitch " + pitch + " torque " + torque + " given " + given);
+                }
+                assertTrue(difference * Math.signum(pitch) >= last - 1e-12 || pitch < 0.0);
+                last = pitch > 0.0 ? difference : Double.NEGATIVE_INFINITY;
+            }
+        }
+        assertEquals(0.0, BladeElementModel.differentialFor(100.0, strength, 0.0, least), 0.0);
+        assertEquals(0.0, BladeElementModel.differentialFor(100.0, 0.0, 0.1, least), 0.0);
+    }
+
+    /**
      * What stands across the disk is no blade: a stream along the axis does not push it to the side.
      */
     @Test

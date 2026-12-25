@@ -667,13 +667,13 @@ public final class LinkageGameTests {
                     final String info = "link=" + helper.getBlockState(linkPos) + " tx=" + tx.getTransmittedStrength()
                             + " key=" + tx.getNetworkKey().get(true).getStack() + "/" + lower.getLink(Direction.NORTH).getNetworkKey().get(true).getStack()
                             + " north=" + lower.getSignal(Direction.NORTH) + " east=" + lower.getSignal(Direction.EAST)
-                            + " south=" + lower.getSignal(Direction.SOUTH) + " upper=" + upper.getSignal()
+                            + " south=" + lower.getSignal(Direction.SOUTH) + " upper=" + upper.getPlusSignal()
                             + " cyclic=" + lower.getState().cyclicDeg();
                     AeroSwashplate.LOGGER.info("[gametest] ringsReceiveRedstoneLinks: {}", info);
                     helper.assertTrue(lower.getSignal(Direction.NORTH) == 15, "the north side should get the link signal, " + info);
                     helper.assertTrue(lower.getSignal(Direction.EAST) == 15, "direct redstone should still work, " + info);
                     helper.assertTrue(lower.getSignal(Direction.SOUTH) == 0, "other sides have no frequency, " + info);
-                    helper.assertTrue(upper.getSignal() == 15 && upper.getTargetDegrees() > 9.9, "the upper ring should get it too, " + info);
+                    helper.assertTrue(upper.balance() == 1.0 && upper.getTargetDegrees() > 9.9, "the upper ring should get it too, " + info);
                     // an empty frequency does not listen
                     lower.getLink(Direction.NORTH).setFrequency(true, net.minecraft.world.item.ItemStack.EMPTY);
                     lower.getLink(Direction.NORTH).setFrequency(false, net.minecraft.world.item.ItemStack.EMPTY);

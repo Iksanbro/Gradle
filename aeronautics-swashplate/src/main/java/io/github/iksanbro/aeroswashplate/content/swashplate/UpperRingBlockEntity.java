@@ -8,6 +8,7 @@ import io.github.iksanbro.aeroswashplate.AeroConfig;
 import io.github.iksanbro.aeroswashplate.AeroSwashplate;
 import io.github.iksanbro.aeroswashplate.foundation.KeyedScrollOptionBehaviour;
 import io.github.iksanbro.aeroswashplate.foundation.KeyedScrollValueBehaviour;
+import io.github.iksanbro.aeroswashplate.foundation.PercentInputs;
 import io.github.iksanbro.aeroswashplate.foundation.RingFaceSlot;
 import net.minecraft.ChatFormatting;
 import net.minecraft.core.BlockPos;
@@ -26,7 +27,7 @@ import java.util.List;
 import java.util.Locale;
 
 /**
- * The upper ring of the swashplate: it turns with the rotor and the pitch links attach to it. Redstone moves the whole
+ * The upper ring of the swashplate: it turns with the rotor and the pitch links attach to it. Its signals move the whole
  * ring up (towards the rotor) and down, which changes the pitch of every blade at once (collective pitch: more or less
  * thrust). It sits on the lower ring and follows its tilt.
  * <p>
@@ -84,6 +85,42 @@ public class UpperRingBlockEntity extends InputRingBlockEntity {
         this.mode.setValue(value.ordinal());
     }
 
+    /**
+     * @return pitch at a full signal [deg], negative for a ring that works the other way round
+     */
+    public int getPitchRange() {
+        return this.pitchRange.getValue();
+    }
+
+    /**
+     * @return whether one input goes both ways ({@link RangeMode#BOTH}): then a flight computer may push both ways as well
+     */
+    public boolean goesBothWays() {
+        return this.mode.get() == RangeMode.BOTH;
+    }
+
+    @Override
+    public RingBlockEntity headRing() {
+        final SwashplateBlockEntity lower = this.getLowerRing();
+        return lower != null ? lower : this;
+    }
+
+    @Override
+    public UpperRingBlockEntity thrustRing() {
+        return this;
+    }
+
+    /**
+     * A flight computer sets the height of the ring, in every physics step.
+     *
+     * @param degrees collective pitch, positive towards the rotor
+     */
+    public void steer(final double degrees, final double timeStep) {
+        this.target = degrees;
+        this.collective = steered(this.collective, degrees, this.pitchRange.getValue(), this.shaftTravel(), timeStep);
+        this.markSteered();
+    }
+
     @Override
     public void tick() {
         super.tick();
@@ -93,17 +130,33 @@ public class UpperRingBlockEntity extends InputRingBlockEntity {
             this.drawnCollective.tick(this.collective);
             return;
         }
-        this.target = this.mode.get().map(this.getSignal()) * this.pitchRange.getValue();
-        if (!this.isSettling()) {
-            this.collective = RingTravel.evenly(this.collective, this.target, this.pitchRange.getValue(),
-                    AeroConfig.thrustStrokeTicks(), this.shaftTravel());
+        final boolean isSteered = this.isSteered();
+        if (!isSteered) {
+            this.target = this.getSignalTarget();
+            if (!this.isSettling()) {
+                this.collective = RingTravel.evenly(this.collective, this.target, this.pitchRange.getValue(),
+                        AeroConfig.thrustStrokeTicks(), this.shaftTravel());
+            }
         }
         this.drawnCollective.tick(this.collective);
-        if (Double.isNaN(this.sentCollective) || Math.abs(this.collective - this.sentCollective) > 1.0e-3) {
+        // (a computer moves the ring a little in every tick)
+        final double news = isSteered && level.getGameTime() % 10 != 0 ? 0.05 : 1.0e-3;
+        if (Double.isNaN(this.sentCollective) || Math.abs(this.collective - this.sentCollective) > news) {
             this.sentCollective = this.collective;
             this.setChanged();
             this.sendData();
         }
+    }
+
+    /**
+     * @return where the signals want the ring [deg]
+     */
+    private double getSignalTarget() {
+        if (this.goesBothWays() && !this.hasSignal() && this.isComputerLinked()) {
+            // No signal stands for full reverse thrust here. A computer that is switched off would leave the craft with that.
+            return 0.0;
+        }
+        return this.mode.get().map(this.balance()) * this.pitchRange.getValue();
     }
 
     /**
@@ -186,6 +239,7 @@ public class UpperRingBlockEntity extends InputRingBlockEntity {
         tooltip.add(Component.literal("     ").append(Component.translatable(AeroSwashplate.MOD_ID + ".upper_ring.collective",
                 format(this.collective), format(this.target)).withStyle(ChatFormatting.GRAY)));
         this.addInputsToTooltip(tooltip);
+        this.addComputerToTooltip(tooltip);
         if (this.getSpeed() == 0.0f) {
             tooltip.add(Component.literal("     ").append(Component.translatable(AeroSwashplate.MOD_ID + ".upper_ring.needs_rotation")
                     .withStyle(ChatFormatting.GOLD)));
@@ -222,22 +276,23 @@ public class UpperRingBlockEntity extends InputRingBlockEntity {
     }
 
     /**
-     * How the signal ("+" less "−") maps onto the ring.
+     * How the signal ("+" less "−") maps onto the ring. A full signal is redstone 15 or 100 percent.
      */
     public enum RangeMode implements INamedIconOptions {
         /**
-         * Two inputs: 0 leaves the ring where it was built, 15 raises it by the full pitch, -15 lowers it by as much (reverse
-         * thrust)
+         * Two inputs: without a signal the ring is where it was built, a full "+" raises it by the full pitch, a full "−"
+         * lowers it by as much (reverse thrust)
          */
         UP(AllIcons.I_PRIORITY_HIGH, "up"),
         /**
-         * One input for both ways: 0 lowers it by the full pitch (reverse thrust), 7 is where it was built (no thrust), 15
-         * raises it by the full pitch
+         * One input for both ways: no signal lowers it by the full pitch (reverse thrust), half a signal (50 percent, or
+         * redstone 7) is where it was built (no thrust), a full one raises it by the full pitch
          */
         BOTH(AllIcons.I_TOOL_MOVE_Y, "both");
 
         /**
-         * Signal at which {@link #BOTH} leaves the ring where it was built
+         * Redstone signal at which {@link #BOTH} leaves the ring where it was built, as with 50 percent: 15 steps have no
+         * middle
          */
         public static final int MIDDLE = 7;
 
@@ -250,15 +305,23 @@ public class UpperRingBlockEntity extends InputRingBlockEntity {
         }
 
         /**
-         * @return the part of the pitch range for a signal, -1..1
+         * @param balance part of a full signal ("+" less "−"), -1..1
+         * @return the part of the pitch range for it, -1..1
          */
-        public double map(final int signal) {
+        public double map(final double balance) {
             if (this == UP) {
-                return Math.max(-15, Math.min(15, signal)) / 15.0;
+                return Math.max(-1.0, Math.min(1.0, balance));
             }
-            final int clamped = Math.max(0, Math.min(15, signal));
-            // a redstone signal has no middle between 7 and 8: 7 is exactly where the ring was built
-            return clamped <= MIDDLE ? (clamped - MIDDLE) / (double) MIDDLE : (clamped - MIDDLE) / (double) (15 - MIDDLE);
+            final double signal = Math.max(0.0, Math.min(1.0, balance)) * PercentInputs.FULL_SIGNAL;
+            final double middle = PercentInputs.FULL_SIGNAL / 2.0;
+            if (signal <= MIDDLE) {
+                return (signal - MIDDLE) / MIDDLE;
+            }
+            final int next = MIDDLE + 1;
+            final double first = (next - MIDDLE) / (double) (PercentInputs.FULL_SIGNAL - MIDDLE);
+            // redstone goes on evenly from 7; in between, up to 50 percent, nothing happens, and at 8 the two meet
+            return signal <= middle ? 0.0 : signal < next ? first * (signal - middle) / (next - middle)
+                    : (signal - MIDDLE) / (PercentInputs.FULL_SIGNAL - MIDDLE);
         }
 
         @Override

@@ -12,6 +12,19 @@ description = '''${mod_description}'''
 [[mixins]]
 config = "${mod_id}.mixins.json"
 
+# Only with the mod they are for
+[[mixins]]
+config = "${mod_id}.gadgets.mixins.json"
+requiredMods = ["gadgetsngizmos"]
+
+[[mixins]]
+config = "${mod_id}.controllers.mixins.json"
+requiredMods = ["createthrusters"]
+
+[[mixins]]
+config = "${mod_id}.flight.mixins.json"
+requiredMods = ["create_flight_control"]
+
 [[dependencies.${mod_id}]]
 modId = "neoforge"
 type = "required"
@@ -51,5 +64,27 @@ side = "BOTH"
 modId = "aeronautics"
 type = "required"
 versionRange = "${aeronautics_version_range}"
+ordering = "AFTER"
+side = "BOTH"
+
+# Optional: their controllers and computers can steer the blocks of this mod
+[[dependencies.${mod_id}]]
+modId = "gadgetsngizmos"
+type = "optional"
+versionRange = "${gadgets_version_range}"
+ordering = "AFTER"
+side = "BOTH"
+
+[[dependencies.${mod_id}]]
+modId = "create_flight_control"
+type = "optional"
+versionRange = "${flight_control_version_range}"
+ordering = "AFTER"
+side = "BOTH"
+
+[[dependencies.${mod_id}]]
+modId = "computercraft"
+type = "optional"
+versionRange = "${cc_tweaked_version_range}"
 ordering = "AFTER"
 side = "BOTH"

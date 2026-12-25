@@ -252,6 +252,81 @@ public final class BladeElementModel {
     }
 
     /**
+     * What the blades of a rotor push together.
+     *
+     * @param collective pitch of this rotor, up to 45 degrees both ways [rad]
+     * @param shared     pitch the rotors of the craft share that push along the same line, this one among them [rad]
+     * @param along      speed of the rotor through the air along its axis [m/s]
+     * @param turning    mean speed the rotor gives its sails [m/s]
+     * @return thrust, relative to that at {@link #REFERENCE_PITCH} in air that stands still
+     */
+    public static double thrust(final double collective, final double shared, final double along, final double turning) {
+        return (lift(collective) + throughFlow(shared, along, turning)) / lift(REFERENCE_PITCH);
+    }
+
+    /**
+     * The other way round: the pitch the rotors of a craft share that push along the same line, when some of them (or all)
+     * are to give a certain thrust. That of each of them follows with {@link #pitchFor}.
+     *
+     * @param mean    the mean pitch there would be in air that stands still: that of the ones with a thrust to give by
+     *                {@link #pitchFor} without a stream, that of the others as it is, by how strong they are [rad]
+     * @param part    how much of the strength of all these rotors is that of the ones with a thrust to give, 0..1
+     * @param along   speed of the rotors through the air along their axis [m/s]
+     * @param turning mean speed the rotors give their sails [m/s]
+     * @return the pitch they share [rad]
+     */
+    public static double sharedPitchFor(final double mean, final double part, final double along, final double turning) {
+        // the pitch at which the blades screw through the air as fast as it streams
+        final double stream = turning > 1.0e-9 ? Math.abs(along) / turning : 0.0;
+        if (mean == 0.0 || stream == 0.0) {
+            return mean;
+        }
+        final double given = Math.abs(mean);
+        final double pitch;
+        if (along * mean > 0.0) {
+            // they go after their thrust: pitch - part * min(pitch, stream) = given
+            pitch = given >= (1.0 - part) * stream ? given + part * stream : given / (1.0 - part);
+        } else {
+            // they are pushed back: pitch * (1 + part * stream / (pitch + stream)) = given
+            final double half = 0.5 * (given - (1.0 + part) * stream);
+            pitch = half + Math.sqrt(half * half + given * stream);
+        }
+        return Math.copySign(pitch, mean);
+    }
+
+    /**
+     * @param thrust  thrust the rotor is to give, relative to that at {@link #REFERENCE_PITCH} in air that stands still
+     * @param shared  pitch the rotors of the craft share then ({@link #sharedPitchFor})
+     * @param along   speed of the rotor through the air along its axis [m/s]
+     * @param turning mean speed the rotor gives its sails [m/s]
+     * @return the pitch of its blades for that, while the flow follows them (up to 45 degrees) [rad]
+     */
+    public static double pitchFor(final double thrust, final double shared, final double along, final double turning) {
+        return 0.5 * (thrust * lift(REFERENCE_PITCH) - throughFlow(shared, along, turning));
+    }
+
+    /**
+     * How much harder one of two rotors has to work than the other for a torque about their axis.
+     *
+     * @param torque   drag torque the first one should have more than the second [Nm]
+     * @param strength drag torque of one of them per square of the sine of its pitch, see {@link Params#inducedDrag} [Nm]
+     * @param pitch    pitch of both [rad]
+     * @param least    pitch below which the difference goes to zero instead of growing without end: blades without pitch have
+     *                 no torque to give [rad]
+     * @return pitch the first one needs more than the second [rad]
+     */
+    public static double differentialFor(final double torque, final double strength, final double pitch, final double least) {
+        // sin^2(pitch + d/2) - sin^2(pitch - d/2) = sin(2 pitch) sin(d)
+        if (!(strength > 1.0e-9)) {
+            return 0.0;
+        }
+        final double grip = Math.sin(2.0 * pitch);
+        final double soft = Math.sin(2.0 * least);
+        final double sin = torque / strength * grip / Math.max(grip * grip, soft * soft);
+        return Math.asin(Math.max(-1.0, Math.min(1.0, sin)));
+    }
+
+    /**
      * Computes the aerodynamic force on a single blade element, without flapping correction and air through the disk.
      *
      * @see #compute(Vector3dc, Vector3dc, Vector3dc, Vector3dc, Vector3dc, double, double, double, Params, Result)

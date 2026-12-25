@@ -4,12 +4,15 @@ import com.simibubi.create.content.kinetics.base.RotatedPillarKineticBlock;
 import com.simibubi.create.foundation.block.IBE;
 import dev.ryanhcode.sable.api.block.BlockSubLevelAssemblyListener;
 import io.github.iksanbro.aeroswashplate.content.linkage.MovingBlocks;
+import io.github.iksanbro.aeroswashplate.foundation.PercentInputs;
 import net.createmod.catnip.math.VoxelShaper;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.InteractionResult;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.context.BlockPlaceContext;
+import net.minecraft.world.item.context.UseOnContext;
 import net.minecraft.world.level.BlockGetter;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.LevelReader;
@@ -94,6 +97,13 @@ public abstract class AbstractRingBlock<T extends RingBlockEntity> extends Rotat
     @Override
     protected BlockState mirror(final BlockState state, final Mirror mirror) {
         return withRotorSide(state, mirror.mirror(rotorSide(state)));
+    }
+
+    @Override
+    public InteractionResult onWrenched(final BlockState state, final UseOnContext context) {
+        final InteractionResult result = super.onWrenched(state, context);
+        PercentInputs.wrenched(context.getLevel(), context.getClickedPos());
+        return result;
     }
 
     @Override

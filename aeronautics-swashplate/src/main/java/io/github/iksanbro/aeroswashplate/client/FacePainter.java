@@ -42,10 +42,11 @@ final class FacePainter {
     }
 
     /**
-     * @return the tint of {@link #LIT} for a signal strength, from the dark red of an empty gauge up to its full red
+     * @param level how strong the signal is, 0..1
+     * @return the tint of {@link #LIT} for it, from the dark red of an empty gauge up to its full red
      */
-    static int tint(final double signal) {
-        final int grey = (int) Math.round(255.0 * (DARK + (1.0 - DARK) * Math.max(0.0, Math.min(1.0, signal / 15.0))));
+    static int tint(final double level) {
+        final int grey = (int) Math.round(255.0 * (DARK + (1.0 - DARK) * Math.max(0.0, Math.min(1.0, level))));
         return 0xFF000000 | grey << 16 | grey << 8 | grey;
     }
 

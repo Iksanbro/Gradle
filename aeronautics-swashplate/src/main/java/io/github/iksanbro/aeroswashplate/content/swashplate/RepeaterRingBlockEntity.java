@@ -111,6 +111,44 @@ public class RepeaterRingBlockEntity extends InputRingBlockEntity {
         return this.reverse.get() == ReverseMode.ON;
     }
 
+    /**
+     * @return pitch difference at a full signal [deg]
+     */
+    public int getRange() {
+        return this.range.getValue();
+    }
+
+    public void setRange(final int degrees) {
+        this.range.setValue(degrees);
+    }
+
+    @Override
+    public @Nullable RingBlockEntity headRing() {
+        final RingBlockEntity source = this.findSource();
+        return source != null ? source.headRing() : null;
+    }
+
+    @Override
+    public @Nullable UpperRingBlockEntity thrustRing() {
+        final RingBlockEntity source = this.findSource();
+        return source != null ? source.thrustRing() : null;
+    }
+
+    /**
+     * A flight computer sets the pitch difference of the two rotors, in every physics step.
+     *
+     * @param degrees how much more pitch this rotor gets than the other
+     */
+    public void steer(final double degrees, final double timeStep) {
+        this.target = degrees;
+        this.differential = steered(this.differential, degrees, this.range.getValue(), this.shaftTravel(), timeStep);
+        this.markSteered();
+        final RingBlockEntity source = this.findSource();
+        if (source != null) {
+            source.setFollowerOffset(-this.differential / 2.0);
+        }
+    }
+
     public void setReversing(final boolean reversing) {
         this.reverse.setValue((reversing ? ReverseMode.ON : ReverseMode.OFF).ordinal());
     }
@@ -146,11 +184,16 @@ public class RepeaterRingBlockEntity extends InputRingBlockEntity {
         }
         final RingBlockEntity source = this.findSource();
         if (!level.isClientSide || this.isVirtual()) {
-            this.target = this.getSignal() / 15.0 * this.range.getValue() * sense(source);
-            if (!this.isSettling()) {
-                this.differential = RingTravel.softly(this.differential, this.target, this.shaftTravel());
+            final boolean isSteered = this.isSteered();
+            if (!isSteered) {
+                this.target = this.balance() * this.range.getValue() * sense(source);
+                if (!this.isSettling()) {
+                    this.differential = RingTravel.softly(this.differential, this.target, this.shaftTravel());
+                }
             }
-            if (!level.isClientSide && (Double.isNaN(this.sentDifferential) || Math.abs(this.differential - this.sentDifferential) > 1.0e-3)) {
+            // (a computer moves the ring a little in every tick)
+            final double news = isSteered && level.getGameTime() % 10 != 0 ? 0.05 : 1.0e-3;
+            if (!level.isClientSide && (Double.isNaN(this.sentDifferential) || Math.abs(this.differential - this.sentDifferential) > news)) {
                 this.sentDifferential = this.differential;
                 this.setChanged();
                 this.sendData();
@@ -223,7 +266,8 @@ public class RepeaterRingBlockEntity extends InputRingBlockEntity {
         for (int distance = 1; distance <= SEARCH; distance++) {
             final BlockEntity blockEntity = level.getBlockEntity(this.worldPosition.relative(away, distance));
             if (blockEntity instanceof final RingBlockEntity ring && ring.getAxis() == this.getAxis()) {
-                return ring;
+                // two repeater rings between two rotors, back to back: each would repeat the other
+                return ring instanceof RepeaterRingBlockEntity && ring.towardsRotor() == away ? null : ring;
             }
         }
         return null;
@@ -302,6 +346,7 @@ public class RepeaterRingBlockEntity extends InputRingBlockEntity {
         tooltip.add(Component.literal("     ").append(Component.translatable(AeroSwashplate.MOD_ID + ".repeater.differential",
                 format(this.differential), format(this.target)).withStyle(ChatFormatting.GRAY)));
         this.addInputsToTooltip(tooltip);
+        this.addComputerToTooltip(tooltip);
         final int plusTurn = this.getPlusTurn();
         if (plusTurn != 0) {
             tooltip.add(Component.literal("     ").append(Component.translatable(AeroSwashplate.MOD_ID + ".repeater.turns."

@@ -4,6 +4,8 @@ import com.simibubi.create.content.kinetics.base.KineticBlockEntity;
 import com.simibubi.create.foundation.blockEntity.behaviour.BehaviourType;
 import com.simibubi.create.foundation.blockEntity.behaviour.BlockEntityBehaviour;
 import io.github.iksanbro.aeroswashplate.AeroSwashplate;
+import io.github.iksanbro.aeroswashplate.foundation.ControllerLevels;
+import io.github.iksanbro.aeroswashplate.foundation.PercentInputs;
 import io.github.iksanbro.aeroswashplate.foundation.RingInputSlot;
 import io.github.iksanbro.aeroswashplate.foundation.RingLinkBehaviour;
 import net.minecraft.ChatFormatting;
@@ -19,20 +21,31 @@ import net.minecraft.world.level.block.state.BlockState;
 import java.util.List;
 
 /**
- * A ring with two redstone inputs on opposite side faces, "+" and "−", each of which moves it its own way. With signals on
- * both, the difference counts. Each input takes redstone directly and a frequency (two items, like Create's redstone
- * link); the stronger one counts.
+ * A ring with two inputs on opposite side faces, "+" and "−", each of which moves it its own way. With signals on both, the
+ * difference counts. Each input takes redstone directly, a frequency (two items, like Create's redstone link), and any
+ * percentage from a controller of another mod ({@link PercentInputs}); the strongest counts.
  */
-public abstract class InputRingBlockEntity extends RingBlockEntity {
+public abstract class InputRingBlockEntity extends RingBlockEntity implements PercentInputs {
+    /**
+     * The inputs by number, see {@link PercentInputs}
+     */
+    public static final int PLUS = 0;
+    public static final int MINUS = 1;
+
     // assigned from addBehaviours (called by the super constructor): no field initializers!
     private RingLinkBehaviour plus;
     private RingLinkBehaviour minus;
     private int[] wireless;
     /**
+     * The redstone signals as the clients know them: some controllers of other mods give redstone only on the server
+     */
+    private final int[] signals = new int[2];
+    /**
      * The ring was saved by a version in which redstone on any side face was a plus, and it does not know its "+" yet:
      * see {@link #findInputs}. Until then it goes on like that.
      */
     private boolean anySide;
+    private final ControllerLevels controllers = new ControllerLevels(2);
 
     protected InputRingBlockEntity(final BlockEntityType<?> type, final BlockPos pos, final BlockState state) {
         super(type, pos, state);
@@ -61,15 +74,12 @@ public abstract class InputRingBlockEntity extends RingBlockEntity {
         return new RingLinkBehaviour(this, type, key,
                 new RingInputSlot(slots.along(), slots.first(), slots.scale(), isPlus),
                 new RingInputSlot(slots.along(), slots.second(), slots.scale(), isPlus),
-                strength -> this.setWireless(isPlus ? 0 : 1, strength))
+                strength -> this.setWireless(isPlus ? PLUS : MINUS, strength))
                 .titled(Component.translatable(AeroSwashplate.MOD_ID + slots.title()));
     }
 
     private void setWireless(final int which, final int strength) {
-        if (this.wireless[which] != strength) {
-            this.wireless[which] = strength;
-            this.sendData();
-        }
+        this.wireless[which] = strength;
     }
 
     @Override
@@ -114,26 +124,71 @@ public abstract class InputRingBlockEntity extends RingBlockEntity {
         return level != null ? level.getSignal(this.worldPosition.relative(side), side) : 0;
     }
 
-    public int getPlusSignal() {
-        if (this.anySide) {
-            int signal = this.wireless[0];
+    private int readRedstone(final int input) {
+        int signal = this.wireless[input];
+        if (!this.anySide) {
+            return Math.max(signal, this.direct(this.inputSide(input == PLUS)));
+        }
+        if (input == PLUS) {
             for (final Direction side : this.sides()) {
                 signal = Math.max(signal, this.direct(side));
             }
-            return signal;
         }
-        return Math.max(this.wireless[0], this.direct(this.inputSide(true)));
-    }
-
-    public int getMinusSignal() {
-        return this.anySide ? this.wireless[1] : Math.max(this.wireless[1], this.direct(this.inputSide(false)));
+        return signal;
     }
 
     /**
-     * @return the "+" signal less the "−" signal, -15..15
+     * @return the redstone signal of the "+" input, on its face or over its frequency, 0..15
      */
-    public int getSignal() {
-        return this.getPlusSignal() - this.getMinusSignal();
+    public int getPlusSignal() {
+        return this.redstoneOf(PLUS);
+    }
+
+    /**
+     * @return the redstone signal of the "−" input, on its face or over its frequency, 0..15
+     */
+    public int getMinusSignal() {
+        return this.redstoneOf(MINUS);
+    }
+
+    @Override
+    public boolean hasSignal() {
+        return this.levelOf(PLUS, this.signals[PLUS]) > 0.0 || this.levelOf(MINUS, this.signals[MINUS]) > 0.0;
+    }
+
+    /**
+     * @return how much stronger the "+" input is than the "−" input, as a part of a full signal, -1..1
+     */
+    public double balance() {
+        return this.levelOf(PLUS) - this.levelOf(MINUS);
+    }
+
+    @Override
+    public ControllerLevels controllerLevels() {
+        return this.controllers;
+    }
+
+    @Override
+    public void onControllerLevels() {
+        this.setChanged();
+    }
+
+    @Override
+    public int redstoneOf(final int input) {
+        return this.level != null && this.level.isClientSide && !this.isVirtual() ? this.signals[input] : this.readRedstone(input);
+    }
+
+    @Override
+    public int opposite(final int input) {
+        return input == PLUS ? MINUS : PLUS;
+    }
+
+    @Override
+    public int inputOn(final Direction side) {
+        if (this.anySide) {
+            return side.getAxis() != this.getAxis() ? PLUS : -1;
+        }
+        return side == this.inputSide(true) ? PLUS : side == this.inputSide(false) ? MINUS : -1;
     }
 
     // ------------------------------------------------------------------------------------------------------------
@@ -143,8 +198,20 @@ public abstract class InputRingBlockEntity extends RingBlockEntity {
     @Override
     public void tick() {
         super.tick();
-        if (this.anySide && this.level != null && !this.level.isClientSide && !this.isSettling()) {
+        if (this.level == null || this.level.isClientSide) {
+            return;
+        }
+        if (this.anySide && !this.isSettling()) {
             this.findInputs();
+        }
+        boolean changed = false;
+        for (int input = 0; input < this.signals.length; input++) {
+            final int signal = this.readRedstone(input);
+            changed |= this.signals[input] != signal;
+            this.signals[input] = signal;
+        }
+        if (this.tickControllers(this.level.getGameTime(), changed)) {
+            this.sendData();
         }
     }
 
@@ -229,12 +296,13 @@ public abstract class InputRingBlockEntity extends RingBlockEntity {
     protected void addInputsToTooltip(final List<Component> tooltip) {
         for (final boolean isPlus : new boolean[]{true, false}) {
             final String which = isPlus ? "plus" : "minus";
-            final int signal = isPlus ? this.getPlusSignal() : this.getMinusSignal();
+            final int input = isPlus ? PLUS : MINUS;
             tooltip.add(Component.literal("     ").append((this.anySide && isPlus
-                    ? Component.translatable(AeroSwashplate.MOD_ID + ".ring.input.any", signal)
+                    ? Component.translatable(AeroSwashplate.MOD_ID + ".ring.input.any", this.describe(input))
                     : Component.translatable(AeroSwashplate.MOD_ID + ".ring.input." + which,
-                    Component.translatable(AeroSwashplate.MOD_ID + ".direction." + this.inputSide(isPlus).getSerializedName()), signal))
-                    .withStyle(signal > 0 ? ChatFormatting.RED : ChatFormatting.GRAY)));
+                    Component.translatable(AeroSwashplate.MOD_ID + ".direction." + this.inputSide(isPlus).getSerializedName()),
+                    this.describe(input)))
+                    .withStyle(this.levelOf(input) > 0.0 ? ChatFormatting.RED : ChatFormatting.GRAY)));
         }
     }
 
@@ -242,8 +310,9 @@ public abstract class InputRingBlockEntity extends RingBlockEntity {
     protected void write(final CompoundTag tag, final HolderLookup.Provider registries, final boolean clientPacket) {
         super.write(tag, registries, clientPacket);
         tag.putBoolean("AnySide", this.anySide);
+        PercentInputs.write(this.controllers, tag, clientPacket);
         if (clientPacket) {
-            tag.putIntArray("Wireless", this.wireless);
+            tag.putIntArray("Signals", this.signals);
         }
     }
 
@@ -252,9 +321,10 @@ public abstract class InputRingBlockEntity extends RingBlockEntity {
         super.read(tag, registries, clientPacket);
         // (older versions had no "AnySide" and took the signal from any side face)
         this.anySide = !tag.contains("AnySide") || tag.getBoolean("AnySide");
+        PercentInputs.read(this.controllers, tag, clientPacket);
         if (clientPacket) {
-            final int[] read = tag.getIntArray("Wireless");
-            System.arraycopy(read, 0, this.wireless, 0, Math.min(read.length, this.wireless.length));
+            final int[] read = tag.getIntArray("Signals");
+            System.arraycopy(read, 0, this.signals, 0, Math.min(read.length, this.signals.length));
         }
     }
 }

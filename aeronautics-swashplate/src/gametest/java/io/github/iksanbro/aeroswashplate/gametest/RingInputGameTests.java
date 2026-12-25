@@ -4,6 +4,7 @@ import com.simibubi.create.AllBlocks;
 import com.simibubi.create.content.kinetics.base.RotatedPillarKineticBlock;
 import com.simibubi.create.content.redstone.link.LinkBehaviour;
 import com.simibubi.create.foundation.blockEntity.SmartBlockEntity;
+import dev.simulated_team.simulated.content.blocks.swivel_bearing.SwivelBearingBlock;
 import io.github.iksanbro.aeroswashplate.AeroRegistry;
 import io.github.iksanbro.aeroswashplate.AeroSwashplate;
 import io.github.iksanbro.aeroswashplate.content.swashplate.AbstractRingBlock;
@@ -37,6 +38,7 @@ import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import org.joml.Vector3d;
 
 /**
  * The "+" and "−" inputs of the thrust ring and the repeater ring: on opposite side faces, the difference counts.
@@ -112,7 +114,7 @@ public final class RingInputGameTests {
                         + ", target " + stroke(ring)[1];
                 helper.assertTrue(InputRingBlock.plusSide(helper.getBlockState(pos)) == plus && !ring.takesAnySide(), "the inputs should stay, " + info);
                 helper.assertTrue(ring.getPlusSignal() == wantedPlus && ring.getMinusSignal() == wantedMinus
-                        && ring.getSignal() == wantedPlus - wantedMinus, info);
+                        && Math.abs(ring.balance() - (wantedPlus - wantedMinus) / 15.0) < 1.0e-9, info);
                 helper.assertTrue(Math.abs(stroke(ring)[1] - (wantedPlus - wantedMinus) / 15.0) < 1.0e-9, info);
                 at[0]++;
             });
@@ -198,7 +200,7 @@ public final class RingInputGameTests {
             }).thenExecuteAfter(25, () -> {
                 for (int i = 0; i < 2; i++) {
                     final InputRingBlockEntity ring = helper.getBlockEntity(places[i]);
-                    helper.assertTrue(ring.getPlusSignal() == step[0] && ring.getMinusSignal() == step[1] && ring.getSignal() == step[0] - step[1],
+                    helper.assertTrue(ring.getPlusSignal() == step[0] && ring.getMinusSignal() == step[1] && Math.abs(ring.balance() - (step[0] - step[1]) / 15.0) < 1.0e-9,
                             "ring " + i + " should get " + step[0] + " and " + step[1] + ", got " + ring.getPlusSignal() + " and " + ring.getMinusSignal());
                 }
             });
@@ -334,21 +336,41 @@ public final class RingInputGameTests {
                 .thenExecuteAfter(30, () -> {
                     final String info = java.util.Arrays.stream(rings).map(r -> r.inputSide(true) + (r.takesAnySide() ? " (any)" : "")).toList().toString();
                     AeroSwashplate.LOGGER.info("[gametest] old rings: {}", info);
-                    helper.assertTrue(rings[0].inputSide(true) == Direction.EAST && !rings[0].takesAnySide() && rings[0].getSignal() == 15, "where the signal is, " + info);
+                    helper.assertTrue(rings[0].inputSide(true) == Direction.EAST && !rings[0].takesAnySide() && rings[0].balance() == 1.0, "where the signal is, " + info);
                     helper.assertTrue(rings[1].inputSide(true) == Direction.WEST && !rings[1].takesAnySide(), "where the lever is, " + info);
-                    helper.assertTrue(rings[2].takesAnySide() && rings[2].getSignal() == 15, "a signal on opposite sides must not cancel, " + info);
+                    helper.assertTrue(rings[2].takesAnySide() && rings[2].balance() == 1.0, "a signal on opposite sides must not cancel, " + info);
                     helper.assertTrue(!rings[3].takesAnySide(), "without any redstone it is like a new one, " + info);
                     helper.assertTrue(rings[4].takesAnySide(), "two levers that are off, " + info);
                     AnalogBearingGameTests.lever(helper, places[4].south().above(), Direction.UP, 9);
                 })
                 .thenExecuteAfter(30, () -> {
-                    helper.assertTrue(rings[4].inputSide(true) == Direction.SOUTH && !rings[4].takesAnySide() && rings[4].getSignal() == 9,
-                            "the first signal should show where the + is, " + rings[4].inputSide(true) + " " + rings[4].getSignal());
+                    helper.assertTrue(rings[4].inputSide(true) == Direction.SOUTH && !rings[4].takesAnySide() && rings[4].balance() == 0.6,
+                            "the first signal should show where the + is, " + rings[4].inputSide(true) + " " + rings[4].balance());
                     // one of the two redstone blocks taken away
                     helper.setBlock(places[2].west(), Blocks.AIR);
                 })
-                .thenExecuteAfter(5, () -> helper.assertTrue(rings[2].inputSide(true) == Direction.EAST && !rings[2].takesAnySide() && rings[2].getSignal() == 15,
+                .thenExecuteAfter(5, () -> helper.assertTrue(rings[2].inputSide(true) == Direction.EAST && !rings[2].takesAnySide() && rings[2].balance() == 1.0,
                         "what is left of the redstone, " + rings[2].inputSide(true)))
                 .thenSucceed();
+    }
+
+    /**
+     * Two repeater rings back to back between two rotors: neither has a ring to repeat, and they do not ask each other for one without end.
+     */
+    @GameTest(template = EMPTY, timeoutTicks = 200)
+    public static void repeatersBackToBackHaveNoSource(final GameTestHelper helper) {
+        final BlockPos lower = new BlockPos(4, 4, 4);
+        helper.setBlock(lower.below(), AeroRegistry.ROTOR_MOUNT.get().defaultBlockState().setValue(SwivelBearingBlock.FACING, Direction.DOWN));
+        helper.setBlock(lower, AbstractRingBlock.withRotorSide(AeroRegistry.REPEATER_RING.get().defaultBlockState(), Direction.DOWN));
+        helper.setBlock(lower.above(), AbstractRingBlock.withRotorSide(AeroRegistry.REPEATER_RING.get().defaultBlockState(), Direction.UP));
+        helper.setBlock(lower.above(2), AeroRegistry.ROTOR_MOUNT.get().defaultBlockState().setValue(SwivelBearingBlock.FACING, Direction.UP));
+        helper.startSequence().thenIdle(5).thenExecuteFor(40, () -> {
+            for (final BlockPos pos : List.of(lower, lower.above())) {
+                final RepeaterRingBlockEntity ring = helper.getBlockEntity(pos);
+                helper.assertTrue(ring.towardsRotor() == (pos.equals(lower) ? Direction.DOWN : Direction.UP), "the ring should face its rotor, " + ring.towardsRotor());
+                helper.assertTrue(ring.findSource() == null && ring.thrustRing() == null && ring.tiltRing() == null && ring.headRing() == null, "the ring at " + pos + " has nothing to repeat");
+                helper.assertTrue(ring.baseLift(new Vector3d(1.0, 0.0, 0.0), 1.0f) == 0.0, "the ring at " + pos + " should stand level");
+            }
+        }).thenSucceed();
     }
 }

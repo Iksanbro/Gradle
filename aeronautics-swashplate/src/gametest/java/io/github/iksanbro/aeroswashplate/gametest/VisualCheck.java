@@ -55,8 +55,8 @@ import java.util.List;
 public final class VisualCheck {
     private static final boolean ENABLED = Boolean.getBoolean("aeroswashplate.visualCheck");
     /**
-     * "flight": only the helicopter, "goggles": only what the goggles show, "signals": only what shows a signal, "ponder": only
-     * the Ponder scenes
+     * "flight": only the helicopter, "goggles": only what the goggles show, "signals": only what shows a signal, "computer": only the
+     * helicopter on the flight control computer (with that mod), "ponder": only the Ponder scenes
      */
     private static final String PART = System.getProperty("aeroswashplate.visualCheck.part", "");
 
@@ -97,6 +97,14 @@ public final class VisualCheck {
             }
             return;
         }
+        if (computerTicks >= 0) {
+            ComputerVisuals.tick(level, player, computerTicks);
+            if (++computerTicks > ComputerVisuals.END) {
+                computerTicks = -1;
+                nextPart("computer");
+            }
+            return;
+        }
         if (flightTicks >= 0) {
             flight(level, player, flightTicks++);
             return;
@@ -107,6 +115,7 @@ public final class VisualCheck {
             switch (PART) {
                 case "goggles" -> flightTicks = FLIGHT_END;
                 case "signals" -> signalTicks = 0;
+                case "computer" -> computerTicks = 0;
                 case "ponder" -> ponderTicks = 0;
                 default -> flightTicks = 0;
             }
@@ -212,6 +221,8 @@ public final class VisualCheck {
             finished = true;
         } else if (done.equals("goggles")) {
             signalTicks = 0;
+        } else if (done.equals("signals") && ComputerVisuals.available()) {
+            computerTicks = 0;
         } else {
             ponderTicks = 0;
         }
@@ -222,6 +233,7 @@ public final class VisualCheck {
     }
 
     private static int signalTicks = -1;
+    private static int computerTicks = -1;
     private static final int FLIGHT_END = 502;
     private static int flightTicks = -1;
     private static @Nullable Helicopter heli;
@@ -319,7 +331,7 @@ public final class VisualCheck {
         heli.control(thrust, north, 0, 0, 0, 0);
     }
 
-    private static void watch(final ServerLevel level, final ServerPlayer player, final Vector3d target, final double ox, final double oy, final double oz) {
+    static void watch(final ServerLevel level, final ServerPlayer player, final Vector3d target, final double ox, final double oy, final double oz) {
         final float yaw = (float) Math.toDegrees(Math.atan2(ox, -oz));
         final float pitch = (float) Math.toDegrees(Math.atan2(oy, Math.sqrt(ox * ox + oz * oz)));
         player.teleportTo(level, target.x + ox, target.y + oy - player.getEyeHeight(), target.z + oz, yaw, pitch);

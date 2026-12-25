@@ -141,12 +141,12 @@ public class SwashplateRenderer<T extends RingBlockEntity> implements BlockEntit
         final TextureAtlasSprite lit = BoxDrawer.sprite(FacePainter.LIT);
         final Direction top = AbstractRingBlock.rotorSide(ring.getBlockState());
         for (final boolean plus : new boolean[]{true, false}) {
-            final int signal = plus ? ring.getPlusSignal() : ring.getMinusSignal();
-            if (signal <= 0) {
+            final double level = ring.levelOf(plus ? InputRingBlockEntity.PLUS : InputRingBlockEntity.MINUS);
+            if (level <= 0.0) {
                 continue;
             }
             final FacePainter face = new FacePainter(consumer, pose, ring.inputSide(plus), top, light);
-            final int tint = FacePainter.tint(signal);
+            final int tint = FacePainter.tint(level);
             if (ring instanceof RepeaterRingBlockEntity) {
                 sign(face, lit, plus, plus ? 14.5 : 1.5, 3.5, tint);
                 sign(face, lit, plus, plus ? 14.5 : 1.5, 12.5, tint);

@@ -45,20 +45,20 @@ public record SwashplateState(double collectiveDeg, Vector3dc cyclicDeg) {
     }
 
     /**
-     * Builds the swashplate state from the signal strength on each side face.
+     * Builds the swashplate state from how strong the signal on each side face is.
      *
-     * @param signals    signal per face, 0..15
+     * @param levels     part of a full signal per face, 0..1 (redstone 15 is a full one)
      * @param directions unit direction of each face (perpendicular to the rotor axis)
-     * @param rangeDeg   pitch produced by a full-strength (15) signal
+     * @param rangeDeg   pitch produced by a full signal
      * @param mixing     how to combine the faces
      */
-    public static SwashplateState fromSignals(final int[] signals, final Vector3dc[] directions, final double rangeDeg,
-                                              final Mixing mixing) {
-        if (signals.length != directions.length) {
-            throw new IllegalArgumentException("signals and directions must have the same length");
+    public static SwashplateState fromLevels(final double[] levels, final Vector3dc[] directions, final double rangeDeg,
+                                             final Mixing mixing) {
+        if (levels.length != directions.length) {
+            throw new IllegalArgumentException("levels and directions must have the same length");
         }
 
-        final int count = signals.length;
+        final int count = levels.length;
         if (count == 0) {
             return NEUTRAL;
         }
@@ -69,7 +69,7 @@ public record SwashplateState(double collectiveDeg, Vector3dc cyclicDeg) {
         final Vector3d tilt = new Vector3d();
 
         for (int i = 0; i < count; i++) {
-            final double height = Math.max(0, Math.min(15, signals[i])) / 15.0 * rangeDeg;
+            final double height = Math.max(0.0, Math.min(1.0, levels[i])) * rangeDeg;
             sum += height;
             // (the range is negative for a plate that works the other way round)
             max = Math.abs(height) > Math.abs(max) ? height : max;

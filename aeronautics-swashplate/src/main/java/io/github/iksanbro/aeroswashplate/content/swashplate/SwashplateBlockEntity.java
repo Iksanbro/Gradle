@@ -14,8 +14,10 @@ import io.github.iksanbro.aeroswashplate.AeroConfig;
 import io.github.iksanbro.aeroswashplate.AeroSwashplate;
 import io.github.iksanbro.aeroswashplate.content.rotor.AngleHold;
 import io.github.iksanbro.aeroswashplate.content.rotor.RotorBlockEntity;
+import io.github.iksanbro.aeroswashplate.foundation.ControllerLevels;
 import io.github.iksanbro.aeroswashplate.foundation.KeyedScrollOptionBehaviour;
 import io.github.iksanbro.aeroswashplate.foundation.KeyedScrollValueBehaviour;
+import io.github.iksanbro.aeroswashplate.foundation.PercentInputs;
 import io.github.iksanbro.aeroswashplate.foundation.RingFaceSlot;
 import io.github.iksanbro.aeroswashplate.foundation.RingLinkBehaviour;
 import net.minecraft.ChatFormatting;
@@ -32,6 +34,7 @@ import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.entity.BlockEntityType;
 import net.minecraft.world.level.block.state.BlockState;
+import org.jetbrains.annotations.Nullable;
 import org.joml.Matrix3dc;
 import org.joml.Vector2d;
 import org.joml.Vector2dc;
@@ -51,7 +54,7 @@ import java.util.Map;
  * follow it.
  * <p>
  * Every side face takes its signal directly, and also through a frequency of its own (two items, like Create's
- * redstone link): the stronger of the two counts.
+ * redstone link), and any percentage from a controller of another mod ({@link PercentInputs}): the strongest counts.
  * <p>
  * The ring around the middle of the block tilts with the signals (a powered side moves away from the rotor, so the
  * ring leans towards that side, and the thrust and the craft with it; equal signals move the whole ring towards the
@@ -64,7 +67,7 @@ import java.util.Map;
  * In its {@link MixingMode#HOLD_ANGLE angle hold} mode the signals are not cyclic pitch but the angle the craft should
  * have: an {@link AngleHold autopilot} finds the cyclic pitch that brings it there and keeps it there.
  */
-public class SwashplateBlockEntity extends RingBlockEntity {
+public class SwashplateBlockEntity extends RingBlockEntity implements PercentInputs {
     private static final BehaviourType<?> MIXING_TYPE = new BehaviourType<>("aeroswashplate_mixing");
     private static final BehaviourType<?> RANGE_TYPE = new BehaviourType<>("aeroswashplate_pitch_range");
     private static final Map<Direction, BehaviourType<?>> LINK_TYPES = new EnumMap<>(Direction.class);
@@ -90,11 +93,22 @@ public class SwashplateBlockEntity extends RingBlockEntity {
     private double height;
     private final Vector3d tilt = new Vector3d();
     /**
+     * The same as the clients last heard of it, while a computer steers the ring
+     */
+    private double sentHeight;
+    private final Vector3d sentStand = new Vector3d();
+    /**
      * Whether it is known where the ring stands. If not (a ring saved by an older version) it stands where its signals want it.
      */
     private boolean stands = true;
     private boolean synced;
+    /**
+     * The redstone signals of the four side faces, and what controllers of other mods give to them (by the number of the face).
+     * The clients get them from the server: some of those controllers give redstone that only the server knows of.
+     */
     private final int[] signals = new int[4];
+    private boolean signalsChanged;
+    private final ControllerLevels controllers = new ControllerLevels(Direction.values().length);
     private final Vector3dc[] directions = new Vector3dc[4];
 
     private final AngleHold hold = new AngleHold();
@@ -154,10 +168,7 @@ public class SwashplateBlockEntity extends RingBlockEntity {
     }
 
     private void setWireless(final Direction side, final int strength) {
-        if (this.wireless[side.ordinal()] != strength) {
-            this.wireless[side.ordinal()] = strength;
-            this.sendData();
-        }
+        this.wireless[side.ordinal()] = strength;
     }
 
     @Override
@@ -174,6 +185,10 @@ public class SwashplateBlockEntity extends RingBlockEntity {
         super.tick();
         this.lastState = this.state;
         this.updateState();
+        if (this.level != null && !this.level.isClientSide && this.tickControllers(this.level.getGameTime(), this.signalsChanged)) {
+            this.signalsChanged = false;
+            this.sendData();
+        }
     }
 
     /**
@@ -195,11 +210,71 @@ public class SwashplateBlockEntity extends RingBlockEntity {
     }
 
     /**
+     * @return pitch at a full signal [deg], negative for a ring that works the other way round
+     */
+    public int getPitchRange() {
+        return this.pitchRange.getValue();
+    }
+
+    public MixingMode getMixing() {
+        return this.mixing.get();
+    }
+
+    @Override
+    public boolean hasSignal() {
+        for (final double level : this.levels()) {
+            if (level > 0.0) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    @Override
+    public @Nullable UpperRingBlockEntity thrustRing() {
+        return this.getUpperRing();
+    }
+
+    /**
+     * A flight computer sets the ring, in every physics step.
+     *
+     * @param raised collective pitch [deg], positive towards the rotor
+     * @param cyclic cyclic pitch in the frame of the block [deg], see {@link SwashplateState}
+     */
+    public void steer(final double raised, final Vector3dc cyclic, final double timeStep) {
+        final double range = this.pitchRange.getValue();
+        this.height = steered(this.height, raised, range, Double.POSITIVE_INFINITY, timeStep);
+        final double way = this.tilt.distance(cyclic);
+        final double step = steered(0.0, way, range, Double.POSITIVE_INFINITY, timeStep);
+        if (step < way) {
+            this.tilt.lerp(cyclic, step / way);
+        } else {
+            this.tilt.set(cyclic);
+        }
+        this.stands = true;
+        this.state = new SwashplateState(this.height, new Vector3d(this.tilt));
+        this.markSteered();
+    }
+
+    /**
      * @return the angle the signals ask for, towards the side it points to, in the frame of the block [rad]
      */
     public Vector3d targetTilt() {
-        return new Vector3d(SwashplateState.fromSignals(this.signals, this.directions, this.pitchRange.getValue(),
+        return new Vector3d(SwashplateState.fromLevels(this.levels(), this.directions, this.pitchRange.getValue(),
                 SwashplateState.Mixing.CYCLIC_ONLY).cyclicDeg()).mul(-Math.PI / 180.0);
+    }
+
+    /**
+     * @return how strong the signals of the four side faces are, 0..1
+     */
+    private double[] levels() {
+        final double[] levels = new double[this.signals.length];
+        int i = 0;
+        for (final Direction side : this.sides()) {
+            levels[i] = this.levelOf(this.inputOn(side), this.signals[i]);
+            i++;
+        }
+        return levels;
     }
 
     public HoldStatus getHoldStatus() {
@@ -447,13 +522,14 @@ public class SwashplateBlockEntity extends RingBlockEntity {
             this.state = SwashplateState.NEUTRAL;
             return;
         }
-        // just loaded: the signals it was saved with, until the redstone links are back
-        final boolean hold = !level.isClientSide && this.isSettling();
+        // (just loaded: the signals it was saved with, until the redstone links are back)
+        final boolean listens = this.isVirtual() || !level.isClientSide && !this.isSettling();
         int i = 0;
         for (final Direction direction : this.sides()) {
-            if (!hold) {
-                final int direct = level.getSignal(this.worldPosition.relative(direction), direction);
-                this.signals[i] = Math.max(direct, this.wireless[direction.ordinal()]);
+            if (listens) {
+                final int signal = this.getSignal(direction);
+                this.signalsChanged |= this.signals[i] != signal;
+                this.signals[i] = signal;
             }
             this.directions[i] = new Vector3d(direction.getStepX(), direction.getStepY(), direction.getStepZ());
             i++;
@@ -469,10 +545,34 @@ public class SwashplateBlockEntity extends RingBlockEntity {
             this.state = new SwashplateState(0.0, new Vector3d(this.heldCyclic));
             return;
         }
+        if (this.isSteered()) {
+            this.followComputer(level);
+            return;
+        }
         final MixingMode mode = this.mixing.get();
         final double range = this.pitchRange.getValue();
-        this.moveTo(SwashplateState.fromSignals(this.signals, this.directions, range,
+        this.moveTo(SwashplateState.fromLevels(this.levels(), this.directions, range,
                 mode == MixingMode.SERVOS && this.getUpperRing() != null ? SwashplateState.Mixing.SERVOS_UNDER_THRUST_RING : mode.mixing), range);
+    }
+
+    /**
+     * The signals do not say where the ring stands while a computer steers it: the clients are told.
+     */
+    private void followComputer(final Level level) {
+        if (level.isClientSide) {
+            // between two updates from the server
+            this.height += 0.5 * (this.sentHeight - this.height);
+            this.tilt.lerp(this.sentStand, 0.5);
+            this.state = new SwashplateState(this.height, new Vector3d(this.tilt));
+            return;
+        }
+        final double moved = Math.max(Math.abs(this.height - this.sentHeight), this.tilt.distance(this.sentStand));
+        if (moved > 0.1 && level.getGameTime() % 2 == 0 || moved > 1.0e-3 && level.getGameTime() % 20 == 0) {
+            this.sentHeight = this.height;
+            this.sentStand.set(this.tilt);
+            this.setChanged();
+            this.sendData();
+        }
     }
 
     /**
@@ -496,12 +596,41 @@ public class SwashplateBlockEntity extends RingBlockEntity {
     }
 
     /**
-     * @return the signal a side face gets: direct or through its frequency, whichever is stronger
+     * @return the redstone signal a side face gets: direct or through its frequency, whichever is stronger, 0..15
      */
     public int getSignal(final Direction side) {
         final Level level = this.getLevel();
+        if (level != null && level.isClientSide && !this.isVirtual()) {
+            final int index = this.sides().indexOf(side);
+            return index >= 0 ? this.signals[index] : 0;
+        }
         final int direct = level == null ? 0 : level.getSignal(this.worldPosition.relative(side), side);
         return Math.max(direct, this.wireless[side.ordinal()]);
+    }
+
+    @Override
+    public ControllerLevels controllerLevels() {
+        return this.controllers;
+    }
+
+    @Override
+    public void onControllerLevels() {
+        this.setChanged();
+    }
+
+    @Override
+    public int inputOn(final Direction side) {
+        return side.getAxis() != this.getAxis() ? side.get3DDataValue() : -1;
+    }
+
+    @Override
+    public int opposite(final int input) {
+        return Direction.from3DDataValue(input).getOpposite().get3DDataValue();
+    }
+
+    @Override
+    public int redstoneOf(final int input) {
+        return this.getSignal(Direction.from3DDataValue(input));
     }
 
     public RingLinkBehaviour getLink(final Direction side) {
@@ -600,9 +729,17 @@ public class SwashplateBlockEntity extends RingBlockEntity {
                     format(current.collectiveDeg())).withStyle(ChatFormatting.GRAY)));
         }
 
+        for (final Direction side : this.sides()) {
+            final int input = this.inputOn(side);
+            if (this.levelOf(input) > 0.0) {
+                tooltip.add(Component.literal("     ").append(this.describe(side, input).withStyle(ChatFormatting.RED)));
+            }
+        }
+
         final Vector3dc cyclic = current.cyclicDeg();
         final double amount = cyclic.length();
-        if (amount > 1.0e-3) {
+        // (anything less is shown as 0.0°)
+        if (amount >= 0.05) {
             // the plate (and the thrust, and the craft) tilts towards the side with less pitch
             final Direction towards = Direction.getNearest(-cyclic.x(), -cyclic.y(), -cyclic.z());
             tooltip.add(Component.literal("     ").append(Component.translatable(AeroSwashplate.MOD_ID + ".swashplate.cyclic",
@@ -612,6 +749,7 @@ public class SwashplateBlockEntity extends RingBlockEntity {
             tooltip.add(Component.literal("     ").append(Component.translatable(AeroSwashplate.MOD_ID + ".swashplate.no_cyclic")
                     .withStyle(ChatFormatting.DARK_GRAY)));
         }
+        this.addComputerToTooltip(tooltip);
         tooltip.add(Component.literal("     ").append(Component.translatable(AeroSwashplate.MOD_ID + ".ring.links", this.countLinks())
                 .withStyle(ChatFormatting.GRAY)));
         return true;
@@ -639,6 +777,7 @@ public class SwashplateBlockEntity extends RingBlockEntity {
     protected void write(final CompoundTag tag, final HolderLookup.Provider registries, final boolean clientPacket) {
         super.write(tag, registries, clientPacket);
         tag.putIntArray("Signals", this.signals);
+        PercentInputs.write(this.controllers, tag, clientPacket);
         if (this.stands) {
             final ListTag stand = new ListTag();
             stand.add(DoubleTag.valueOf(this.height));
@@ -659,21 +798,25 @@ public class SwashplateBlockEntity extends RingBlockEntity {
                 tag.putFloat("Tilt", (float) this.tiltDegrees);
             }
         }
-        if (clientPacket) {
-            tag.putIntArray("Wireless", this.wireless);
-        }
     }
 
     @Override
     protected void read(final CompoundTag tag, final HolderLookup.Provider registries, final boolean clientPacket) {
+        final boolean wasSteered = clientPacket && this.isSteered();
         super.read(tag, registries, clientPacket);
         if (tag.contains("Signals")) {
             final int[] read = tag.getIntArray("Signals");
             System.arraycopy(read, 0, this.signals, 0, Math.min(read.length, this.signals.length));
         }
-        // the clients move the ring themselves, by the same signals: they need to know only once where it stands
-        if (!clientPacket || !this.synced) {
-            final ListTag stand = tag.getList("Stand", Tag.TAG_DOUBLE);
+        PercentInputs.read(this.controllers, tag, clientPacket);
+        // The clients move the ring themselves, by the same signals: they need to know only once where it stands. Not so while a
+        // computer steers it.
+        final ListTag stand = tag.getList("Stand", Tag.TAG_DOUBLE);
+        if (clientPacket && stand.size() == 4) {
+            this.sentHeight = stand.getDouble(0);
+            this.sentStand.set(stand.getDouble(1), stand.getDouble(2), stand.getDouble(3));
+        }
+        if (!clientPacket || !this.synced || wasSteered && !this.isSteered()) {
             this.stands = stand.size() == 4;
             if (this.stands) {
                 this.height = stand.getDouble(0);
@@ -696,10 +839,6 @@ public class SwashplateBlockEntity extends RingBlockEntity {
             final Vector3d turn = new Vector3d(cyclic).mul(this.holdSense * Math.PI / 180.0)
                     .cross(new Vector3d(0.0, AbstractRingBlock.rotorSide(this.getBlockState()).getStepY(), 0.0));
             this.hold.restore(turn.x, turn.z);
-        }
-        if (clientPacket && tag.contains("Wireless")) {
-            final int[] read = tag.getIntArray("Wireless");
-            System.arraycopy(read, 0, this.wireless, 0, Math.min(read.length, this.wireless.length));
         }
     }
 

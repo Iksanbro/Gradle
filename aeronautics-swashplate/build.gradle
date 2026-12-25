@@ -24,6 +24,7 @@ sourceSets {
 configurations {
     gametestCompileOnly.extendsFrom compileOnly
     gametestAnnotationProcessor.extendsFrom annotationProcessor
+    gadgetsBundle
 }
 
 neoForge {
@@ -60,7 +61,8 @@ neoForge {
             sourceSet = sourceSets.gametest
             systemProperty 'aeroswashplate.visualCheck', 'true'
             // -PvisualPart=flight shows only the helicopter in flight, =goggles only the goggles, =signals only what shows a
-            // signal, =ponder only the Ponder scenes
+            // signal, =computer only the helicopter on the flight control computer (needs that mod and GeckoLib in
+            // runs/visual/mods), =ponder only the Ponder scenes
             systemProperty 'aeroswashplate.visualCheck.part', project.findProperty('visualPart') ?: ''
             programArguments.addAll('--quickPlaySingleplayer', 'visual')
         }
@@ -112,6 +114,41 @@ repositories {
         name = 'ParchmentMC'
         url = 'https://maven.parchmentmc.org'
     }
+    exclusiveContent {
+        forRepository {
+            maven {
+                name = 'Modrinth (Create: Flight Control, Gadgets & Gizmos)'
+                url = 'https://api.modrinth.com/maven'
+            }
+        }
+        filter {
+            includeGroup 'maven.modrinth'
+        }
+    }
+    exclusiveContent {
+        forRepository {
+            maven {
+                name = 'SquidDev (CC: Tweaked)'
+                url = 'https://maven.squiddev.cc'
+            }
+        }
+        filter {
+            includeGroup 'cc.tweaked'
+        }
+    }
+}
+
+// Gadgets & Gizmos is published as one jar with its mods packed inside: this takes out the library with the interfaces, and
+// the mod with the controllers, which only the game tests need.
+var gadgetsMods = ['gadgetsngizmos', 'createthrusters']
+var gadgetsLibrary = tasks.register('gadgetsLibrary', Sync) {
+    inputs.property 'mods', gadgetsMods
+    from({ zipTree(configurations.gadgetsBundle.singleFile) }) {
+        include gadgetsMods.collect { "META-INF/jarjar/${it}-*.jar".toString() }
+        eachFile { path = name }
+        includeEmptyDirs = false
+    }
+    into layout.buildDirectory.dir('gadgetsLibrary')
 }
 
 dependencies {
@@ -127,6 +164,20 @@ dependencies {
     compileOnly("dev.ryanhcode.sable-companion:sable-companion-common-${minecraft_version}:${sable_companion_version}") { transitive = false }
     compileOnly("dev.simulated_team.simulated:simulated-neoforge-${minecraft_version}:${simulated_version}") { transitive = false }
     compileOnly("dev.eriksonn.aeronautics:aeronautics-neoforge-${minecraft_version}:${aeronautics_version}") { transitive = false }
+
+    // Optional mods: the bridges to them (package compat) are only used if they are installed.
+    compileOnly("maven.modrinth:create-flight-control:${flight_control_version}") { transitive = false }
+    gadgetsBundle("maven.modrinth:create-aeronautics-gadgets-and-gizmos:${gadgets_version}") { transitive = false }
+    compileOnly(fileTree(layout.buildDirectory.dir('gadgetsLibrary')) {
+        include 'gadgetsngizmos-*.jar'
+        builtBy gadgetsLibrary
+    })
+    gametestCompileOnly(fileTree(layout.buildDirectory.dir('gadgetsLibrary')) {
+        include 'createthrusters-*.jar'
+        builtBy gadgetsLibrary
+    })
+    compileOnly("cc.tweaked:cc-tweaked-${minecraft_version}-core-api:${cc_tweaked_version}") { transitive = false }
+    compileOnly("cc.tweaked:cc-tweaked-${minecraft_version}-forge-api:${cc_tweaked_version}") { transitive = false }
 
     // MixinExtras is bundled with NeoForge at runtime
     compileOnly("io.github.llamalad7:mixinextras-common:${mixinextras_version}")
@@ -159,6 +210,9 @@ var generateModMetadata = tasks.register('generateModMetadata', ProcessResources
             sable_version_range        : sable_version_range,
             simulated_version_range    : simulated_version_range,
             aeronautics_version_range  : aeronautics_version_range,
+            gadgets_version_range      : gadgets_version_range,
+            flight_control_version_range: flight_control_version_range,
+            cc_tweaked_version_range   : cc_tweaked_version_range,
     ]
     inputs.properties replaceProperties
     expand replaceProperties

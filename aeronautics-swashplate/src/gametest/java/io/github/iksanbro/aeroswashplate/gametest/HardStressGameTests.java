@@ -523,8 +523,8 @@ public final class HardStressGameTests {
                 })
                 .thenExecuteAfter(SPIN_UP, () -> {
                     control(thrustRing[0], tiltRing[0], repeater[0], steps.get(0));
-                    helper.assertTrue(thrustRing[0].getSignal() == steps.get(0).thrust(),
-                            "the thrust ring should take the signal over the air, got " + thrustRing[0].getSignal());
+                    helper.assertTrue(Math.abs(thrustRing[0].balance() * 15.0 - steps.get(0).thrust()) < 1.0e-9,
+                            "the thrust ring should take the signal over the air, got " + thrustRing[0].balance() * 15.0);
                     final ServerSubLevel craft = body[0];
                     if (hold == Hold.TURN) {
                         // free to turn about the vertical

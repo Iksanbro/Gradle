@@ -54,6 +54,7 @@ public final class RotorAerodynamics {
         RotorColliders.update(level);
         final List<RotorBlockEntity> bearings = RotorRegistry.bearings(level);
         holdAngles(bearings, timeStep);
+        followComputers(level, bearings, timeStep);
         shareAir(bearings);
         final List<RotorBlockEntity> measured = new ArrayList<>(bearings.size());
         for (final RotorBlockEntity bearing : bearings) {
@@ -166,6 +167,33 @@ public final class RotorAerodynamics {
             }
         }
         HullTurning.prepare(level, crafts, timeStep);
+    }
+
+    /**
+     * The rings that flight computers of other mods steer stand where those want them, before any rotor reads them.
+     */
+    private static void followComputers(final ServerLevel level, final List<RotorBlockEntity> bearings, final double timeStep) {
+        final List<RotorHead> heads = RotorHead.find(bearings);
+        if (heads.isEmpty()) {
+            return;
+        }
+        final long gameTime = level.getGameTime();
+        try {
+            for (final RotorHead head : heads) {
+                head.measure(bearings);
+            }
+            // (first the command: it is an answer to what the computer was told in the last step)
+            for (final RotorHead head : heads) {
+                head.aim(gameTime);
+            }
+            RotorHead.turn(heads, bearings);
+            for (final RotorHead head : heads) {
+                head.steer(gameTime, timeStep);
+                head.report(gameTime, timeStep);
+            }
+        } catch (final RuntimeException e) {
+            report("The rotor head at {} failed to follow its flight computer", heads.getFirst().position(), e);
+        }
     }
 
     /**

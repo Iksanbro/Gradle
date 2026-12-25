@@ -1,0 +1,13 @@
+{
+  "required": true,
+  "minVersion": "0.8",
+  "package": "io.github.iksanbro.aeroswashplate.compat.mixin.controllers",
+  "compatibilityLevel": "JAVA_21",
+  "mixins": [
+    "ContraptionControllerMixin",
+    "ControllerRedstoneCompatMixin"
+  ],
+  "injectors": {
+    "defaultRequire": 1
+  }
+}

@@ -12,6 +12,7 @@ import io.github.iksanbro.aeroswashplate.content.analog.AnalogBearingBlock;
 import io.github.iksanbro.aeroswashplate.content.analog.AnalogBearingBlockEntity;
 import io.github.iksanbro.aeroswashplate.content.swashplate.InputRingBlock;
 import io.github.iksanbro.aeroswashplate.content.swashplate.InputRingBlockEntity;
+import io.github.iksanbro.aeroswashplate.foundation.PercentInputs;
 import io.github.iksanbro.aeroswashplate.foundation.RingLinkBehaviour;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
@@ -28,14 +29,14 @@ import net.minecraft.world.level.block.state.BlockState;
 
 /**
  * Part of the client check: what shows a signal. The "+" and "−" of the rings and the gauges of the analog bearing with
- * several strengths, and the bearing in several positions.
+ * several strengths, and the bearing in several positions. Then the same with percentages of a controller, between the steps of redstone.
  */
 final class SignalVisuals {
     /**
      * The chunks round the scene take a while until they are drawn
      */
     private static final int WAIT = 70;
-    static final int END = WAIT + 330;
+    static final int END = WAIT + 480;
     private static final BlockPos BASE = new BlockPos(-60, 100, 600);
     /**
      * Rows from the south to the north: thrust rings, repeater rings, bearings, bearings with something on them
@@ -78,18 +79,13 @@ final class SignalVisuals {
             case 196 -> VisualCheck.look(level, player, BASE.offset(1, 0, LOADED), -1.9, 1.3, 1.2);
             case 198 -> VisualCheck.shot("s11_bearing_turning");
             case 200 -> {
-                player.setGameMode(GameType.CREATIVE);
-                player.getAbilities().flying = true;
-                player.onUpdateAbilities();
-                player.setItemSlot(EquipmentSlot.HEAD, AllItems.GOGGLES.asStack());
+                goggles(player, true);
                 int slot = 0;
                 for (final var item : new net.minecraft.world.level.ItemLike[]{AeroRegistry.COMPACT_ANALOG_BEARING_ITEM.get(), AeroRegistry.SWASHPLATE_ITEM.get(),
                         AeroRegistry.UPPER_RING_ITEM.get(), AeroRegistry.REPEATER_RING_ITEM.get(), AeroRegistry.ROTOR_MOUNT_ITEM.get(),
                         AeroRegistry.LINK_CONNECTOR_ITEM.get(), AeroRegistry.LINK_ITEM.get()}) {
                     player.getInventory().setItem(slot++, new ItemStack(item));
                 }
-                player.getInventory().selected = 8;
-                VisualCheck.showGui(true);
                 VisualCheck.look(level, player, BASE.offset(1, 0, LOADED), 0.3, 0.1, 1.9);
             }
             case 240 -> VisualCheck.shot("s12_goggles_bearing");
@@ -101,12 +97,43 @@ final class SignalVisuals {
                 for (int slot = 0; slot < 7; slot++) {
                     player.getInventory().setItem(slot, ItemStack.EMPTY);
                 }
-                player.setItemSlot(EquipmentSlot.HEAD, ItemStack.EMPTY);
-                VisualCheck.showGui(false);
-                player.setGameMode(GameType.SPECTATOR);
+                goggles(player, false);
+                VisualCheck.look(level, player, BASE.offset(4, 0, 0), 0.0, 1.1, 3.6);
             }
+            case 330 -> VisualCheck.shot("s15_thrust_signs_percent");
+            case 332 -> VisualCheck.look(level, player, BASE.offset(4, 0, BEARINGS), 0.0, 1.1, 3.6);
+            case 350 -> VisualCheck.shot("s16_bearings_percent");
+            case 352 -> VisualCheck.look(level, player, BASE.offset(1, 0, LOADED), 2.0, 2.4, 3.4);
+            case 368 -> {
+                VisualCheck.shot("s17_bearing_turned_percent");
+                goggles(player, true);
+            }
+            case 370 -> VisualCheck.look(level, player, BASE.offset(2, 0, 0), 0.0, 0.5, 1.5);
+            case 400 -> VisualCheck.shot("s18_goggles_thrust_percent");
+            case 402 -> VisualCheck.look(level, player, BASE.offset(10, 0, 0), 0.0, 0.5, 1.5);
+            case 430 -> VisualCheck.shot("s19_goggles_tilt_percent");
+            case 432 -> VisualCheck.look(level, player, BASE.offset(2, 0, BEARINGS), 0.0, 0.5, 1.5);
+            case 460 -> VisualCheck.shot("s20_goggles_bearing_percent");
+            case 464 -> goggles(player, false);
             default -> {
             }
+        }
+        if (t > 304) {
+            percentages(level);
+        }
+    }
+
+    /**
+     * @param on with goggles and with everything a player sees on the screen (they show nothing to spectators)
+     */
+    static void goggles(final ServerPlayer player, final boolean on) {
+        player.setItemSlot(EquipmentSlot.HEAD, on ? AllItems.GOGGLES.asStack() : ItemStack.EMPTY);
+        VisualCheck.showGui(on);
+        player.setGameMode(on ? GameType.CREATIVE : GameType.SPECTATOR);
+        if (on) {
+            player.getAbilities().flying = true;
+            player.onUpdateAbilities();
+            player.getInventory().selected = 8;
         }
     }
 
@@ -122,6 +149,7 @@ final class SignalVisuals {
             level.setBlock(BASE.offset(2 * i, 0, REPEATERS), InputRingBlock.withPlusSide(AeroRegistry.REPEATER_RING.get().defaultBlockState()
                     .setValue(RotatedPillarKineticBlock.AXIS, Direction.Axis.Y), plus), 3);
         }
+        level.setBlock(BASE.offset(10, 0, 0), AeroRegistry.SWASHPLATE.get().defaultBlockState().setValue(RotatedPillarKineticBlock.AXIS, Direction.Axis.Y), 3);
         final BlockState bearing = AeroRegistry.COMPACT_ANALOG_BEARING.get().defaultBlockState();
         for (int i = 0; i < 3; i++) {
             // the face whose signal turns it by a positive angle to the camera
@@ -179,6 +207,37 @@ final class SignalVisuals {
         bearing(level, BASE.offset(8, 0, BEARINGS), 0, 0);
         bearing(level, BASE.offset(1, 0, LOADED), 12, 4);
         bearing(level, BASE.offset(7, 1, LOADED), 0, 10);
+    }
+
+    /**
+     * What a controller of another mod gives, instead of the signals.
+     */
+    private static void percentages(final ServerLevel level) {
+        for (final BlockPos pos : BlockPos.betweenClosed(BASE.offset(0, 0, LOADED), BASE.offset(8, 1, 0))) {
+            if (level.getBlockEntity(pos) instanceof final InputRingBlockEntity ring) {
+                HardStressGameTests.receive(ring.getPlus(), 0);
+                HardStressGameTests.receive(ring.getMinus(), 0);
+            } else if (level.getBlockEntity(pos) instanceof AnalogBearingBlockEntity) {
+                bearing(level, pos, 0, 0);
+            }
+        }
+        final double[] levels = {0.03, 0.43, 0.71, -0.22, -1.0};
+        for (int i = 0; i < 5; i++) {
+            give(level, BASE.offset(2 * i, 0, 0), 0, levels[i]);
+            give(level, BASE.offset(2 * i, 0, REPEATERS), 0, levels[i]);
+            give(level, BASE.offset(2 * i, 0, BEARINGS), 0, levels[i]);
+        }
+        give(level, BASE.offset(1, 0, LOADED), 0, 0.61);
+        give(level, BASE.offset(7, 1, LOADED), 0, -0.33);
+        give(level, BASE.offset(10, 0, 0), Direction.SOUTH.get3DDataValue(), 0.43);
+        give(level, BASE.offset(10, 0, 0), Direction.WEST.get3DDataValue(), 0.08);
+    }
+
+    private static void give(final ServerLevel level, final BlockPos pos, final int input, final double percentage) {
+        if (level.getBlockEntity(pos) instanceof final PercentInputs block) {
+            // (a source sets one input at a time)
+            block.give(PercentGameTests.REMOTE + input, input, percentage);
+        }
     }
 
     private static void bearing(final ServerLevel level, final BlockPos pos, final int positive, final int negative) {

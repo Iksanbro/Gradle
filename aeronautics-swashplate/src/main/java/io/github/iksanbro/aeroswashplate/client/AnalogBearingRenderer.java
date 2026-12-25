@@ -8,7 +8,6 @@ import dev.simulated_team.simulated.content.blocks.swivel_bearing.SwivelBearingB
 import dev.simulated_team.simulated.index.SimPartialModels;
 import io.github.iksanbro.aeroswashplate.content.analog.AnalogBearingBlock;
 import io.github.iksanbro.aeroswashplate.content.analog.AnalogBearingBlockEntity;
-import io.github.iksanbro.aeroswashplate.content.analog.AnalogTravel;
 import io.github.iksanbro.aeroswashplate.content.linkage.LinkClientHelper;
 import net.createmod.catnip.render.CachedBuffers;
 import net.createmod.catnip.render.SuperByteBuffer;
@@ -58,7 +57,7 @@ public class AnalogBearingRenderer extends KineticBlockEntityRenderer<AnalogBear
         final VertexConsumer consumer = buffers.getBuffer(BoxDrawer.RENDER_TYPE);
         final PoseStack.Pose pose = poseStack.last();
         for (int port = 0; port < 2; port++) {
-            final double height = GAUGE_HEIGHT * Math.min(AnalogTravel.FULL_SIGNAL, bearing.getSignal(port)) / AnalogTravel.FULL_SIGNAL;
+            final double height = GAUGE_HEIGHT * bearing.levelOf(port);
             if (height > 0.0) {
                 new FacePainter(consumer, pose, bearing.inputSide(port), facing, light).paint(BoxDrawer.sprite(FacePainter.LIT),
                         GAUGE_BOTTOM, GAUGE_BOTTOM + height, 6.0, 10.0, GAUGE_DEPTH, 6.0, 13.0 - height, WHITE);

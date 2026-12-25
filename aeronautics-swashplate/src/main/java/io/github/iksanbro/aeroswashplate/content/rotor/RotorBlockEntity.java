@@ -164,6 +164,17 @@ public abstract class RotorBlockEntity extends SwivelBearingBlockEntity {
      */
     private int stepSails;
     private double stepSailRadiusSum;
+    /**
+     * Squares of the radii of the sails that work, added up [m^2]: the torque of their drag goes with that
+     */
+    private double stepRadiusSquareSum;
+    /**
+     * What the rotor can do at the speed it has, from the last step: its thrust with 10 degrees of pitch [pN], and the drag
+     * torque about its axis without pitch, and per square of the sine of its pitch [Nm]
+     */
+    private double power;
+    private double profileTorque;
+    private double pitchTorque;
     // total aerodynamic force, in world space
     private final Vector3d stepForce = new Vector3d();
     private final Vector3d forceSum = new Vector3d();
@@ -450,14 +461,22 @@ public abstract class RotorBlockEntity extends SwivelBearingBlockEntity {
     }
 
     /**
+     * @return the body that turns on this bearing, null while it is not loaded
+     */
+    final @Nullable SubLevel getRotor() {
+        final Level level = this.getLevel();
+        final SubLevelContainer container = level != null ? SubLevelContainer.getContainer(level) : null;
+        final SubLevel rotor = container != null && this.getSubLevelID() != null ? container.getSubLevel(this.getSubLevelID()) : null;
+        return rotor == null || rotor.isRemoved() ? null : rotor;
+    }
+
+    /**
      * @return how far the rotor stands turned about the bearing facing, relative to the block the bearing sits on [deg],
      * NaN while it is not loaded
      */
     protected double rotorAngleDegrees() {
-        final Level level = this.getLevel();
-        final SubLevelContainer container = level != null ? SubLevelContainer.getContainer(level) : null;
-        final SubLevel rotor = container != null && this.getSubLevelID() != null ? container.getSubLevel(this.getSubLevelID()) : null;
-        if (rotor == null || rotor.isRemoved()) {
+        final SubLevel rotor = this.getRotor();
+        if (rotor == null) {
             return Double.NaN;
         }
         final SubLevel body = Sable.HELPER.getContaining(this);
@@ -638,6 +657,7 @@ public abstract class RotorBlockEntity extends SwivelBearingBlockEntity {
         this.stepRadiusCount = 0;
         this.stepSails = 0;
         this.stepSailRadiusSum = 0.0;
+        this.stepRadiusSquareSum = 0.0;
         this.applyToBlades(level, container, rotor, body, AeroConfig.bladeParams(0, 0.0), timeStep, budget, true);
         final BladeElementModel.Params params = AeroConfig.bladeParams(this.stepSails, this.stepSailRadiusSum);
         if (this.stepHeightWeight > 0.0) {
@@ -646,6 +666,12 @@ public abstract class RotorBlockEntity extends SwivelBearingBlockEntity {
         this.solveCyclic();
         this.craftPitch = this.getSharedPitch();
         this.step = new Step(container, rotor, body, craft, params, budget);
+
+        this.power = this.airDensity * this.getLiftWeight();
+        final double swirl = this.airDensity * params.liftPerSpeed() * params.normalisation() * params.inPlaneFactor()
+                * Math.abs(this.spinRate) * this.stepRadiusSquareSum;
+        this.profileTorque = swirl * params.profileDrag();
+        this.pitchTorque = swirl * params.inducedDrag();
     }
 
     /**
@@ -916,6 +942,7 @@ public abstract class RotorBlockEntity extends SwivelBearingBlockEntity {
                 final double cos = Math.cos(this.result.pitch);
                 final double weight = this.result.radius * cos * cos;
                 this.stepRadiusSum += this.result.radius;
+                this.stepRadiusSquareSum += this.result.radius * this.result.radius;
                 this.stepRadiusCount++;
                 this.cyclic.add(du, dv, this.result.pitch, weight);
                 this.cyclicNow.add(du, dv, this.result.pitch, weight);
@@ -1028,9 +1055,16 @@ public abstract class RotorBlockEntity extends SwivelBearingBlockEntity {
      * What the air does that streams through the disk while the craft climbs, sinks or flies ahead leaning.
      */
     private void updateThroughFlow() {
-        final double mean = this.stepRadiusCount > 0 ? Math.abs(this.spinRate) * this.stepRadiusSum / this.stepRadiusCount : 0.0;
+        final double mean = this.meanSpeed();
         this.throughFlow = BladeElementModel.throughFlow(this.craftPitch, this.climbing, mean);
         this.throughFlowDamping = BladeElementModel.throughFlowDamping(this.craftPitch, this.climbing, mean);
+    }
+
+    /**
+     * @return mean speed the rotor gives its sails [m/s]
+     */
+    private double meanSpeed() {
+        return this.stepRadiusCount > 0 ? Math.abs(this.spinRate) * this.stepRadiusSum / this.stepRadiusCount : 0.0;
     }
 
     /**
@@ -1087,7 +1121,8 @@ public abstract class RotorBlockEntity extends SwivelBearingBlockEntity {
     }
 
     /**
-     * What a ring that holds the angle of the craft needs to know of a rotor, from its last step, in world space
+     * What a ring that holds the angle of the craft, or a flight computer ({@link RotorHead}), needs to know of a rotor, from
+     * its last step, in world space
      */
     public static final class ControlSample {
         /**
@@ -1097,6 +1132,10 @@ public abstract class RotorBlockEntity extends SwivelBearingBlockEntity {
         public double thrust;
         public final Vector3d from = new Vector3d();
         public final Vector3d axis = new Vector3d();
+        /**
+         * What all of that did to the craft about its center of mass, but for the torque of the shaft [Nm]
+         */
+        public final Vector3d moment = new Vector3d();
         /**
          * How far the disk is turned from the mast, and the cyclic pitch it follows, as the turn it makes [rad]
          */
@@ -1121,6 +1160,25 @@ public abstract class RotorBlockEntity extends SwivelBearingBlockEntity {
          */
         public double cyclicTime;
         public double spin;
+        /**
+         * Thrust with 10 degrees of pitch in the air it works in [pN], and the pitch its blades share [rad]
+         */
+        public double power;
+        public double pitch;
+        /**
+         * Speed along its axis, and the mean one it gives its sails [m/s]
+         */
+        public double climbing;
+        public double turning;
+        /**
+         * Which way it turns about its axis: 1, right-handed, or -1
+         */
+        public int sense;
+        /**
+         * Drag torque about its axis: without pitch, and per square of the sine of the pitch [Nm]
+         */
+        public double profileTorque;
+        public double pitchTorque;
     }
 
     /**
@@ -1134,6 +1192,8 @@ public abstract class RotorBlockEntity extends SwivelBearingBlockEntity {
         out.axis.set(this.axis);
         out.from.set(this.hub).sub(this.bodyCenter)
                 .fma(this.stepThrustWeight > 0.0 ? this.stepThrustHeight / this.stepThrustWeight : 0.0, this.axis);
+        // (what turns the rotor about its axis is not part of the moment, see pushCraft)
+        out.moment.set(this.hub).sub(this.bodyCenter).cross(this.stepForce).add(this.stepMoment);
         out.diskTilt.set(this.diskTurnAxis).mul(this.diskTurnAngle);
         if (this.tiltAngle > 0.0) {
             out.diskPitch.set(this.tiltAxis).mul(this.tiltAngle);
@@ -1147,6 +1207,13 @@ public abstract class RotorBlockEntity extends SwivelBearingBlockEntity {
         out.diskTime = this.diskTime;
         out.cyclicTime = this.cyclicTime;
         out.spin = Math.abs(this.spinRate);
+        out.power = this.power;
+        out.pitch = this.getSharedPitch();
+        out.climbing = this.climbing;
+        out.turning = this.meanSpeed();
+        out.sense = this.spinRate < 0.0 ? -1 : 1;
+        out.profileTorque = this.profileTorque;
+        out.pitchTorque = this.pitchTorque;
         return true;
     }
 

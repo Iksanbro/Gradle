@@ -8,10 +8,6 @@ package io.github.iksanbro.aeroswashplate.content.analog;
  */
 public final class AnalogTravel {
     /**
-     * The strongest redstone signal
-     */
-    public static final int FULL_SIGNAL = 15;
-    /**
      * Time from standstill to full speed, and back [ticks]
      */
     static final double START_TICKS = 5.0;
@@ -28,13 +24,13 @@ public final class AnalogTravel {
     }
 
     /**
-     * @param towards signal of the face the mark turns to by a positive angle
-     * @param away    signal of the opposite face
+     * @param towards how strong the signal of the face is the mark turns to by a positive angle, 0..1
+     * @param away    how strong that of the opposite face is, 0..1
      * @param range   angle at a difference of a full signal [deg]
      * @return the angle for these signals, towards the face with the stronger one [deg]
      */
-    public static double wanted(final int towards, final int away, final double range) {
-        return range * Math.max(-FULL_SIGNAL, Math.min(FULL_SIGNAL, towards - away)) / FULL_SIGNAL;
+    public static double wanted(final double towards, final double away, final double range) {
+        return range * Math.max(-1.0, Math.min(1.0, towards - away));
     }
 
     /**

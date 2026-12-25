@@ -186,6 +186,8 @@ public final class FlightGameTests {
         int cyclic = 3;
         /** the craft is left where it is after the flight */
         boolean stays;
+        /** what else goes into the cabin before the craft is assembled */
+        @Nullable Consumer<Helicopter> cargo;
         final List<Leg> legs = new ArrayList<>();
 
         Plan(final String name, final int id) {
@@ -216,7 +218,11 @@ public final class FlightGameTests {
             final Helicopter heli = new Helicopter(helper, plan.pad, plan.blades, plan.tail);
             heli.deck = plan.deck;
             heli.gearshift = plan.gearshift;
-            flights.add(new Flight(heli.build(), plan, ours));
+            heli.build();
+            if (plan.cargo != null) {
+                plan.cargo.accept(heli);
+            }
+            flights.add(new Flight(heli, plan, ours));
         }
         final boolean[] state = new boolean[2];
         helper.onEachTick(() -> {
@@ -566,6 +572,15 @@ public final class FlightGameTests {
             }
         }
 
+        /**
+         * Leaves the craft in the air for the next run of the server, see {@link #flyOn}. Its chunks stay loaded until the server stops.
+         */
+        void leaveTo(final Path file) {
+            this.follow();
+            final Vector3d at = this.heli.position();
+            write(file, this.heli.craft.getUniqueId() + " " + at.x + " " + at.y + " " + at.z);
+        }
+
         void land() {
             for (final long chunk : this.forced) {
                 this.heli.level.setChunkForced(ChunkPos.getX(chunk), ChunkPos.getZ(chunk), false);
@@ -612,7 +627,7 @@ public final class FlightGameTests {
     /**
      * Nothing broke, and nothing turned the craft but its rotors.
      */
-    private static void whole(final Flight flight) {
+    static void whole(final Flight flight) {
         final GameTestHelper helper = flight.heli.helper;
         flight.watch.sound(flight.toString());
         for (final Flown stretch : flight.flown) {
@@ -1006,60 +1021,72 @@ public final class FlightGameTests {
             plan.stays = true;
             fly(helper, plan, flight -> {
                 steady(flight, 1.5, 1.0);
-                // (its chunks stay loaded until the server stops)
-                flight.follow();
-                final Vector3d at = flight.heli.position();
-                write(file, flight.heli.craft.getUniqueId() + " " + at.x + " " + at.y + " " + at.z);
+                flight.leaveTo(file);
             });
         } else if (phase.equals("load")) {
-            final String[] saved = read(file).split(" ");
-            final BlockPos at = BlockPos.containing(Double.parseDouble(saved[1]), 0.0, Double.parseDouble(saved[3]));
-            final Helicopter heli = new Helicopter(helper, PAD, 4, true);
             final Plan plan = new Plan("after the server has started", 17).add(leg("north", 100).tilt(8, 0, 0, 0), leg("hover again", 160));
-            final Flight flight = new Flight(heli, plan);
-            flight.force(new ChunkPos(at));
-            final int[] clock = new int[2];
-            helper.onEachTick(() -> {
-                clock[0]++;
-                if (clock[1] == 0) {
-                    if (SubLevelContainer.getContainer(helper.getLevel()).getSubLevel(UUID.fromString(saved[0])) instanceof final ServerSubLevel back && !back.isRemoved()) {
-                        heli.craft = back;
-                        clock[1] = clock[0];
-                    } else {
-                        // (the test server ticks as fast as it can, the chunks come from the disk in their own time)
-                        LockSupport.parkNanos(10_000_000L);
-                        helper.assertTrue(clock[0] < 1500, "the craft should be there again");
-                    }
-                    return;
+            flyOn(helper, file, plan, flight -> {
+                // everything as it was, before anybody touches it
+                final Helicopter heli = flight.heli;
+                helper.assertTrue(heli.settings().equals("hold 20, collective 5, reversing true"), "the settings should be there again, " + heli.settings());
+                for (final RotorMountBlockEntity mount : heli.mounts) {
+                    helper.assertTrue(Math.abs(Math.abs(mount.getRotorRpm()) - 256.0) < 5.0, "the rotors should turn on, " + mount.getRotorRpm());
                 }
-                if (clock[0] < clock[1] + 5) {
-                    return;
-                }
-                if (clock[0] == clock[1] + 5) {
-                    heli.findParts();
-                    flight.join();
-                    // everything as it was, before anybody touches it
-                    helper.assertTrue(heli.settings().equals("hold 20, collective 5, reversing true"), "the settings should be there again, " + heli.settings());
-                    for (final RotorMountBlockEntity mount : heli.mounts) {
-                        helper.assertTrue(Math.abs(Math.abs(mount.getRotorRpm()) - 256.0) < 5.0, "the rotors should turn on, " + mount.getRotorRpm());
-                    }
-                    helper.assertTrue(Math.abs(heli.lean().length() - 10.7) < 1.0, "the craft should lean as before, " + heli.lean().length());
-                }
-                if (!flight.done()) {
-                    flight.tick();
-                } else {
-                    flight.land();
-                    AeroSwashplate.LOGGER.info("[gametest] flight {}", flight);
-                    steady(flight, 1.5, 1.0);
-                    calm(flight, "hover again");
-                    helper.assertTrue(flight.flown.get(0).most < 12.7, "it should fly on as it did, " + flight);
-                    heli.remove();
-                    helper.succeed();
-                }
+                helper.assertTrue(Math.abs(heli.lean().length() - 10.7) < 1.0, "the craft should lean as before, " + heli.lean().length());
+            }, flight -> {
+                steady(flight, 1.5, 1.0);
+                calm(flight, "hover again");
+                helper.assertTrue(flight.flown.get(0).most < 12.7, "it should fly on as it did, " + flight);
             });
         } else {
             helper.succeed();
         }
+    }
+
+    /**
+     * Waits for the craft that another run of the server has left with {@link Flight#leaveTo}, and flies on with it.
+     *
+     * @param back  as soon as it is there with all of its parts
+     * @param check after the flight
+     */
+    static void flyOn(final GameTestHelper helper, final Path file, final Plan plan, final Consumer<Flight> back, final Consumer<Flight> check) {
+        final String[] saved = read(file).split(" ");
+        final BlockPos at = BlockPos.containing(Double.parseDouble(saved[1]), 0.0, Double.parseDouble(saved[3]));
+        final Helicopter heli = new Helicopter(helper, PAD, 4, true);
+        final Flight flight = new Flight(heli, plan);
+        flight.force(new ChunkPos(at));
+        final int[] clock = new int[2];
+        helper.onEachTick(() -> {
+            clock[0]++;
+            if (clock[1] == 0) {
+                if (SubLevelContainer.getContainer(helper.getLevel()).getSubLevel(UUID.fromString(saved[0])) instanceof final ServerSubLevel found && !found.isRemoved()) {
+                    heli.craft = found;
+                    clock[1] = clock[0];
+                } else {
+                    // (the test server ticks as fast as it can, the chunks come from the disk in their own time)
+                    LockSupport.parkNanos(10_000_000L);
+                    helper.assertTrue(clock[0] < 1500, "the craft should be there again");
+                }
+                return;
+            }
+            if (clock[0] < clock[1] + 5) {
+                return;
+            }
+            if (clock[0] == clock[1] + 5) {
+                heli.findParts();
+                flight.join();
+                back.accept(flight);
+            }
+            if (!flight.done()) {
+                flight.tick();
+            } else {
+                flight.land();
+                AeroSwashplate.LOGGER.info("[gametest] flight {}", flight);
+                check.accept(flight);
+                heli.remove();
+                helper.succeed();
+            }
+        });
     }
 
     private static void write(final Path file, final String text) {

@@ -17,6 +17,7 @@ import io.github.iksanbro.aeroswashplate.content.analog.AnalogBearingBlockEntity
 import io.github.iksanbro.aeroswashplate.content.swashplate.InputRingBlockEntity;
 import io.github.iksanbro.aeroswashplate.content.swashplate.RepeaterRingBlockEntity;
 import io.github.iksanbro.aeroswashplate.content.swashplate.UpperRingBlockEntity;
+import io.github.iksanbro.aeroswashplate.foundation.PercentInputs;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.gametest.framework.GameTest;
@@ -31,6 +32,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Locale;
+import java.util.function.Consumer;
 
 /**
  * Leaving the world and coming back, for what goes by the difference of two signals: two runs on the same world, see
@@ -50,6 +52,12 @@ public final class RelogGameTests {
      */
     private static final double[] PLACES = {-10.0 * 9 / 15, 5.0 * 10 / 15, 60.0, -54.0};
 
+    /**
+     * The same in percent, from a controller that is not there any more after the relog: the values are kept until it gives others
+     */
+    private static final double[] PERCENTAGES = {0.43, 0.27, -0.33, 0.61};
+    private static final double[] PERCENT_PLACES = {4.3, 1.35, -29.7, 54.9};
+
     private RelogGameTests() {
     }
 
@@ -62,10 +70,50 @@ public final class RelogGameTests {
             return new int[][]{{this.thrust.getPlusSignal(), this.thrust.getMinusSignal()}, {this.repeater.getPlusSignal(), this.repeater.getMinusSignal()},
                     {this.ground.getSignal(0), this.ground.getSignal(1)}, {this.craft.getSignal(0), this.craft.getSignal(1)}};
         }
+
+        PercentInputs[] blocks() {
+            return new PercentInputs[]{this.thrust, this.repeater, this.ground, this.craft};
+        }
+
+        double[] percentages() {
+            // (the first input of all of them is the one a positive value goes to)
+            return Arrays.stream(this.blocks()).mapToDouble(block -> block.controllerLevels().get(0) - block.controllerLevels().get(1)).toArray();
+        }
     }
 
     @GameTest(template = EMPTY, timeoutTicks = 900)
     public static void differencesHoldTheirPlaceAcrossRelog(final GameTestHelper helper) {
+        relog(helper, "differences", 112, PLACES, parts -> signals(helper.getLevel(), parts, SIGNALS), parts -> {
+                },
+                parts -> helper.assertTrue(Arrays.deepEquals(parts.signals(), SIGNALS), "the signals should be back, " + Arrays.deepToString(parts.signals())),
+                parts -> signals(helper.getLevel(), parts, new int[4][2]));
+    }
+
+    /**
+     * The controller that gave the percentages comes back a little later than the rings, and gives them again.
+     */
+    @GameTest(template = EMPTY, timeoutTicks = 900)
+    public static void percentagesHoldTheirPlaceAcrossRelog(final GameTestHelper helper) {
+        final Consumer<Parts> give = parts -> {
+            for (int i = 0; i < PERCENTAGES.length; i++) {
+                parts.blocks()[i].give(PercentGameTests.REMOTE, 0, PERCENTAGES[i]);
+            }
+        };
+        relog(helper, "percentages", 118, PERCENT_PLACES, give, give, parts -> {
+            for (int i = 0; i < PERCENTAGES.length; i++) {
+                helper.assertTrue(Math.abs(parts.percentages()[i] - PERCENTAGES[i]) < 1.0e-9, "the percentages should be back, " + Arrays.toString(parts.percentages()));
+            }
+        }, parts -> Arrays.stream(parts.blocks()).forEach(block -> block.release(PercentGameTests.REMOTE)));
+    }
+
+    /**
+     * @param give    sets the inputs, before the server stops
+     * @param again   whatever sets them again after it has started, three seconds later
+     * @param after   checks the inputs after that
+     * @param release takes them back
+     */
+    private static void relog(final GameTestHelper helper, final String name, final int chunksAway, final double[] wanted, final Consumer<Parts> give,
+                              final Consumer<Parts> again, final Consumer<Parts> after, final Consumer<Parts> release) {
         final String phase = System.getProperty("aeroswashplate.gametest.phase", "");
         if (!phase.equals("save") && !phase.equals("load")) {
             helper.succeed();
@@ -75,7 +123,7 @@ public final class RelogGameTests {
         final BlockPos near = helper.absolutePos(new BlockPos(4, 1, 4));
         // far from every test, in a chunk of its own
         final int cx = (near.getX() >> 4) + 9;
-        final int cz = (near.getZ() >> 4) + 112;
+        final int cz = (near.getZ() >> 4) + chunksAway;
         final BlockPos corner = new BlockPos(cx * 16, near.getY(), cz * 16);
         final int[] timer = new int[1];
         level.setChunkForced(cx, cz, true);
@@ -87,10 +135,10 @@ public final class RelogGameTests {
                 final Parts parts = find(level, corner);
                 if (timer[0] == 20) {
                     helper.assertTrue(parts != null, "everything should be there");
-                    signals(level, parts, SIGNALS);
+                    give.accept(parts);
                 }
                 if (timer[0] == 160) {
-                    check(helper, "save", parts.places(), PLACES, parts);
+                    check(helper, name + " save", parts.places(), wanted, parts);
                     helper.succeed();
                 }
             });
@@ -108,6 +156,9 @@ public final class RelogGameTests {
                 helper.assertTrue(timer[0] < 200, "everything should come back");
                 return;
             }
+            if (timer[0] == missing[0] + 60) {
+                again.accept(parts);
+            }
             if (timer[0] < 200) {
                 final double[] places = parts.places();
                 for (int i = 0; i < places.length; i++) {
@@ -115,13 +166,13 @@ public final class RelogGameTests {
                     highest[i] = Math.max(highest[i], places[i]);
                 }
             } else if (timer[0] == 200) {
-                AeroSwashplate.LOGGER.info("[gametest] relog differences: from {} to {}, there after {} ticks", Arrays.toString(lowest), Arrays.toString(highest), missing[0]);
-                check(helper, "load", lowest, PLACES, parts);
-                check(helper, "load", highest, PLACES, parts);
-                helper.assertTrue(Arrays.deepEquals(parts.signals(), SIGNALS), "the signals should be back, " + Arrays.deepToString(parts.signals()));
-                signals(level, parts, new int[4][2]);
+                AeroSwashplate.LOGGER.info("[gametest] relog {}: from {} to {}, there after {} ticks", name, Arrays.toString(lowest), Arrays.toString(highest), missing[0]);
+                check(helper, name + " load", lowest, wanted, parts);
+                check(helper, name + " load", highest, wanted, parts);
+                after.accept(parts);
+                release.accept(parts);
             } else if (timer[0] == 320) {
-                check(helper, "without signals", parts.places(), new double[4], parts);
+                check(helper, name + " without signals", parts.places(), new double[4], parts);
                 helper.succeed();
             }
         });
@@ -134,8 +185,8 @@ public final class RelogGameTests {
             text.append(String.format(Locale.ROOT, " %.2f/%.2f", places[i], wanted[i]));
             worst = Math.max(worst, Math.abs(places[i] - wanted[i]));
         }
-        text.append(", signals ").append(Arrays.deepToString(parts.signals()));
-        AeroSwashplate.LOGGER.info("[gametest] relog differences {}", text);
+        text.append(", signals ").append(Arrays.deepToString(parts.signals())).append(", percentages ").append(Arrays.toString(parts.percentages()));
+        AeroSwashplate.LOGGER.info("[gametest] relog {}", text);
         helper.assertTrue(worst < 0.5, "everything should stand where its signals want it, " + text);
     }
 

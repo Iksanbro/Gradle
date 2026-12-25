@@ -3,6 +3,7 @@ package io.github.iksanbro.aeroswashplate;
 import com.mojang.logging.LogUtils;
 import com.simibubi.create.api.stress.BlockStressValues;
 import dev.ryanhcode.sable.platform.SableEventPlatform;
+import io.github.iksanbro.aeroswashplate.compat.Compat;
 import io.github.iksanbro.aeroswashplate.content.linkage.LinkInteractions;
 import io.github.iksanbro.aeroswashplate.content.rotor.RotorAerodynamics;
 import io.github.iksanbro.aeroswashplate.content.rotor.RotorColliders;
@@ -39,6 +40,7 @@ public final class AeroSwashplate {
         NeoForge.EVENT_BUS.addListener(AeroSwashplate::onLevelUnload);
         LinkInteractions.register();
         NeoForge.EVENT_BUS.addListener(FrequencySlots::onRightClickBlock);
+        Compat.register(modBus);
 
         SableEventPlatform.INSTANCE.onSubLevelContainerReady(RotorColliders::watch);
         SableEventPlatform.INSTANCE.onPhysicsTick(RotorAerodynamics::prePhysicsTick);

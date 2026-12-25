@@ -1,0 +1,13 @@
+{
+  "required": true,
+  "minVersion": "0.8",
+  "package": "io.github.iksanbro.aeroswashplate.compat.mixin.flight",
+  "compatibilityLevel": "JAVA_21",
+  "mixins": [
+    "HeadPartMixin",
+    "RotorHeadMixin"
+  ],
+  "injectors": {
+    "defaultRequire": 1
+  }
+}

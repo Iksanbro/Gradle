@@ -6,15 +6,18 @@ import dev.simulated_team.simulated.content.blocks.swivel_bearing.SwivelBearingB
 import io.github.iksanbro.aeroswashplate.AeroRegistry;
 import io.github.iksanbro.aeroswashplate.foundation.AeroBearing;
 import io.github.iksanbro.aeroswashplate.foundation.NoCogwheel;
+import io.github.iksanbro.aeroswashplate.foundation.PercentInputs;
 import io.github.iksanbro.aeroswashplate.foundation.QuarterTurns;
 import net.createmod.catnip.math.VoxelShaper;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.world.InteractionHand;
+import net.minecraft.world.InteractionResult;
 import net.minecraft.world.ItemInteractionResult;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.context.BlockPlaceContext;
+import net.minecraft.world.item.context.UseOnContext;
 import net.minecraft.world.level.BlockGetter;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Block;
@@ -128,6 +131,13 @@ public class AnalogBearingBlock extends SwivelBearingBlock implements AeroBearin
     @Override
     public BlockState mirror(final BlockState state, final Mirror mirror) {
         return withMark(state, mirror.mirror(state.getValue(FACING)), mirror.mirror(mark(state)));
+    }
+
+    @Override
+    public InteractionResult onWrenched(final BlockState state, final UseOnContext context) {
+        final InteractionResult result = super.onWrenched(state, context);
+        PercentInputs.wrenched(context.getLevel(), context.getClickedPos());
+        return result;
     }
 
     // ------------------------------------------------------------------------------------------------------------

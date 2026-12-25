@@ -151,7 +151,7 @@ public final class AeroPonderScenes {
         scene.world().setBlock(lower.north(), Blocks.AIR.defaultBlockState(), false);
 
         scene.overlay().showText(200)
-                .text("On the casing of every side: pitch at signal 15 and signal mixing in the upper row, two frequency slots in the lower row, like a redstone link, so every side can also listen to a frequency of its own. The autopilot mode makes the signal the angle of the craft: it takes that angle, keeps it, and is level without a signal")
+                .text("On the casing of every side: the pitch at 100% (signal 15) and signal mixing in the upper row, two frequency slots in the lower row, like a redstone link, so every side can also listen to a frequency of its own. The autopilot mode makes the signal the angle of the craft: it takes that angle, keeps it, and is level without a signal")
                 .pointAt(util.vector().blockSurface(lower, Direction.NORTH))
                 .placeNearTarget();
         scene.idle(210);
@@ -360,7 +360,7 @@ public final class AeroPonderScenes {
         scene.addInstruction(new FollowBearing(bearing, 460, List.of(rudder, top)));
         signal(scene, util, westWire, westWire.west(), 15);
         scene.overlay().showText(120)
-                .text("It turns towards the face with the stronger signal and stays there as long as the signal does. A signal of 15 gives the angle that is set, a weaker one less in proportion")
+                .text("It turns towards the face with the stronger signal and stays there as long as the signal does. A signal of 15 is 100% and gives the angle that is set, a weaker one less in proportion")
                 .pointAt(util.vector().blockSurface(bearing, Direction.WEST))
                 .placeNearTarget()
                 .attachKeyFrame();
@@ -385,7 +385,7 @@ public final class AeroPonderScenes {
         scene.idle(90);
 
         scene.overlay().showText(90)
-                .text("The other two faces have the settings: the angle at a difference of 15, and how fast it turns")
+                .text("The other two faces have the settings: the angle at a difference of 100%, and how fast it turns")
                 .pointAt(util.vector().blockSurface(bearing, Direction.NORTH))
                 .placeNearTarget()
                 .attachKeyFrame();

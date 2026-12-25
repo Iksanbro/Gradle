@@ -8,19 +8,28 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class AnalogTravelTest {
+    private static double wanted(final int towards, final int away, final double range) {
+        return AnalogTravel.wanted(towards / 15.0, away / 15.0, range);
+    }
+
     @Test
     void theDifferenceSetsTheAngle() {
-        assertEquals(90.0, AnalogTravel.wanted(15, 0, 90.0), 1.0e-12);
-        assertEquals(-90.0, AnalogTravel.wanted(0, 15, 90.0), 1.0e-12);
-        assertEquals(6.0, AnalogTravel.wanted(8, 7, 90.0), 1.0e-12);
-        assertEquals(-24.0, AnalogTravel.wanted(3, 7, 90.0), 1.0e-12);
+        assertEquals(90.0, wanted(15, 0, 90.0), 1.0e-12);
+        assertEquals(-90.0, wanted(0, 15, 90.0), 1.0e-12);
+        assertEquals(6.0, wanted(8, 7, 90.0), 1.0e-12);
+        assertEquals(-24.0, wanted(3, 7, 90.0), 1.0e-12);
         for (int signal = 0; signal <= 15; signal++) {
-            assertEquals(0.0, AnalogTravel.wanted(signal, signal, 180.0), 0.0);
+            assertEquals(0.0, wanted(signal, signal, 180.0), 0.0);
             // every step of the signal is worth the same
-            assertEquals(12.0 * signal, AnalogTravel.wanted(signal, 0, 180.0), 1.0e-9);
+            assertEquals(12.0 * signal, wanted(signal, 0, 180.0), 1.0e-9);
+        }
+        // and every percent, from a controller that has finer steps
+        for (int percent = 0; percent <= 100; percent++) {
+            assertEquals(1.8 * percent, AnalogTravel.wanted(percent / 100.0, 0.0, 180.0), 1.0e-9);
+            assertEquals(1.8 * (percent - 40), AnalogTravel.wanted(percent / 100.0, 0.4, 180.0), 1.0e-9);
         }
         // more than a full signal (some mods have it) does not turn it further
-        assertEquals(90.0, AnalogTravel.wanted(40, 0, 90.0), 0.0);
+        assertEquals(90.0, wanted(40, 0, 90.0), 0.0);
     }
 
     /**
@@ -86,7 +95,7 @@ class AnalogTravelTest {
             final double[] plate = new double[2];
             double wanted = 0.0;
             for (int change = 0; change < 20; change++) {
-                wanted = AnalogTravel.wanted(random.nextInt(16), random.nextInt(16), range);
+                wanted = wanted(random.nextInt(16), random.nextInt(16), range);
                 for (int tick = random.nextInt(20); tick > 0; tick--) {
                     final double rate = AnalogTravel.step(plate[0], plate[1], wanted, fastest);
                     assertTrue(Math.abs(rate) <= fastest + 1.0e-9 && Math.abs(rate - plate[1]) <= (1.0 + AnalogTravel.BRAKE) * fastest / AnalogTravel.START_TICKS + 1.0e-9,
