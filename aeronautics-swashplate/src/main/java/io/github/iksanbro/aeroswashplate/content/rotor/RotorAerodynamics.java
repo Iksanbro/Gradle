@@ -6,8 +6,8 @@ import dev.ryanhcode.sable.sublevel.SubLevel;
 import dev.ryanhcode.sable.sublevel.system.SubLevelPhysicsSystem;
 import dev.simulated_team.simulated.content.blocks.swivel_bearing.SwivelBearingBlock;
 import io.github.iksanbro.aeroswashplate.AeroSwashplate;
-import io.github.iksanbro.aeroswashplate.foundation.HullTurning;
 import io.github.iksanbro.aeroswashplate.content.swashplate.SwashplateBlockEntity;
+import io.github.iksanbro.aeroswashplate.foundation.HullTurning;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.server.level.ServerLevel;
@@ -53,8 +53,9 @@ public final class RotorAerodynamics {
 
         RotorColliders.update(level);
         final List<RotorBlockEntity> bearings = RotorRegistry.bearings(level);
-        holdAngles(bearings, timeStep);
+        // (computers first: a tilt ring that holds the angle of a craft leaves that to one that flies it somewhere)
         followComputers(level, bearings, timeStep);
+        holdAngles(bearings, timeStep);
         shareAir(bearings);
         final List<RotorBlockEntity> measured = new ArrayList<>(bearings.size());
         for (final RotorBlockEntity bearing : bearings) {
@@ -186,6 +187,7 @@ public final class RotorAerodynamics {
             for (final RotorHead head : heads) {
                 head.aim(gameTime);
             }
+            CoursePilot.flyAll(heads, bearings, gameTime, timeStep);
             RotorHead.turn(heads, bearings);
             for (final RotorHead head : heads) {
                 head.steer(gameTime, timeStep);

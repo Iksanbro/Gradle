@@ -33,7 +33,7 @@ class AngleHoldTest {
      * A craft in the air: the real one ({@code truth}) may differ from what the pilot takes it for.
      */
     private static final class Flight {
-        final AngleHold hold = new AngleHold();
+        final AngleHold hold;
         final AngleHold.Craft truth;
         final AngleHold.Craft believed;
         final Vector2d angle = new Vector2d();
@@ -45,6 +45,11 @@ class AngleHoldTest {
         double mostRate;
 
         Flight(final AngleHold.Craft truth, final AngleHold.Craft believed) {
+            this(new AngleHold(), truth, believed);
+        }
+
+        Flight(final AngleHold hold, final AngleHold.Craft truth, final AngleHold.Craft believed) {
+            this.hold = hold;
             this.truth = truth;
             this.believed = believed;
         }
@@ -165,6 +170,52 @@ class AngleHoldTest {
         flight.fly(12.0, target);
         assertTrue(Math.toDegrees(new Vector2d(flight.angle).sub(target).length()) < 0.5, "at its angle, " + flight.angle);
         assertTrue(Math.toDegrees(flight.most) < 17.0, "without swinging past it, " + Math.toDegrees(flight.most));
+    }
+
+    /**
+     * For a craft that has to get somewhere. How fast it will turn has to be known before: that is how far ahead it brakes.
+     */
+    @Test
+    void hurriesIfItHasToGetSomewhere() {
+        final java.util.List<String> failures = new java.util.ArrayList<>();
+        for (final double rpm : new double[]{32, 64, 128, 256}) {
+            for (final double inertia : new double[]{20, 170, 2000}) {
+                for (final double most : new double[]{4.0, 14.0}) {
+                    final AngleHold.Craft craft = craft(inertia, inertia * 1.4, inertia / 3.0 * GRAVITY * 2.0, inertia * 4.0, rpm);
+                    craft.most = Math.toRadians(most);
+                    final Vector2d far = new Vector2d(0.0, 3.0);
+                    final Flight calm = new Flight(craft, craft);
+                    final Flight quick = new Flight(new AngleHold(AngleHold.HURRY), craft, craft);
+                    calm.fly(1.5, far);
+                    quick.fly(1.5, far);
+                    final double expected = quick.hold.fastest();
+                    final double rate = Math.abs(quick.rate.y);
+                    final boolean known = rate > 0.75 * expected && rate < 1.25 * expected;
+                    final boolean faster = rate > 1.15 * Math.abs(calm.rate.y);
+                    final Flight there = new Flight(new AngleHold(AngleHold.HURRY), craft, craft);
+                    there.fly(15.0, new Vector2d(0.0, Math.toRadians(20.0)));
+                    final double past = Math.toDegrees(there.most) - 20.0;
+                    if (!known || !faster || past > 1.5 || Math.abs(Math.toDegrees(there.angle.y) - 20.0) > 0.3) {
+                        failures.add(String.format("%.0f rpm, inertia %.0f, %.0f deg of pitch: turns with %.3f, expected %.3f, the calm one %.3f; past by %.2f", rpm, inertia, most,
+                                rate, expected, Math.abs(calm.rate.y), past));
+                    }
+                }
+            }
+        }
+        assertTrue(failures.isEmpty(), "crafts that did not: " + failures);
+    }
+
+    @Test
+    void asksForNoMorePitchThanTheRingsGive() {
+        final AngleHold.Craft craft = craft(170, 170, 580, 667, 128);
+        craft.most = Math.toRadians(3.0);
+        final Flight flight = new Flight(craft, craft);
+        for (int i = 0; i < 200; i++) {
+            flight.fly(DT, new Vector2d(0.4, -0.3));
+            assertTrue(flight.hold.pitch().length() <= craft.most + 1.0e-9, "asks for " + Math.toDegrees(flight.hold.pitch().length()));
+        }
+        flight.fly(20.0, new Vector2d(0.4, -0.3));
+        assertTrue(flight.angle.distance(0.4, -0.3) < 0.01, "it gets there all the same, " + flight.angle);
     }
 
     @Test

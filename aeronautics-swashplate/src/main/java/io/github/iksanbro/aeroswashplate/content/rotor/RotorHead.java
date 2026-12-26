@@ -2,6 +2,7 @@ package io.github.iksanbro.aeroswashplate.content.rotor;
 
 import dev.ryanhcode.sable.Sable;
 import dev.ryanhcode.sable.api.physics.handle.RigidBodyHandle;
+import dev.ryanhcode.sable.companion.math.Pose3d;
 import dev.ryanhcode.sable.physics.config.dimension_physics.DimensionPhysicsData;
 import dev.ryanhcode.sable.sublevel.ServerSubLevel;
 import dev.simulated_team.simulated.content.blocks.swivel_bearing.SwivelBearingBlock;
@@ -42,6 +43,8 @@ import java.util.Objects;
  *     each other takes, the repeater ring of a coaxial pair gives by its pitch difference. Without one, several heads on a craft do it
  *     together ({@link TorqueMix}), like those of a quadcopter. And with one big rotor the head across at the end of the tail pushes
  *     against its drag.</li>
+ *     <li><b>Going somewhere:</b> a craft its rotors carry has to lean for that. As long as the computer steers it to a side the
+ *     {@link CoursePilot} says how the heads that lift it have to stand, instead of the force the computer has for each of them.</li>
  * </ul>
  * A player's signal on a ring goes before the computer: that ring stays the player's, and the computer is told what it can still do.
  */
@@ -58,9 +61,10 @@ final class RotorHead {
     private static final double HIGHEST = 8.0;
     private static final double HEIGHT_TIME = 0.5;
     /**
-     * With less pitch than this the pitch difference turns the craft less instead of growing without end [rad]
+     * With less pitch than this the pitch difference turns the craft less instead of growing without end [rad]. A light craft on big rotors
+     * hovers with not much more.
      */
-    private static final double LEAST_PITCH = Math.toRadians(1.0);
+    private static final double LEAST_PITCH = Math.toRadians(0.25);
     /**
      * A head that pushes the craft round is at least so far from the center of mass [m]
      */
@@ -79,6 +83,15 @@ final class RotorHead {
      * their power [m]
      */
     private static final double LEAST_HOLD = 0.02;
+    /**
+     * The rotors hold a craft against every turn, and the computer does not reckon with that. As long as it wants the craft to turn on, this
+     * many times what it wants goes against that, up to all of it. When it wants to stop the craft that helps, and stays.
+     */
+    private static final double URGE = 4.0;
+    /**
+     * A craft that goes somewhere may lean at least this far, whatever the ring that holds its angle is set to [rad]
+     */
+    private static final double LEAST_ANGLE = Math.toRadians(3.0);
 
     /**
      * A rotor of the head
@@ -151,6 +164,14 @@ final class RotorHead {
      * What the computer wants to lean the craft with, but did not get out of its thrusters, the share of it that this head gives [Nm]
      */
     private final Vector3d missing = new Vector3d();
+    /**
+     * Whether the computer minds how the craft leans: a tilt ring that holds the angle of the craft by itself leaves it to the computer then
+     */
+    private boolean minds;
+    /**
+     * What the pilot has the head do, null as long as the computer does not steer the craft to a side
+     */
+    private CoursePilot.@Nullable Order order;
 
     private RotorHead(final RingBlockEntity ring, final ServerSubLevel craft) {
         this.ring = ring;
@@ -195,6 +216,117 @@ final class RotorHead {
 
     BlockPos position() {
         return this.ring.getBlockPos();
+    }
+
+    ServerSubLevel craft() {
+        return this.craft;
+    }
+
+    ComputerLink link() {
+        return this.ring.computerLink();
+    }
+
+    /**
+     * @return the computer of this head, null if it flies another craft than the one the head sits on
+     */
+    @Nullable BlockPos computerOnCraft() {
+        final BlockPos computer = this.link().computer(this.position());
+        return computer != null && this.isOnItsCraft(computer) ? computer : null;
+    }
+
+    boolean follows() {
+        return this.follows;
+    }
+
+    boolean has(final RotorBlockEntity bearing) {
+        return this.bearings.contains(bearing);
+    }
+
+    /**
+     * @return whether a signal holds the thrust ring
+     */
+    boolean isPlayers() {
+        return this.height.isPlayers;
+    }
+
+    /**
+     * @return what the head can push its craft up with [pN], along the y-axis of the craft; what it does if a player holds its thrust
+     */
+    double lifts() {
+        if (Math.abs(this.mast.y) < 0.5) {
+            return 0.0;
+        }
+        final double most = this.height.isPlayers ? this.thrust * this.mast.y : this.mast.y > 0.0 ? this.highest : -this.lowest;
+        return Math.max(0.0, most);
+    }
+
+    /**
+     * @return the least it can push it up with, negative if it can push it down
+     */
+    double least() {
+        return this.mast.y > 0.0 ? this.lowest : -this.highest;
+    }
+
+    void lift(final double thrust) {
+        this.wanted = Math.max(this.lowest, Math.min(this.highest, thrust * Math.signum(this.mast.y)));
+    }
+
+    /**
+     * @return the most cyclic pitch the tilt ring may give for a course [rad], 0 if it cannot or a signal holds it
+     */
+    double mostCyclic() {
+        return Math.min(AngleHold.MAX_PITCH, this.cyclicRange(true));
+    }
+
+    /**
+     * @param leaves whether a ring that holds the angle of the craft by itself leaves that to the computer
+     * @return the most cyclic pitch the tilt ring gives for the computer [rad]
+     */
+    private double cyclicRange(final boolean leaves) {
+        final SwashplateBlockEntity tilt = this.ring.tiltRing();
+        if (tilt == null || tilt.hasSignal()) {
+            return 0.0;
+        }
+        return switch (tilt.getMixing()) {
+            case HOLD_ANGLE -> leaves ? AngleHold.MAX_PITCH : 0.0;
+            case SERVOS, CYCLIC_ONLY -> Math.toRadians(Math.abs(tilt.getPitchRange()));
+            default -> 0.0;
+        };
+    }
+
+    /**
+     * @return how far the craft may lean [rad]: a ring that holds its angle has a setting for that
+     */
+    double mostLean() {
+        final SwashplateBlockEntity tilt = this.ring.tiltRing();
+        return tilt != null && tilt.getMixing() == SwashplateBlockEntity.MixingMode.HOLD_ANGLE
+                ? Math.max(LEAST_ANGLE, Math.toRadians(Math.abs(tilt.getPitchRange()))) : CourseHold.MOST_LEAN;
+    }
+
+    /**
+     * @param leans whether its tilt ring leans the craft
+     */
+    void addTo(final RotorSum sum, final Pose3d pose, final boolean leans) {
+        for (final Rotor rotor : this.rotors) {
+            sum.add(rotor.sample, pose, this.mast.y * rotor.facing, leans);
+        }
+    }
+
+    /**
+     * @param force force to a side, in the frame of the craft [pN]
+     * @return the cyclic pitch that leans the thrust of this head for it, as the turn it makes [rad]
+     */
+    Vector3d leanFor(final Vector3dc force) {
+        final double lean = this.lean();
+        final Vector3d turn = this.across(force, this.wanted);
+        if (turn.length() > lean) {
+            turn.normalize(lean);
+        }
+        return turn.div(AeroConfig.flapping());
+    }
+
+    void obey(final CoursePilot.Order order) {
+        this.order = order;
     }
 
     /**
@@ -336,12 +468,15 @@ final class RotorHead {
      * @return how far the tilt ring can lean the disks for the computer [rad]
      */
     private double lean() {
-        final SwashplateBlockEntity tilt = this.ring.tiltRing();
-        if (tilt == null || tilt.hasSignal() || tilt.getMixing() != SwashplateBlockEntity.MixingMode.SERVOS
-                && tilt.getMixing() != SwashplateBlockEntity.MixingMode.CYCLIC_ONLY) {
-            return 0.0;
-        }
-        return Math.min(AeroConfig.flapping() * Math.toRadians(Math.abs(tilt.getPitchRange())), MOST_LEAN);
+        return Math.min(AeroConfig.flapping() * this.cyclicRange(this.minds), MOST_LEAN);
+    }
+
+    /**
+     * @return whether the computer may count on that. On a course the craft leans as a whole: the head pushes along its mast, unless
+     * several of them turn the craft by it.
+     */
+    private boolean leansForComputer() {
+        return this.lean() > 0.0 && (this.order == null || this.order.round());
     }
 
     /**
@@ -355,7 +490,7 @@ final class RotorHead {
         // Without a tilt ring the thrust always points along the mast, and it does not matter where on it it acts: next to the center of mass
         // the computer is done with its sums soonest.
         double at = 0.0;
-        if (this.lean() > 0.0) {
+        if (this.leansForComputer()) {
             // the blades pull the craft after their disk, as if the thrust acted that much further up the mast
             final double steady = link.steadyThrust(Math.abs(this.thrust), 1.0 - Math.exp(-timeStep / HEIGHT_TIME), gameTime);
             at = this.arm + Math.min(HIGHEST, this.stiffness / Math.max(steady, 0.05 * most + 1.0e-6));
@@ -365,7 +500,7 @@ final class RotorHead {
         final double now = way * this.thrust;
         final Direction towards = this.ring.towardsRotor();
         final Direction pushes = way * (height.isPlayers && now < 0.0 ? -1.0 : 1.0) < 0.0 ? towards.getOpposite() : towards;
-        final double halfAngle = Math.toDegrees(this.lean());
+        final double halfAngle = this.leansForComputer() ? Math.toDegrees(this.lean()) : 0.0;
         if (height.isPlayers) {
             link.report(pushes, Math.abs(now), Math.abs(now), Math.abs(now), halfAngle, center, false, gameTime);
         } else {
@@ -458,6 +593,8 @@ final class RotorHead {
     void aim(final long gameTime) {
         final ComputerLink link = this.ring.computerLink();
         this.follows = link.isActive(gameTime) && this.power > 0.0;
+        final FlightComputers.Turn turn = this.follows ? this.turnOf() : null;
+        this.minds = turn != null && turn.leans();
         this.torque = 0.0;
         this.unknown.zero();
         this.missing.zero();
@@ -500,8 +637,9 @@ final class RotorHead {
             final double drag = first.drag(group, all);
             final List<RotorHead> carrying = carried.putIfAbsent(first.craft, group);
             if (carrying == null) {
-                final Vector3d missing = missingTorque(group);
-                final double torque = (missing != null ? missing.dot(first.mast) : 0.0) - drag;
+                final FlightComputers.Turn turn = turnOf(group);
+                final double torque = turn == null ? -drag
+                        : turn.missing().dot(first.mast) + urge(turn.wanted().dot(first.mast), first.holdBack(group)) - drag;
                 if (!first.turnWith(group, torque)) {
                     first.pushRound(left, torque, group);
                 }
@@ -516,21 +654,34 @@ final class RotorHead {
     }
 
     /**
-     * On its way up a craft gets all the thrust there is, and the computer wants even more. It then does not get far enough with its sums
-     * to find out how the thrust has to lean. It knows by how much it is off: the disks lean for that as well.
+     * What the disks have to lean the craft with on top of what the computer has them do:
+     * <ul>
+     *     <li>On its way up a craft gets all the thrust there is, and the computer wants even more. It then does not get far enough with its
+     *     sums to find out how the thrust has to lean, but it knows by how much it is off.</li>
+     *     <li>The disks stay behind a craft that leans, and hold it back.</li>
+     * </ul>
      *
      * @param group the heads that carry the craft
      */
     private static void makeUp(final List<RotorHead> group) {
-        final Vector3d missing = missingTorque(group);
-        if (missing == null) {
+        final RotorHead first = group.getFirst();
+        final FlightComputers.Turn turn = turnOf(group);
+        if (turn == null || first.order != null) {
             return;
         }
-        final Vector3dc mast = group.getFirst().mast;
-        missing.fma(-missing.dot(mast), mast);
+        final Vector3dc mast = first.mast;
         double all = 0.0;
+        double held = 0.0;
         for (final RotorHead head : group) {
             all += head.lean() * Math.max(0.0, head.holds());
+            held += head.lean() > 0.0 ? head.heldBack() : 0.0;
+        }
+        final Vector3d missing = turn.missing().fma(-turn.missing().dot(mast), mast);
+        final Vector3d back = first.turning();
+        back.fma(-back.dot(mast), mast).mul(held);
+        final double size = back.length();
+        if (size > 1.0e-9) {
+            missing.fma(urge(turn.wanted().dot(back) / size, size) / size, back);
         }
         if (all > 0.0) {
             for (final RotorHead head : group) {
@@ -587,6 +738,40 @@ final class RotorHead {
             }
         }
         return drag;
+    }
+
+    /**
+     * @param group the heads on this craft along the same axis, this one among them
+     * @return the torque that would let the craft turn about the mast as if the rotors did not hold it [Nm]. A craft that turns takes some
+     * speed off those that turn the other way round, and gives it to the others: the air drags them less, and more.
+     */
+    private double holdBack(final List<RotorHead> group) {
+        final double turning = this.turning().dot(this.mast);
+        double torque = 0.0;
+        for (final RotorHead head : group) {
+            for (final Rotor rotor : head.rotors) {
+                if (rotor.sample.spin > 0.0) {
+                    torque += Math.abs(dragOn(1, rotor.sample, head.pitchOfAll())) * turning / rotor.sample.spin;
+                }
+            }
+        }
+        return torque;
+    }
+
+    /**
+     * @return how the craft turns, in its own frame [rad/s]
+     */
+    private Vector3d turning() {
+        return this.craft.logicalPose().transformNormalInverse(RigidBodyHandle.of(this.craft).getAngularVelocity(new Vector3d()));
+    }
+
+    /**
+     * @param wanted what the computer wants to turn the craft with
+     * @param back   what would let it turn as if nothing held it back
+     * @return the part of that to add
+     */
+    private static double urge(final double wanted, final double back) {
+        return wanted * back > 0.0 ? Math.signum(back) * Math.min(Math.abs(back), URGE * Math.abs(wanted)) : 0.0;
     }
 
     /**
@@ -676,7 +861,7 @@ final class RotorHead {
     /**
      * @return where the first rotor is, from the center of mass
      */
-    private Vector3d from() {
+    Vector3d from() {
         return this.craft.logicalPose().transformNormalInverse(new Vector3d(this.rotors.getFirst().sample.from));
     }
 
@@ -704,11 +889,16 @@ final class RotorHead {
             upper.steer(raised, timeStep);
         }
 
-        if (tilt != null && !tilt.hasSignal() && tilt.getMixing() != SwashplateBlockEntity.MixingMode.HOLD_ANGLE) {
-            // (the thrust is what the player made it if the thrust ring is the player's)
-            final Vector3d cyclic = this.cyclic(link, link.force(), this.wanted, gameTime, timeStep);
-            tilt.steer(upper == null && range > 0.0 ? raised : 0.0, cyclic, timeStep);
-            this.follow(link, tilt, gameTime, timeStep);
+        if (tilt != null) {
+            tilt.lead(this.order != null ? this.mostCyclic() > 0.0 : this.minds);
+            if (this.order != null && !tilt.hasSignal()) {
+                tilt.steer(upper == null && range > 0.0 ? raised : 0.0, this.mast.cross(this.order.turn(), new Vector3d()).mul(this.sense * Math.toDegrees(1.0)), timeStep);
+            } else if (!tilt.hasSignal() && (this.minds || tilt.getMixing() != SwashplateBlockEntity.MixingMode.HOLD_ANGLE)) {
+                // (the thrust is what the player made it if the thrust ring is the player's)
+                final Vector3d cyclic = this.cyclic(link, link.force(), this.wanted, gameTime, timeStep);
+                tilt.steer(upper == null && range > 0.0 ? raised : 0.0, cyclic, timeStep);
+                this.follow(link, tilt, gameTime, timeStep);
+            }
         }
         this.differ(timeStep);
     }
@@ -723,22 +913,18 @@ final class RotorHead {
         if (!(lean > 0.0)) {
             return new Vector3d();
         }
-        // how far to the side the force points, for its length along the mast
-        final Vector3d across = new Vector3d(force).fma(-force.dot(this.mast), this.mast);
-        final double soft = 0.02 * this.power;
-        across.mul(thrust / (thrust * thrust + soft * soft));
+        final Vector3d wanted = this.across(force, thrust);
 
         // The computer was told of a thrust at one height. The moment it wants is that of the thrust where it really acts, and of
         // the blades that pull at the hub.
         final double told = Math.abs(thrust) * (this.ringArm() + link.center().dot(this.mast));
         final double real = Math.abs(thrust) * this.arm + this.stiffness;
         if (told > 0.0 && real > 0.0) {
-            across.mul(Math.max(0.2, Math.min(2.0, told / real)));
+            wanted.mul(Math.max(0.2, Math.min(2.0, told / real)));
         }
-        final double angle = Math.atan(across.length());
-        final Vector3d wanted = this.mast.cross(across, new Vector3d());
-        if (angle > 1.0e-9) {
-            wanted.normalize(Math.min(angle, lean));
+        final double far = wanted.length();
+        if (far > 1.0e-9) {
+            wanted.normalize(Math.min(Math.atan(far), lean));
         }
         if (this.holds() > LEAST_HOLD * this.power) {
             wanted.fma(1.0 / this.holds(), this.missing);
@@ -757,6 +943,33 @@ final class RotorHead {
             lead.normalize(lean);
         }
         return this.mast.cross(lead, new Vector3d()).mul(this.sense * Math.toDegrees(1.0) / AeroConfig.flapping());
+    }
+
+    /**
+     * @return the torque the disks hold the craft back with when it leans, for its speed, with the blades that go up and down with it [Nm s/rad]
+     */
+    private double heldBack() {
+        double times = 0.0;
+        double weights = 0.0;
+        double damping = 0.0;
+        for (final Rotor rotor : this.rotors) {
+            final double weight = Math.abs(rotor.sample.thrust) + 1.0e-3 * rotor.sample.power + 1.0e-6;
+            times += weight * rotor.sample.diskTime;
+            weights += weight;
+            damping += rotor.sample.turnDamping;
+        }
+        return weights > 0.0 ? Math.max(0.0, this.holds()) * times / weights + damping : 0.0;
+    }
+
+    /**
+     * @param thrust thrust along the mast that is to lean [pN]
+     * @return how far the disks have to lean for their thrust to point as a force does, as a turn of the mast: the tangent of the angle
+     */
+    private Vector3d across(final Vector3dc force, final double thrust) {
+        final Vector3d across = new Vector3d(force).fma(-force.dot(this.mast), this.mast);
+        final double soft = 0.02 * this.power;
+        across.mul(thrust / (thrust * thrust + soft * soft));
+        return this.mast.cross(across, across);
     }
 
     /**
@@ -846,22 +1059,17 @@ final class RotorHead {
 
     /**
      * @param group heads on the same craft
-     * @return the torque the computer still wants after all its thrusters gave theirs, in the frame of the craft [Nm]; null if it says
-     * nothing about that
+     * @return how the computer wants to turn it, null if it says nothing about that
      */
-    private static @Nullable Vector3d missingTorque(final List<RotorHead> group) {
-        return group.stream().map(RotorHead::missingTorque).filter(Objects::nonNull).findFirst().orElse(null);
+    private static FlightComputers.@Nullable Turn turnOf(final List<RotorHead> group) {
+        return group.stream().map(RotorHead::turnOf).filter(Objects::nonNull).findFirst().orElse(null);
     }
 
-    private @Nullable Vector3d missingTorque() {
+    private FlightComputers.@Nullable Turn turnOf() {
         final FlightComputers computers = FlightComputers.get();
         final BlockPos computer = this.ring.computerLink().computer(this.ring.getBlockPos());
         // (a head on a bearing of its craft: what the computer says of the craft is not in its frame)
-        if (computers == null || computer == null || !this.isOnItsCraft(computer)) {
-            return null;
-        }
-        final Vector3d missing = computers.missingTorque(this.ring.getLevel(), computer);
-        return missing != null && missing.isFinite() ? missing : null;
+        return computers == null || computer == null || !this.isOnItsCraft(computer) ? null : computers.turn(this.ring.getLevel(), computer);
     }
 
     private boolean isOnItsCraft(final BlockPos computer) {

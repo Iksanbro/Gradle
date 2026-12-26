@@ -1,5 +1,6 @@
 package io.github.iksanbro.aeroswashplate.content.swashplate;
 
+import io.github.iksanbro.aeroswashplate.content.rotor.CoursePilot;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.nbt.CompoundTag;
@@ -52,6 +53,7 @@ public final class ComputerLink {
      */
     private double steadyThrust;
     private long steadyTime = Long.MIN_VALUE / 2;
+    private final CoursePilot pilot = new CoursePilot();
 
     /**
      * @param ring     position of the ring
@@ -219,6 +221,13 @@ public final class ComputerLink {
         this.steadyThrust += share * (now - this.steadyThrust);
         this.steadyTime = gameTime;
         return this.steadyThrust;
+    }
+
+    /**
+     * @return what flies the craft on a course, if this head is the first of those that lift it
+     */
+    public CoursePilot pilot() {
+        return this.pilot;
     }
 
     void write(final CompoundTag tag) {

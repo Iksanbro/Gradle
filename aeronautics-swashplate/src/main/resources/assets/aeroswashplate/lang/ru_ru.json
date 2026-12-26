@@ -139,5 +139,10 @@
   "aeroswashplate.computer.linked": "Связано с компьютером управления полётом",
   "aeroswashplate.computer.linked_as": "Компьютер управления полётом: двигатель №%s",
   "aeroswashplate.computer.steers": "Кольцо двигает компьютер",
-  "aeroswashplate.computer.signal_first": "Сигнал на входе важнее компьютера"
+  "aeroswashplate.computer.signal_first": "Сигнал на входе важнее компьютера",
+  "aeroswashplate.computer.off": "Компьютер выключен: кольца слушают только сигналы",
+  "aeroswashplate.computer.preview": "Компьютер только считает: в его меню нужно «Применить тягу»",
+  "aeroswashplate.computer.debug": "Компьютер в режиме отладки",
+  "aeroswashplate.computer.no_craft": "Компьютер ждёт: аппарат не собран",
+  "aeroswashplate.computer.no_spin": "Компьютер ждёт: вал винта не вращается"
 }

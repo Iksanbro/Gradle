@@ -39,9 +39,11 @@ public final class AngleHold {
      */
     private static final double OBSERVER = 2.5;
     /**
-     * The part of the pitch an angle error may ask for: the rest is left to slow the craft down again
+     * The part of the pitch an angle error may ask for: the rest is left to slow the craft down again. For a craft that has to get
+     * somewhere it is more ({@link #AngleHold(double)}): the pitch that slows the turn is taken off that.
      */
     private static final double ERROR_SHARE = 0.6;
+    public static final double HURRY = 1.6;
     /**
      * The part of the pitch the disturbance may take
      */
@@ -89,6 +91,25 @@ public final class AngleHold {
          * How much of the cyclic pitch tilts the disk, 0..1
          */
         public double flapping = 1.0;
+        /**
+         * The most cyclic pitch the rings give [rad], up to {@link #MAX_PITCH}
+         */
+        public double most = MAX_PITCH;
+
+        public void set(final Craft other) {
+            this.inertiaX = other.inertiaX;
+            this.inertiaY = other.inertiaY;
+            this.inertiaXY = other.inertiaXY;
+            this.diskMoment = other.diskMoment;
+            this.liftMoment = other.liftMoment;
+            this.dampingX = other.dampingX;
+            this.dampingY = other.dampingY;
+            this.dampingXY = other.dampingXY;
+            this.diskTime = other.diskTime;
+            this.fitTime = other.fitTime;
+            this.flapping = other.flapping;
+            this.most = other.most;
+        }
 
         /**
          * @return moment per radian of cyclic pitch, once everything has followed
@@ -98,7 +119,7 @@ public final class AngleHold {
         }
 
         public double authority() {
-            return Math.abs(this.steadyMoment()) * MAX_PITCH / Math.max(1.0e-6, Math.max(this.inertiaX, this.inertiaY));
+            return Math.abs(this.steadyMoment()) * this.most / Math.max(1.0e-6, Math.max(this.inertiaX, this.inertiaY));
         }
     }
 
@@ -109,8 +130,13 @@ public final class AngleHold {
         final double[][] cost = new double[4][4];
         final double[] gain = new double[4];
         boolean warm;
+        /**
+         * How fast it turns the craft for a big error [rad/s]
+         */
+        double fastest;
     }
 
+    private final double errorShare;
     private final Gains first = new Gains();
     private final Gains second = new Gains();
 
@@ -120,6 +146,17 @@ public final class AngleHold {
     private boolean observing;
     private final Vector2d pitch = new Vector2d();
     private boolean active;
+
+    public AngleHold() {
+        this(ERROR_SHARE);
+    }
+
+    /**
+     * @param errorShare the part of the pitch an angle error may ask for
+     */
+    public AngleHold(final double errorShare) {
+        this.errorShare = errorShare;
+    }
 
     /**
      * Forgets the craft: the pitch goes back to nothing.
@@ -186,13 +223,14 @@ public final class AngleHold {
                     + craft.dampingY * axes[i][1] * axes[i][1];
             solve(gains[i], craft, inertias[i], damping, keepFit, keepDisk, timeStep);
             final double[] k = gains[i].gain;
+            gains[i].fastest = this.fastest(craft, k, damping);
             final double x = axes[i][0];
             final double y = axes[i][1];
 
             // the pitch that holds against the disturbance, with the disk where it then ends up
             final double held = clamp(-inertias[i] * (this.disturbance.x * x + this.disturbance.y * y) / steady,
-                    DISTURBANCE_SHARE * MAX_PITCH);
-            final double most = Math.abs(k[0]) > 1.0e-9 ? ERROR_SHARE * MAX_PITCH / Math.abs(k[0]) : 0.0;
+                    DISTURBANCE_SHARE * craft.most);
+            final double most = Math.abs(k[0]) > 1.0e-9 ? this.errorShare * craft.most / Math.abs(k[0]) : 0.0;
             final double e = clamp(error.x() * x + error.y() * y, most);
             final double u = held + k[0] * e
                     - k[1] * (rate.x() * x + rate.y() * y)
@@ -205,8 +243,8 @@ public final class AngleHold {
             this.reset();
             return this.pitch;
         }
-        if (length > MAX_PITCH) {
-            wanted.mul(MAX_PITCH / length);
+        if (length > craft.most) {
+            wanted.mul(craft.most / length);
         }
         this.pitch.set(wanted);
 
@@ -223,6 +261,24 @@ public final class AngleHold {
         this.expectedRate.fma(timeStep, this.disturbance);
         this.observing = true;
         return this.pitch;
+    }
+
+    /**
+     * @return how fast the craft turns in the end while the error is a big one [rad/s]
+     */
+    private double fastest(final Craft craft, final double[] k, final double damping) {
+        // A disk that turns with the craft stays behind the pitch, and pulls the craft back with that. The pitch has to make up for it and
+        // for the damping. The gains take a part of the pitch away for each of these.
+        final double follows = craft.diskTime + craft.fitTime;
+        final double disks = Math.abs(craft.diskMoment);
+        final double moment = disks * craft.flapping + Math.abs(craft.liftMoment);
+        if (!(moment > 1.0e-9)) {
+            return 0.0;
+        }
+        final double pitch = (damping + disks * follows) / moment;
+        final double leans = Math.max(0.0, craft.flapping * pitch - follows);
+        final double all = pitch * (1.0 + Math.abs(k[3]) * craft.flapping) + Math.abs(k[1]) + Math.abs(k[2]) * leans;
+        return this.errorShare * craft.most / Math.max(1.0e-6, Math.max(all, this.errorShare * pitch));
     }
 
     /**
@@ -336,6 +392,13 @@ public final class AngleHold {
      */
     public Vector2dc pitch() {
         return this.pitch;
+    }
+
+    /**
+     * @return how fast it can turn the craft it held in the last step, about the axis that takes longer [rad/s]; 0 if it does not hold one
+     */
+    public double fastest() {
+        return this.active ? Math.min(this.first.fastest, this.second.fastest) : 0.0;
     }
 
     /**

@@ -11,11 +11,13 @@ import net.minecraft.gametest.framework.GameTestSequence;
 import net.minecraft.world.level.block.Blocks;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
+import org.jetbrains.annotations.Nullable;
 
 import java.nio.file.Path;
 import java.util.HashMap;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
 
@@ -355,8 +357,8 @@ public final class FlightControlGameTests {
         final FlightControlRig[] rig = new FlightControlRig[1];
         helper.startSequence().thenExecuteAfter(3, () -> {
             rig[0] = FlightControlRig.onTheGround(heli);
-            final BlockPos head = heli.at(0, Helicopter.TILT, 0);
-            for (final int height : new int[]{Helicopter.TILT, Helicopter.THRUST, Helicopter.LOWER, Helicopter.REPEATER, Helicopter.UPPER}) {
+            final BlockPos head = heli.at(0, heli.headHeights()[0], 0);
+            for (final int height : heli.headHeights()) {
                 final BlockPos at = heli.at(0, height, 0);
                 rig[0].link(at);
                 helper.assertTrue(rig[0].numberOf(head) == 1 && ring(heli, head).computerLink().isLinked(), "a click on the block at height " + height + " should link the tilt ring");
@@ -381,6 +383,52 @@ public final class FlightControlGameTests {
             helper.assertTrue(!heli.thrustRing.computerLink().isLinked(), "the ring should forget the broken computer");
             heli.remove();
         }).thenSucceed();
+    }
+
+    /**
+     * Whoever looks at a ring with goggles reads what is missing before the computer moves it: one thing after the other.
+     */
+    @GameTest(template = FIELD, batch = "flight_computer_waits", timeoutTicks = 600)
+    public static void ringsTellWhatTheComputerWaitsFor(final GameTestHelper helper) {
+        if (absent(helper)) {
+            return;
+        }
+        FlightGameTests.open(helper);
+        final Helicopter heli = new Helicopter(helper, FlightGameTests.PAD, 4, true).build();
+        FlightControlRig.load(heli);
+        final FlightControlRig[] rig = new FlightControlRig[1];
+        helper.startSequence().thenExecuteAfter(3, () -> {
+            rig[0] = FlightControlRig.onTheGround(heli);
+            final BlockPos head = heli.at(0, heli.headHeights()[0], 0);
+            waitsFor(helper, ring(heli, head), null);
+            rig[0].link(head);
+            // (as somebody places it)
+            waitsFor(helper, ring(heli, head), "off");
+            rig[0].computer.setWorking(true);
+            waitsFor(helper, ring(heli, head), "preview");
+            rig[0].computer.workDryRun = false;
+            waitsFor(helper, ring(heli, head), "no_craft");
+            heli.assemble();
+        }).thenExecuteAfter(6, () -> {
+            heli.find();
+            rig[0].find(heli.craft);
+            waitsFor(helper, heli.tiltRing, "no_spin");
+            // (only the ring with the link says so)
+            waitsFor(helper, heli.thrustRing, null);
+            heli.motor(64);
+            rig[0].start();
+        }).thenExecuteAfter(20, () -> {
+            waitsFor(helper, heli.tiltRing, null);
+            helper.assertTrue(heli.tiltRing.isSteered(), "the computer should move the ring");
+            rig[0].computer.setWorking(false);
+        }).thenExecuteAfter(5, () -> {
+            waitsFor(helper, heli.tiltRing, "off");
+            heli.remove();
+        }).thenSucceed();
+    }
+
+    private static void waitsFor(final GameTestHelper helper, final RingBlockEntity ring, @Nullable final String what) {
+        helper.assertTrue(Objects.equals(ring.computerWaitsFor(), what), "the ring should say that the computer waits for " + what + ", not for " + ring.computerWaitsFor());
     }
 
     // ------------------------------------------------------------------------------------------------------------

@@ -1,6 +1,5 @@
 package io.github.iksanbro.aeroswashplate.gametest;
 
-import dev.ryanhcode.sable.sublevel.storage.SubLevelRemovalReason;
 import com.simibubi.create.AllBlocks;
 import com.simibubi.create.content.kinetics.base.DirectionalKineticBlock;
 import com.simibubi.create.content.kinetics.base.RotatedPillarKineticBlock;
@@ -12,6 +11,7 @@ import dev.ryanhcode.sable.api.sublevel.SubLevelContainer;
 import dev.ryanhcode.sable.sublevel.ServerSubLevel;
 import dev.ryanhcode.sable.sublevel.SubLevel;
 import dev.ryanhcode.sable.sublevel.plot.PlotChunkHolder;
+import dev.ryanhcode.sable.sublevel.storage.SubLevelRemovalReason;
 import dev.simulated_team.simulated.content.blocks.physics_assembler.PhysicsAssemblerBlockEntity;
 import dev.simulated_team.simulated.content.blocks.swivel_bearing.SwivelBearingBlock;
 import dev.simulated_team.simulated.index.SimBlocks;
@@ -26,6 +26,7 @@ import io.github.iksanbro.aeroswashplate.content.swashplate.SwashplateBlockEntit
 import io.github.iksanbro.aeroswashplate.content.swashplate.UpperRingBlockEntity;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
+import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.item.ItemStack;
@@ -51,15 +52,6 @@ import java.util.Locale;
  */
 final class Helicopter {
     private static final BlockState HULL = Blocks.SPRUCE_PLANKS.defaultBlockState();
-    /**
-     * Height of the motor above the skids, and of what stands on it
-     */
-    private static final int MOTOR = 3;
-    static final int TILT = MOTOR + 1;
-    static final int THRUST = MOTOR + 2;
-    static final int LOWER = MOTOR + 3;
-    static final int REPEATER = MOTOR + 6;
-    static final int UPPER = MOTOR + 7;
 
     /**
      * The test it is part of, null outside of one
@@ -81,6 +73,11 @@ final class Helicopter {
      * is built exactly like the lower one
      */
     boolean gearshift;
+    /**
+     * A raft instead of the cabin: a deck of one layer with the devices standing on it in the open, and both rotors right at the
+     * repeater ring
+     */
+    boolean raft;
 
     // the assembled craft
     ServerSubLevel craft;
@@ -128,6 +125,32 @@ final class Helicopter {
         return this.ground.offset(x, y, z);
     }
 
+    /**
+     * @return height of the motor above the ground; the tilt ring, the thrust ring and the lower rotor stand on it
+     */
+    private int motorHeight() {
+        return this.raft ? 1 : 3;
+    }
+
+    private int repeaterHeight() {
+        return this.motorHeight() + (this.raft ? 4 : 6);
+    }
+
+    /**
+     * @return heights of the blocks of the rotor head: tilt ring, thrust ring, lower rotor, repeater ring, upper rotor
+     */
+    int[] headHeights() {
+        final int motor = this.motorHeight();
+        return new int[]{motor + 1, motor + 2, motor + 3, this.repeaterHeight(), this.repeaterHeight() + 1};
+    }
+
+    /**
+     * @return where the physics assembler stands
+     */
+    private BlockPos assemblerPos() {
+        return this.raft ? this.at(2, 1, 2) : this.at(0, 2, 0);
+    }
+
     void put(final int x, final int y, final int z, final BlockState state) {
         this.level.setBlock(this.at(x, y, z), state, 3);
     }
@@ -136,6 +159,80 @@ final class Helicopter {
      * Puts the blocks, glue and pitch links in place.
      */
     Helicopter build() {
+        final int motor = this.motorHeight();
+        final int lower = motor + 3;
+        final int repeaterAt = this.repeaterHeight();
+        final int upper = repeaterAt + 1;
+        if (this.raft) {
+            this.buildRaft();
+        } else {
+            this.buildCabin();
+        }
+        this.put(0, motor, 0, AllBlocks.CREATIVE_MOTOR.getDefaultState().setValue(DirectionalKineticBlock.FACING, Direction.UP));
+        ((CreativeMotorBlockEntity) this.level.getBlockEntity(this.at(0, motor, 0))).getBehaviour(ScrollValueBehaviour.TYPE).setValue(0);
+        this.level.setBlock(this.assemblerPos(), SimBlocks.PHYSICS_ASSEMBLER.getDefaultState().setValue(BlockStateProperties.ATTACH_FACE, AttachFace.FLOOR)
+                .setValue(BlockStateProperties.HORIZONTAL_FACING, Direction.NORTH), 3);
+
+        final BlockState shaft = AllBlocks.SHAFT.getDefaultState().setValue(RotatedPillarKineticBlock.AXIS, Direction.Axis.Y);
+        this.put(0, motor + 1, 0, AeroRegistry.SWASHPLATE.get().defaultBlockState().setValue(RotatedPillarKineticBlock.AXIS, Direction.Axis.Y));
+        this.put(0, motor + 2, 0, AeroRegistry.UPPER_RING.get().defaultBlockState().setValue(RotatedPillarKineticBlock.AXIS, Direction.Axis.Y));
+        this.put(0, lower, 0, AeroRegistry.ROTOR_MOUNT.get().defaultBlockState().setValue(SwivelBearingBlock.FACING, Direction.UP));
+        for (int y = lower + 1; y < repeaterAt; y++) {
+            this.put(0, y, 0, shaft);
+        }
+        if (this.gearshift) {
+            this.put(1, lower + 2, 0, Blocks.REDSTONE_BLOCK.defaultBlockState());
+            this.put(0, lower + 2, 0, AllBlocks.GEARSHIFT.getDefaultState().setValue(RotatedPillarKineticBlock.AXIS, Direction.Axis.Y)
+                    .setValue(BlockStateProperties.POWERED, true));
+        }
+        this.put(0, repeaterAt, 0, AeroRegistry.REPEATER_RING.get().defaultBlockState().setValue(RotatedPillarKineticBlock.AXIS, Direction.Axis.Y));
+        this.put(0, upper, 0, AeroRegistry.ROTOR_MOUNT.get().defaultBlockState().setValue(SwivelBearingBlock.FACING, Direction.UP));
+        final UpperRingBlockEntity thrust = (UpperRingBlockEntity) this.level.getBlockEntity(this.at(0, motor + 2, 0));
+        final RepeaterRingBlockEntity between = (RepeaterRingBlockEntity) this.level.getBlockEntity(this.at(0, repeaterAt, 0));
+        between.setReversing(!this.gearshift);
+
+        // the blades, their connectors on the leading edges: the upper rotor is the mirror image of the lower one
+        for (final Direction side : Direction.Plane.HORIZONTAL) {
+            for (final int height : new int[]{lower, upper}) {
+                final BlockPos mount = this.at(0, height, 0);
+                for (int r = 1; r <= this.bladeLength; r++) {
+                    this.level.setBlock(mount.relative(side, r), LinkageGameTests.sail(), 3);
+                }
+                final Direction edge = height == lower || this.gearshift ? side.getCounterClockWise() : side.getClockWise();
+                final BlockPos connector = mount.relative(side, 2).relative(edge);
+                this.level.setBlock(connector, LinkageGameTests.connector(edge), 3);
+                final LinkManager.Result result = LinkManager.connect((LinkConnectorBlockEntity) this.level.getBlockEntity(connector),
+                        height == lower ? thrust : between);
+                this.require(result == LinkManager.Result.OK, "the pitch link should hold, " + result);
+                HardStressGameTests.glue(this.level, mount, mount.relative(side, this.bladeLength));
+                HardStressGameTests.glue(this.level, mount.relative(side, 2), connector);
+            }
+        }
+        HardStressGameTests.glue(this.level, this.at(0, motor, 0), this.at(0, upper, 0));
+        if (this.gearshift) {
+            HardStressGameTests.glue(this.level, this.at(0, lower + 2, 0), this.at(1, lower + 2, 0));
+        }
+        return this;
+    }
+
+    /**
+     * A deck of 5 x 6 blocks and a step to the east. What stands on it in the way of devices is up to the test.
+     */
+    private void buildRaft() {
+        for (int x = -2; x <= 2; x++) {
+            for (int z = -3; z <= 2; z++) {
+                this.put(x, 0, z, HULL);
+            }
+        }
+        this.put(3, 0, 1, HULL);
+        HardStressGameTests.glue(this.level, this.at(-2, 0, -4), this.at(3, 2, 2));
+    }
+
+    /**
+     * On skids, with a tail boom and fins if there is to be a tail.
+     */
+    private void buildCabin() {
+        final int roof = this.motorHeight();
         for (int z = -2; z <= 2; z++) {
             this.put(-2, 0, z, HULL);
             this.put(2, 0, z, HULL);
@@ -148,18 +245,16 @@ final class Helicopter {
                     this.put(x, 2, z, this.tail && z > 0 ? HULL : Blocks.GLASS.defaultBlockState());
                 }
                 if (x != 0 || z != 0) {
-                    this.put(x, MOTOR, z, HULL);
+                    this.put(x, roof, z, HULL);
                 }
             }
         }
-        this.put(0, MOTOR, 0, AllBlocks.CREATIVE_MOTOR.getDefaultState().setValue(DirectionalKineticBlock.FACING, Direction.UP));
-        ((CreativeMotorBlockEntity) this.level.getBlockEntity(this.at(0, MOTOR, 0))).getBehaviour(ScrollValueBehaviour.TYPE).setValue(0);
         if (this.tail) {
             for (int z = 4; z <= 8; z++) {
-                this.put(0, MOTOR, z, HULL);
+                this.put(0, roof, z, HULL);
             }
-            this.put(0, MOTOR - 1, 8, HULL);
-            this.put(0, MOTOR + 1, 8, HULL);
+            this.put(0, roof - 1, 8, HULL);
+            this.put(0, roof + 1, 8, HULL);
             // weight in the nose
             this.put(-1, 2, -2, Blocks.IRON_BLOCK.defaultBlockState());
             this.put(1, 2, -2, Blocks.IRON_BLOCK.defaultBlockState());
@@ -174,61 +269,17 @@ final class Helicopter {
             }
             HardStressGameTests.glue(this.level, this.at(-6, 1, -6), this.at(6, 1, 6));
         }
-        // under the motor, on the axis: without the tail the craft is balanced
-        this.put(0, 2, 0, SimBlocks.PHYSICS_ASSEMBLER.getDefaultState().setValue(BlockStateProperties.ATTACH_FACE, AttachFace.FLOOR)
-                .setValue(BlockStateProperties.HORIZONTAL_FACING, Direction.NORTH));
-
-        final BlockState shaft = AllBlocks.SHAFT.getDefaultState().setValue(RotatedPillarKineticBlock.AXIS, Direction.Axis.Y);
-        this.put(0, TILT, 0, AeroRegistry.SWASHPLATE.get().defaultBlockState().setValue(RotatedPillarKineticBlock.AXIS, Direction.Axis.Y));
-        this.put(0, THRUST, 0, AeroRegistry.UPPER_RING.get().defaultBlockState().setValue(RotatedPillarKineticBlock.AXIS, Direction.Axis.Y));
-        this.put(0, LOWER, 0, AeroRegistry.ROTOR_MOUNT.get().defaultBlockState().setValue(SwivelBearingBlock.FACING, Direction.UP));
-        this.put(0, LOWER + 1, 0, shaft);
-        if (this.gearshift) {
-            this.put(1, LOWER + 2, 0, Blocks.REDSTONE_BLOCK.defaultBlockState());
-            this.put(0, LOWER + 2, 0, AllBlocks.GEARSHIFT.getDefaultState().setValue(RotatedPillarKineticBlock.AXIS, Direction.Axis.Y)
-                    .setValue(BlockStateProperties.POWERED, true));
-        } else {
-            this.put(0, LOWER + 2, 0, shaft);
-        }
-        this.put(0, REPEATER, 0, AeroRegistry.REPEATER_RING.get().defaultBlockState().setValue(RotatedPillarKineticBlock.AXIS, Direction.Axis.Y));
-        this.put(0, UPPER, 0, AeroRegistry.ROTOR_MOUNT.get().defaultBlockState().setValue(SwivelBearingBlock.FACING, Direction.UP));
-        final UpperRingBlockEntity thrust = (UpperRingBlockEntity) this.level.getBlockEntity(this.at(0, THRUST, 0));
-        final RepeaterRingBlockEntity between = (RepeaterRingBlockEntity) this.level.getBlockEntity(this.at(0, REPEATER, 0));
-        between.setReversing(!this.gearshift);
-
-        // the blades, their connectors on the leading edges: the upper rotor is the mirror image of the lower one
-        for (final Direction side : Direction.Plane.HORIZONTAL) {
-            for (final int height : new int[]{LOWER, UPPER}) {
-                final BlockPos mount = this.at(0, height, 0);
-                for (int r = 1; r <= this.bladeLength; r++) {
-                    this.level.setBlock(mount.relative(side, r), LinkageGameTests.sail(), 3);
-                }
-                final Direction edge = height == LOWER || this.gearshift ? side.getCounterClockWise() : side.getClockWise();
-                final BlockPos connector = mount.relative(side, 2).relative(edge);
-                this.level.setBlock(connector, LinkageGameTests.connector(edge), 3);
-                final LinkManager.Result result = LinkManager.connect((LinkConnectorBlockEntity) this.level.getBlockEntity(connector),
-                        height == LOWER ? thrust : between);
-                this.require(result == LinkManager.Result.OK, "the pitch link should hold, " + result);
-                HardStressGameTests.glue(this.level, mount, mount.relative(side, this.bladeLength));
-                HardStressGameTests.glue(this.level, mount.relative(side, 2), connector);
-            }
-        }
-        HardStressGameTests.glue(this.level, this.at(-2, 0, -3), this.at(2, MOTOR, 3));
-        HardStressGameTests.glue(this.level, this.at(0, MOTOR, 0), this.at(0, UPPER, 0));
-        if (this.gearshift) {
-            HardStressGameTests.glue(this.level, this.at(0, LOWER + 2, 0), this.at(1, LOWER + 2, 0));
-        }
+        HardStressGameTests.glue(this.level, this.at(-2, 0, -3), this.at(2, roof, 3));
         if (this.tail) {
-            HardStressGameTests.glue(this.level, this.at(0, MOTOR - 1, 3), this.at(0, MOTOR + 1, 8));
+            HardStressGameTests.glue(this.level, this.at(0, roof - 1, 3), this.at(0, roof + 1, 8));
         }
-        return this;
     }
 
     /**
      * Frequencies of its own on the rings, for the remote control.
      */
     Helicopter tune(final int id) {
-        final ItemStack first = new ItemStack(net.minecraft.core.registries.BuiltInRegistries.ITEM.byId(20 + id));
+        final ItemStack first = new ItemStack(BuiltInRegistries.ITEM.byId(20 + id));
         this.thrustRing.getPlus().setFrequency(true, first);
         this.thrustRing.getPlus().setFrequency(false, new ItemStack(Items.STONE));
         this.thrustRing.getMinus().setFrequency(true, first);
@@ -260,7 +311,7 @@ final class Helicopter {
      * Pulls the lever of the physics assembler on the ground.
      */
     void assemble() {
-        ((PhysicsAssemblerBlockEntity) this.level.getBlockEntity(this.at(0, 2, 0))).assembleOrDisassemble();
+        ((PhysicsAssemblerBlockEntity) this.level.getBlockEntity(this.assemblerPos())).assembleOrDisassemble();
     }
 
     /**

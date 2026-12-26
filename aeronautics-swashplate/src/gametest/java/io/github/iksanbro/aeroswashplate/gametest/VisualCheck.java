@@ -8,6 +8,7 @@ import com.simibubi.create.content.kinetics.base.RotatedPillarKineticBlock;
 import com.simibubi.create.foundation.blockEntity.SmartBlockEntity;
 import com.simibubi.create.foundation.blockEntity.behaviour.scrollValue.ScrollValueBehaviour;
 import dev.simulated_team.simulated.content.blocks.swivel_bearing.SwivelBearingBlock;
+import dev.simulated_team.simulated.index.SimBlocks;
 import io.github.iksanbro.aeroswashplate.AeroRegistry;
 import io.github.iksanbro.aeroswashplate.AeroSwashplate;
 import io.github.iksanbro.aeroswashplate.content.linkage.LinkConnectorBlock;
@@ -20,20 +21,26 @@ import io.github.iksanbro.aeroswashplate.content.swashplate.InputRingBlockEntity
 import io.github.iksanbro.aeroswashplate.content.swashplate.RepeaterRingBlockEntity;
 import io.github.iksanbro.aeroswashplate.content.swashplate.SwashplateBlockEntity;
 import io.github.iksanbro.aeroswashplate.content.swashplate.UpperRingBlockEntity;
+import net.createmod.ponder.foundation.ui.PonderUI;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.Screenshot;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.EquipmentSlot;
+import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.RotatedPillarBlock;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.phys.AABB;
 import net.neoforged.api.distmarker.Dist;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
@@ -56,7 +63,8 @@ public final class VisualCheck {
     private static final boolean ENABLED = Boolean.getBoolean("aeroswashplate.visualCheck");
     /**
      * "flight": only the helicopter, "goggles": only what the goggles show, "signals": only what shows a signal, "computer": only the
-     * helicopter on the flight control computer (with that mod), "ponder": only the Ponder scenes
+     * helicopter on the flight control computer (with that mod), "autopilot": only the one that flies a route by itself (with that mod),
+     * "ponder": only the Ponder scenes
      */
     private static final String PART = System.getProperty("aeroswashplate.visualCheck.part", "");
 
@@ -105,6 +113,14 @@ public final class VisualCheck {
             }
             return;
         }
+        if (autopilotTicks >= 0) {
+            AutopilotVisuals.tick(level, player, autopilotTicks);
+            if (++autopilotTicks > AutopilotVisuals.END) {
+                autopilotTicks = -1;
+                nextPart("autopilot");
+            }
+            return;
+        }
         if (flightTicks >= 0) {
             flight(level, player, flightTicks++);
             return;
@@ -116,6 +132,7 @@ public final class VisualCheck {
                 case "goggles" -> flightTicks = FLIGHT_END;
                 case "signals" -> signalTicks = 0;
                 case "computer" -> computerTicks = 0;
+                case "autopilot" -> autopilotTicks = 0;
                 case "ponder" -> ponderTicks = 0;
                 default -> flightTicks = 0;
             }
@@ -157,7 +174,7 @@ public final class VisualCheck {
             case 472 -> shot("10_repeater_reverse");
             case 474 -> report(level, "repeater " + (level.getBlockEntity(smallMount.above()) instanceof final RepeaterRingBlockEntity r
                     ? "reversing=" + r.isReversing() + " speed=" + r.getSpeed() : "missing")
-                    + " shaft above=" + (level.getBlockEntity(smallMount.above(2)) instanceof final com.simibubi.create.content.kinetics.base.KineticBlockEntity k ? k.getSpeed() : 0));
+                    + " shaft above=" + (level.getBlockEntity(smallMount.above(2)) instanceof final KineticBlockEntity k ? k.getSpeed() : 0));
             case 476 -> look(level, player, horizontalMount.west(), 1.2, 1.6, 3.6);
             case 490 -> shot("11_horizontal_rings");
             case 492 -> look(level, player, horizontalMount.west(), -0.6, 0.5, 1.8);
@@ -184,8 +201,8 @@ public final class VisualCheck {
             case 805 -> shot("19_fast_rotor_closeup");
             // the angle hold mode on the casing
             case 808 -> {
-                if (level.getBlockEntity(pairTilt) instanceof final io.github.iksanbro.aeroswashplate.content.swashplate.SwashplateBlockEntity hold) {
-                    hold.setMixing(io.github.iksanbro.aeroswashplate.content.swashplate.SwashplateBlockEntity.MixingMode.HOLD_ANGLE);
+                if (level.getBlockEntity(pairTilt) instanceof final SwashplateBlockEntity hold) {
+                    hold.setMixing(SwashplateBlockEntity.MixingMode.HOLD_ANGLE);
                     hold.setPitchRange(20);
                 }
                 look(level, player, pairTilt, -1.3, 0.5, 1.0);
@@ -223,6 +240,8 @@ public final class VisualCheck {
             signalTicks = 0;
         } else if (done.equals("signals") && ComputerVisuals.available()) {
             computerTicks = 0;
+        } else if (done.equals("computer")) {
+            autopilotTicks = 0;
         } else {
             ponderTicks = 0;
         }
@@ -234,6 +253,7 @@ public final class VisualCheck {
 
     private static int signalTicks = -1;
     private static int computerTicks = -1;
+    private static int autopilotTicks = -1;
     private static final int FLIGHT_END = 502;
     private static int flightTicks = -1;
     private static @Nullable Helicopter heli;
@@ -381,7 +401,7 @@ public final class VisualCheck {
                 }
             }
             case 12 -> {
-                if (Minecraft.getInstance().screen instanceof final net.createmod.ponder.foundation.ui.PonderUI ui) {
+                if (Minecraft.getInstance().screen instanceof final PonderUI ui) {
                     ui.seekToTime(moment.time);
                 }
             }
@@ -415,9 +435,9 @@ public final class VisualCheck {
     private static void ponder(final String item) {
         final Minecraft minecraft = Minecraft.getInstance();
         AeroSwashplate.LOGGER.info("[visual] ponder {}", item);
-        minecraft.execute(() -> minecraft.setScreen(net.createmod.ponder.foundation.ui.PonderUI.of(
-                new net.minecraft.world.item.ItemStack(net.minecraft.core.registries.BuiltInRegistries.ITEM.get(
-                        net.minecraft.resources.ResourceLocation.parse(item))))));
+        minecraft.execute(() -> minecraft.setScreen(PonderUI.of(
+                new ItemStack(BuiltInRegistries.ITEM.get(
+                        ResourceLocation.parse(item))))));
     }
 
     static void shot(final String name) {
@@ -443,8 +463,8 @@ public final class VisualCheck {
         level.setBlock(ring, AeroRegistry.SWASHPLATE.get().defaultBlockState().setValue(RotatedPillarKineticBlock.AXIS, Direction.Axis.Y), 3);
         level.setBlock(upper, AeroRegistry.UPPER_RING.get().defaultBlockState().setValue(RotatedPillarKineticBlock.AXIS, Direction.Axis.Y), 3);
         level.setBlock(mount, AeroRegistry.ROTOR_MOUNT.get().defaultBlockState().setValue(SwivelBearingBlock.FACING, Direction.UP), 3);
-        final BlockState sail = dev.simulated_team.simulated.index.SimBlocks.WHITE_SYMMETRIC_SAIL.getDefaultState()
-                .setValue(net.minecraft.world.level.block.RotatedPillarBlock.AXIS, Direction.Axis.Y);
+        final BlockState sail = SimBlocks.WHITE_SYMMETRIC_SAIL.getDefaultState()
+                .setValue(RotatedPillarBlock.AXIS, Direction.Axis.Y);
         final List<LinkConnectorBlockEntity> connectors = new ArrayList<>();
         for (final Direction side : Direction.Plane.HORIZONTAL) {
             for (int r = 1; r <= 3; r++) {
@@ -495,13 +515,13 @@ public final class VisualCheck {
         level.setBlock(horizontalMount.west(2), AeroRegistry.SWASHPLATE.get().defaultBlockState().setValue(RotatedPillarKineticBlock.AXIS, Direction.Axis.X), 3);
         level.setBlock(horizontalMount.west(), AeroRegistry.UPPER_RING.get().defaultBlockState().setValue(RotatedPillarKineticBlock.AXIS, Direction.Axis.X), 3);
         level.setBlock(horizontalMount, AeroRegistry.ROTOR_MOUNT.get().defaultBlockState().setValue(SwivelBearingBlock.FACING, Direction.EAST), 3);
-        final BlockState sideSail = dev.simulated_team.simulated.index.SimBlocks.WHITE_SYMMETRIC_SAIL.getDefaultState()
-                .setValue(net.minecraft.world.level.block.RotatedPillarBlock.AXIS, Direction.Axis.X);
+        final BlockState sideSail = SimBlocks.WHITE_SYMMETRIC_SAIL.getDefaultState()
+                .setValue(RotatedPillarBlock.AXIS, Direction.Axis.X);
         for (final Direction side : new Direction[]{Direction.NORTH, Direction.SOUTH, Direction.UP, Direction.DOWN}) {
             for (int r = 1; r <= 2; r++) {
                 level.setBlock(horizontalMount.relative(side, r), sideSail, 3);
             }
-            final org.joml.Vector3d motion = new org.joml.Vector3d(1, 0, 0).cross(side.getStepX(), side.getStepY(), side.getStepZ());
+            final Vector3d motion = new Vector3d(1, 0, 0).cross(side.getStepX(), side.getStepY(), side.getStepZ());
             final Direction edge = Direction.getNearest(motion.x, motion.y, motion.z);
             final BlockPos connector = horizontalMount.relative(side, 2).relative(edge);
             level.setBlock(connector, AeroRegistry.LINK_CONNECTOR.get().defaultBlockState().setValue(LinkConnectorBlock.FACING, edge), 3);
@@ -579,8 +599,8 @@ public final class VisualCheck {
                 }
             }
             final StringBuilder items = new StringBuilder();
-            for (final net.minecraft.world.entity.item.ItemEntity item : level.getEntitiesOfClass(net.minecraft.world.entity.item.ItemEntity.class,
-                    new net.minecraft.world.phys.AABB(mount).inflate(16))) {
+            for (final ItemEntity item : level.getEntitiesOfClass(ItemEntity.class,
+                    new AABB(mount).inflate(16))) {
                 items.append(' ').append(item.getItem()).append('@').append(item.blockPosition().toShortString());
             }
             final double collective = level.getBlockEntity(upper) instanceof final UpperRingBlockEntity u ? u.getCollectiveDegrees() : Double.NaN;

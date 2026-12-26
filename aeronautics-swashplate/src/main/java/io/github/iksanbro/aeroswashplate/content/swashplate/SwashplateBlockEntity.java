@@ -14,6 +14,7 @@ import io.github.iksanbro.aeroswashplate.AeroConfig;
 import io.github.iksanbro.aeroswashplate.AeroSwashplate;
 import io.github.iksanbro.aeroswashplate.content.rotor.AngleHold;
 import io.github.iksanbro.aeroswashplate.content.rotor.RotorBlockEntity;
+import io.github.iksanbro.aeroswashplate.content.rotor.RotorSum;
 import io.github.iksanbro.aeroswashplate.foundation.ControllerLevels;
 import io.github.iksanbro.aeroswashplate.foundation.KeyedScrollOptionBehaviour;
 import io.github.iksanbro.aeroswashplate.foundation.KeyedScrollValueBehaviour;
@@ -114,7 +115,7 @@ public class SwashplateBlockEntity extends RingBlockEntity implements PercentInp
     private final AngleHold hold = new AngleHold();
     private final AngleHold.Craft holdCraft = new AngleHold.Craft();
     private final RotorBlockEntity.ControlSample sample = new RotorBlockEntity.ControlSample();
-    private boolean holdCraftValid;
+    private final RotorSum rotors = new RotorSum();
     // whether the blades take the cyclic pitch of this ring as it is meant (1) or the other way round (-1)
     private int holdSense = 1;
     private long lastHoldStep = Long.MIN_VALUE / 2;
@@ -125,6 +126,10 @@ public class SwashplateBlockEntity extends RingBlockEntity implements PercentInp
     private final Vector3d sentCyclic = new Vector3d();
     private HoldStatus sentStatus = HoldStatus.NO_ROTOR;
     private double sentTilt;
+    /**
+     * Whether the flight computer that steers this ring leans the craft itself, so that there is no angle to hold
+     */
+    private boolean led;
 
     public SwashplateBlockEntity(final BlockEntityType<?> type, final BlockPos pos, final BlockState state) {
         super(type, pos, state);
@@ -257,6 +262,21 @@ public class SwashplateBlockEntity extends RingBlockEntity implements PercentInp
     }
 
     /**
+     * @param led whether a flight computer leans the craft with this ring from now on, to fly it somewhere. A ring that holds the angle of the
+     *            craft leaves that to it.
+     */
+    public void lead(final boolean led) {
+        this.led = led;
+    }
+
+    /**
+     * @return whether this ring, which holds the angle of its craft, leaves it to a flight computer now
+     */
+    public boolean isLed() {
+        return this.isSteered() && (this.led || this.level != null && this.level.isClientSide);
+    }
+
+    /**
      * @return the angle the signals ask for, towards the side it points to, in the frame of the block [rad]
      */
     public Vector3d targetTilt() {
@@ -366,10 +386,10 @@ public class SwashplateBlockEntity extends RingBlockEntity implements PercentInp
         this.holdCraft.inertiaXY = inertia.m20();
 
         // on the ground the craft does not turn as its rotors want, which says nothing about the craft
-        final boolean grounded = this.holdLift * mast.dot(up) < 0.9 * mass.getMass() * pull
+        final boolean grounded = this.rotors.lift() * mast.dot(up) < 0.9 * mass.getMass() * pull
                 && handle.getLinearVelocity(new Vector3d()).length() < 0.2 && turning.length() < 0.05;
         final Vector2dc pitch = this.hold.step(this.holdCraft, new Vector2d(turn.x, turn.z), new Vector2d(turning.x, turning.z),
-                this.holdDiskPitch, this.holdDiskTilt, grounded, timeStep);
+                this.rotors.diskPitch(), this.rotors.diskTilt(), grounded, timeStep);
         for (final SwashplateBlockEntity ring : crew) {
             ring.lastHoldStep = this.lastHoldStep;
             ring.tiltDegrees = tilt;
@@ -382,25 +402,13 @@ public class SwashplateBlockEntity extends RingBlockEntity implements PercentInp
         }
     }
 
-    private final Vector2d holdDiskPitch = new Vector2d();
-    private final Vector2d holdDiskTilt = new Vector2d();
-    private double holdLift;
-
     /**
      * Adds up what the rotors do that hold this craft: those of this ring, and of other rings that hold its angle too.
      */
     private boolean sampleRotors(final List<RotorBlockEntity> bearings, final ServerSubLevel craft, final double timeStep) {
         final Pose3d pose = craft.logicalPose();
-        double disk = 0.0;
-        double lifted = 0.0;
-        double diskTime = 0.0;
-        double cyclicTime = 0.0;
-        final Vector3d damping = new Vector3d();
-        double weights = 0.0;
-        double lift = 0.0;
-        final Vector3d tilt = new Vector3d();
-        final Vector3d followed = new Vector3d();
         boolean flipped = false;
+        this.rotors.begin();
         for (final RotorBlockEntity bearing : bearings) {
             if (Sable.HELPER.getContaining(bearing) != craft) {
                 continue;
@@ -419,49 +427,15 @@ public class SwashplateBlockEntity extends RingBlockEntity implements PercentInp
                 ring.holdSense = sense;
                 flipped = true;
             }
-            final double arm = this.sample.from.dot(this.sample.axis);
-            // a rotor beside the center of mass goes up and down when the craft turns
-            final Vector3d beside = pose.transformNormalInverse(this.sample.from.cross(this.sample.axis, new Vector3d()));
-            damping.add(this.sample.climbDamping * beside.x * beside.x + this.sample.turnDamping,
-                    this.sample.climbDamping * beside.x * beside.z,
-                    this.sample.climbDamping * beside.z * beside.z + this.sample.turnDamping);
-            // the thrust leans with the disk, and the blades pull the hub after it
-            final double moment = this.sample.thrust * arm + this.sample.hubStiffness;
-            // the disks of a coaxial pair lean alike; one that does little counts little
-            final double weight = Math.abs(moment) + 1.0e-3 * this.sample.bladeMoment + 1.0e-6;
-            disk += moment;
-            lifted += this.sample.bladeMoment * (1.0 - AeroConfig.flapping());
-            diskTime += weight * this.sample.diskTime;
-            cyclicTime += weight * this.sample.cyclicTime;
-            tilt.fma(weight, this.sample.diskTilt);
-            followed.fma(weight, this.sample.diskPitch);
-            weights += weight;
-            lift += this.sample.thrust * facing;
+            this.rotors.add(this.sample, pose, facing, true);
         }
-        if (!(weights > 0.0)) {
-            this.holdCraftValid = false;
+        if (!this.rotors.end(this.holdCraft, pose, timeStep)) {
             return false;
         }
         if (flipped) {
             // what the craft did until now says nothing
             this.hold.restore(this.hold.pitch().x(), this.hold.pitch().y());
         }
-        // the thrust flutters with every gust: the gains need not
-        final double keep = this.holdCraftValid ? Math.exp(-timeStep / 0.15) : 0.0;
-        this.holdCraft.diskMoment = this.holdCraft.diskMoment * keep + disk * (1.0 - keep);
-        this.holdCraft.liftMoment = this.holdCraft.liftMoment * keep + lifted * (1.0 - keep);
-        this.holdCraft.dampingX = this.holdCraft.dampingX * keep + damping.x * (1.0 - keep);
-        this.holdCraft.dampingXY = this.holdCraft.dampingXY * keep + damping.y * (1.0 - keep);
-        this.holdCraft.dampingY = this.holdCraft.dampingY * keep + damping.z * (1.0 - keep);
-        this.holdCraft.diskTime = diskTime / weights;
-        this.holdCraft.fitTime = cyclicTime / weights;
-        this.holdCraft.flapping = AeroConfig.flapping();
-        this.holdLift = lift;
-        this.holdCraftValid = true;
-        pose.transformNormalInverse(tilt.div(weights));
-        pose.transformNormalInverse(followed.div(weights));
-        this.holdDiskTilt.set(tilt.x, tilt.z);
-        this.holdDiskPitch.set(followed.x, followed.z);
         return true;
     }
 
@@ -481,7 +455,7 @@ public class SwashplateBlockEntity extends RingBlockEntity implements PercentInp
 
     private void letGo(final HoldStatus status, final double timeStep) {
         this.holdStatus = status;
-        this.holdCraftValid = false;
+        this.rotors.forget();
         this.giveHeldPitch(this.hold.idle(timeStep));
     }
 
@@ -492,11 +466,11 @@ public class SwashplateBlockEntity extends RingBlockEntity implements PercentInp
         if (level.isClientSide) {
             return;
         }
-        if (!this.isHoldingAngle()) {
+        if (!this.isHoldingAngle() || this.isLed()) {
             if (this.heldCyclic.lengthSquared() > 0.0 || this.hold.isActive()) {
                 this.hold.reset();
                 this.heldCyclic.zero();
-                this.holdCraftValid = false;
+                this.rotors.forget();
             }
             return;
         }
@@ -535,7 +509,7 @@ public class SwashplateBlockEntity extends RingBlockEntity implements PercentInp
             i++;
         }
         this.tickHold(level);
-        if (this.isHoldingAngle() && !this.isVirtual()) {
+        if (this.isHoldingAngle() && !this.isLed() && !this.isVirtual()) {
             if (level.isClientSide) {
                 // between two updates from the server
                 this.heldCyclic.lerp(this.sentCyclic, 0.5);
@@ -723,7 +697,10 @@ public class SwashplateBlockEntity extends RingBlockEntity implements PercentInp
         tooltip.add(Component.literal("    ").append(Component.translatable(AeroSwashplate.MOD_ID + ".swashplate.title")
                 .withStyle(ChatFormatting.WHITE)));
         if (this.isHoldingAngle()) {
-            this.addHoldTooltip(tooltip);
+            // (a computer that leans the craft itself says so below)
+            if (!this.isLed()) {
+                this.addHoldTooltip(tooltip);
+            }
         } else {
             tooltip.add(Component.literal("     ").append(Component.translatable(AeroSwashplate.MOD_ID + ".swashplate.collective",
                     format(current.collectiveDeg())).withStyle(ChatFormatting.GRAY)));

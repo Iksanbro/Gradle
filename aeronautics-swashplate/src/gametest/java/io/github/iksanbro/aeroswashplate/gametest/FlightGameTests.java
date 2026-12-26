@@ -177,6 +177,7 @@ public final class FlightGameTests {
         boolean tail = true;
         boolean deck;
         boolean gearshift;
+        boolean raft;
         BlockPos pad = PAD;
         /** range of the thrust ring [deg] */
         int collective = 5;
@@ -184,6 +185,8 @@ public final class FlightGameTests {
         int hold = 20;
         /** range of the tilt ring by hand [deg] */
         int cyclic = 3;
+        /** nobody sets the rings: they are as they come */
+        boolean unset;
         /** the craft is left where it is after the flight */
         boolean stays;
         /** what else goes into the cabin before the craft is assembled */
@@ -218,6 +221,7 @@ public final class FlightGameTests {
             final Helicopter heli = new Helicopter(helper, plan.pad, plan.blades, plan.tail);
             heli.deck = plan.deck;
             heli.gearshift = plan.gearshift;
+            heli.raft = plan.raft;
             heli.build();
             if (plan.cargo != null) {
                 plan.cargo.accept(heli);
@@ -311,7 +315,7 @@ public final class FlightGameTests {
         double trim;
         private double yawBefore;
         private int clock;
-        private final Set<Long> forced = new HashSet<>();
+        private final KeptChunks chunks;
         /** the crafts of this test and everything that belongs to them */
         final Set<UUID> ours;
         private @Nullable UUID away;
@@ -326,6 +330,7 @@ public final class FlightGameTests {
             this.heli = heli;
             this.plan = plan;
             this.ours = ours;
+            this.chunks = new KeptChunks(heli.level);
         }
 
         /**
@@ -342,8 +347,10 @@ public final class FlightGameTests {
         }
 
         void prepare() {
-            this.heli.thrustRing.setPitchRange(this.plan.collective);
-            this.hold(this.plan.hold);
+            if (!this.plan.unset) {
+                this.heli.thrustRing.setPitchRange(this.plan.collective);
+                this.hold(this.plan.hold);
+            }
             this.join();
         }
 
@@ -392,7 +399,7 @@ public final class FlightGameTests {
          */
         void shift(final double x, final double y, final double z) {
             final ChunkPos there = new ChunkPos(BlockPos.containing(this.heli.position().x + x, 0.0, this.heli.position().z + z));
-            this.force(there);
+            this.chunks.keep(there);
             this.heli.level.getChunk(there.x, there.z);
             AngleHoldGameTests.shift(this.heli.level, this.heli.craft, this.heli.mounts, new Vector3d(x, y, z));
             this.touched();
@@ -404,10 +411,7 @@ public final class FlightGameTests {
         void leave() {
             this.away = this.heli.craft.getUniqueId();
             this.awayTicks = 0;
-            for (final long chunk : this.forced) {
-                this.heli.level.setChunkForced(ChunkPos.getX(chunk), ChunkPos.getZ(chunk), false);
-            }
-            this.forced.clear();
+            this.chunks.release();
         }
 
         /**
@@ -549,27 +553,7 @@ public final class FlightGameTests {
          * Keeps the chunks around the craft loaded, like the player who flies it would.
          */
         void follow() {
-            final ChunkPos here = new ChunkPos(BlockPos.containing(this.heli.position().x, 0.0, this.heli.position().z));
-            this.force(here);
-            this.forced.removeIf(chunk -> {
-                if (Math.max(Math.abs(ChunkPos.getX(chunk) - here.x), Math.abs(ChunkPos.getZ(chunk) - here.z)) > 6) {
-                    this.heli.level.setChunkForced(ChunkPos.getX(chunk), ChunkPos.getZ(chunk), false);
-                    return true;
-                }
-                return false;
-            });
-        }
-
-        private void force(final ChunkPos middle) {
-            for (int x = -4; x <= 4; x++) {
-                for (int z = -4; z <= 4; z++) {
-                    // (the chunks of the test itself are held already, and stay so when the flight is over)
-                    final long chunk = ChunkPos.asLong(middle.x + x, middle.z + z);
-                    if (!this.heli.level.getForcedChunks().contains(chunk) && this.forced.add(chunk)) {
-                        this.heli.level.setChunkForced(middle.x + x, middle.z + z, true);
-                    }
-                }
-            }
+            this.chunks.follow(this.heli.position());
         }
 
         /**
@@ -582,10 +566,7 @@ public final class FlightGameTests {
         }
 
         void land() {
-            for (final long chunk : this.forced) {
-                this.heli.level.setChunkForced(ChunkPos.getX(chunk), ChunkPos.getZ(chunk), false);
-            }
-            this.forced.clear();
+            this.chunks.release();
             Momentum.forget(this.heli.craft);
         }
 
@@ -1054,7 +1035,7 @@ public final class FlightGameTests {
         final BlockPos at = BlockPos.containing(Double.parseDouble(saved[1]), 0.0, Double.parseDouble(saved[3]));
         final Helicopter heli = new Helicopter(helper, PAD, 4, true);
         final Flight flight = new Flight(heli, plan);
-        flight.force(new ChunkPos(at));
+        flight.chunks.keep(new ChunkPos(at));
         final int[] clock = new int[2];
         helper.onEachTick(() -> {
             clock[0]++;
@@ -1178,7 +1159,7 @@ public final class FlightGameTests {
                     heli.ground = null;
                     for (final BlockPos pos : BlockPos.betweenClosed(helper.absolutePos(new BlockPos(0, 0, 0)), helper.absolutePos(new BlockPos(24, 12, 24)))) {
                         if (level.getBlockEntity(pos) instanceof final CreativeMotorBlockEntity motor && motor.getGeneratedSpeed() == 0.0f) {
-                            heli.ground = pos.below(Helicopter.TILT - 1).immutable();
+                            heli.ground = pos.below(heli.headHeights()[0] - 1).immutable();
                         }
                     }
                     helper.assertTrue(heli.ground != null, "the motor should stand in the field");

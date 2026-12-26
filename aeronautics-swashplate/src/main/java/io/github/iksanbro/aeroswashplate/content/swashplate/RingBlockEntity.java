@@ -38,6 +38,7 @@ import org.joml.Vector3d;
 import org.joml.Vector3dc;
 
 import java.util.List;
+import java.util.Locale;
 import java.util.UUID;
 
 /**
@@ -386,6 +387,28 @@ public abstract class RingBlockEntity extends SplitShaftBlockEntity implements L
         return now + Math.max(-most, Math.min(most, wanted - now));
     }
 
+    /**
+     * What is missing before the computer moves anything. A computer that has just been placed is switched off, and once it is on it only
+     * shows what it would do: nobody sees that on the rings.
+     *
+     * @return the end of the key of a text, null if the computer flies the craft, or nobody knows why it does not
+     */
+    public @Nullable String computerWaitsFor() {
+        final BlockPos computer = this.computerLink.computer(this.worldPosition);
+        final FlightComputers computers = FlightComputers.get();
+        if (computer == null || computers == null || this.level == null || this.computerActive) {
+            return null;
+        }
+        final FlightComputers.Idle idle = computers.idle(this.level, computer);
+        if (idle != null) {
+            return idle.name().toLowerCase(Locale.ROOT);
+        }
+        if (Sable.HELPER.getContaining(this) == null) {
+            return "no_craft";
+        }
+        return this.getSpeed() == 0.0F ? "no_spin" : null;
+    }
+
     protected void addComputerToTooltip(final List<Component> tooltip) {
         final BlockPos computer = this.computerLink.computer(this.worldPosition);
         final FlightComputers computers = FlightComputers.get();
@@ -397,6 +420,11 @@ public abstract class RingBlockEntity extends SplitShaftBlockEntity implements L
             tooltip.add(Component.literal("     ").append((number > 0
                     ? Component.translatable(AeroSwashplate.MOD_ID + ".computer.linked_as", number)
                     : Component.translatable(AeroSwashplate.MOD_ID + ".computer.linked")).withStyle(ChatFormatting.GREEN)));
+            final String missing = this.computerWaitsFor();
+            if (missing != null) {
+                tooltip.add(Component.literal("     ").append(Component.translatable(AeroSwashplate.MOD_ID + ".computer." + missing)
+                        .withStyle(ChatFormatting.GOLD)));
+            }
         }
         final RingBlockEntity linked = this.linkedRing();
         if (this.isSteered()) {

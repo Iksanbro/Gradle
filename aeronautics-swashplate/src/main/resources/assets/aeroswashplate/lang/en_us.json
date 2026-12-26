@@ -139,5 +139,10 @@
   "aeroswashplate.computer.linked": "Linked to a flight control computer",
   "aeroswashplate.computer.linked_as": "Flight control computer: thruster %s",
   "aeroswashplate.computer.steers": "The computer moves this ring",
-  "aeroswashplate.computer.signal_first": "The signal goes before the computer"
+  "aeroswashplate.computer.signal_first": "The signal goes before the computer",
+  "aeroswashplate.computer.off": "The computer is off: only signals move the rings",
+  "aeroswashplate.computer.preview": "The computer only calculates: its menu has to say \"Apply Thrust\"",
+  "aeroswashplate.computer.debug": "The computer is in debug mode",
+  "aeroswashplate.computer.no_craft": "The computer waits: the craft is not assembled",
+  "aeroswashplate.computer.no_spin": "The computer waits: the shaft of the rotor does not turn"
 }

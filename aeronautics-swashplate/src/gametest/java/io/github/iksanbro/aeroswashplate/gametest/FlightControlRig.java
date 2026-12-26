@@ -1,14 +1,23 @@
 package io.github.iksanbro.aeroswashplate.gametest;
 
 import ace.flight.block.AltitudeHoldBlockEntity;
+import ace.flight.block.AngularVelocityCouplerBlockEntity;
 import ace.flight.block.AttitudeHoldBlockEntity;
 import ace.flight.block.ControllerStressRules;
 import ace.flight.block.FlightControlComputerBlockEntity;
+import ace.flight.block.ForwardIndicatorBlockEntity;
+import ace.flight.block.ForwardIndicatorLinkTarget;
+import ace.flight.block.MouseFlightControllerBlockEntity;
+import ace.flight.block.NavigationTerminalBlockEntity;
+import ace.flight.block.VelocityCouplerBlockEntity;
 import ace.flight.control.AttitudeHoldMode;
 import ace.flight.control.BodyForwardFacing;
 import ace.flight.item.FlightControlToolGunItem;
-import dev.ryanhcode.sable.sublevel.plot.PlotChunkHolder;
+import ace.flight.item.NavigationProfileItem;
+import ace.flight.navigation.NavigationProfileDraft;
+import com.simibubi.create.AllBlocks;
 import dev.ryanhcode.sable.sublevel.ServerSubLevel;
+import dev.ryanhcode.sable.sublevel.plot.PlotChunkHolder;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.registries.BuiltInRegistries;
@@ -18,9 +27,12 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.ItemInteractionResult;
 import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.item.DyeColor;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.context.UseOnContext;
 import net.minecraft.world.level.GameType;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.HorizontalDirectionalBlock;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.BlockHitResult;
@@ -46,6 +58,12 @@ final class FlightControlRig {
     FlightControlComputerBlockEntity computer;
     AttitudeHoldBlockEntity attitude;
     AltitudeHoldBlockEntity altitude;
+    // only on the raft
+    VelocityCouplerBlockEntity speed;
+    AngularVelocityCouplerBlockEntity turning;
+    MouseFlightControllerBlockEntity pilot;
+    NavigationTerminalBlockEntity terminal;
+    ForwardIndicatorBlockEntity forward;
 
     /**
      * Puts the blocks into the cabin, before the helicopter is assembled.
@@ -63,6 +81,45 @@ final class FlightControlRig {
         level.setBlock(pos.west(), block("altitude_hold"), 3);
     }
 
+    /**
+     * The same with all that a craft needs to fly by itself, in the cabin of a {@link Drone} that is to fly north.
+     */
+    static void loadDrone(final Drone drone) {
+        load(drone.level, drone.at(0, 2, 0));
+        drone.level.setBlock(drone.at(0, 2, -1), block("forward_indicator").setValue(HorizontalDirectionalBlock.FACING, Direction.SOUTH), 3);
+        drone.level.setBlock(drone.at(-1, 2, -1), block("velocity_coupler"), 3);
+        drone.level.setBlock(drone.at(1, 2, -1), block("navigation_terminal"), 3);
+        drone.level.setBlock(drone.at(-1, 2, 1), block("angular_velocity_coupler"), 3);
+    }
+
+    /**
+     * All that a craft needs to fly by itself, on a raft that is to fly north.
+     */
+    static void loadRaft(final Helicopter heli) {
+        loadRaft(heli, Direction.NORTH);
+    }
+
+    /**
+     * @param forward the side of the raft that is its front
+     */
+    static void loadRaft(final Helicopter heli, final Direction forward) {
+        final BlockState stand = Blocks.SPRUCE_PLANKS.defaultBlockState();
+        // the computer and the navigation terminal behind the motor, the flight terminal with the seat in front of it
+        heli.put(0, 1, 1, stand);
+        heli.put(0, 2, 1, block("flight_control_computer"));
+        heli.put(-1, 1, 1, stand);
+        heli.put(-1, 2, 1, block("navigation_terminal"));
+        heli.put(0, 1, -1, stand);
+        heli.put(0, 2, -1, block("mouse_flight_controller"));
+        heli.put(0, 1, -2, AllBlocks.SEATS.get(DyeColor.WHITE).getDefaultState());
+        // (at its edge)
+        heli.put(3 * forward.getStepX(), 0, 4 * forward.getStepZ(), block("forward_indicator").setValue(HorizontalDirectionalBlock.FACING, forward.getOpposite()));
+        heli.put(1, 1, 1, block("angular_velocity_coupler"));
+        heli.put(-1, 1, -1, block("velocity_coupler"));
+        heli.put(-2, 1, 0, block("altitude_hold"));
+        heli.put(-2, 1, -1, block("attitude_hold"));
+    }
+
     private static BlockState block(final String name) {
         return BuiltInRegistries.BLOCK.get(id(name)).defaultBlockState();
     }
@@ -75,14 +132,15 @@ final class FlightControlRig {
      * @param ground height the ground is at
      */
     private FlightControlRig(@Nullable final GameTestHelper helper, final ServerLevel level, final Player player, final int ground) {
-        // (a setting of the server: without it the stabilizers need a turning shaft)
-        ControllerStressRules.setServerRequiresStress(false);
         this.helper = helper;
         this.level = level;
         this.ground = ground;
         this.player = player;
         this.gun = new ItemStack(BuiltInRegistries.ITEM.get(id("flight_control_tool_gun")));
         this.require(!this.gun.isEmpty(), "the tool gun should be there");
+        // (the stabilizers need a turning shaft otherwise)
+        level.getServer().getCommands().performPrefixedCommand(level.getServer().createCommandSourceStack().withSuppressedOutput(), "gamerule " + ControllerStressRules.RULE_NAME + " false");
+        this.require(!ControllerStressRules.requiresStress(level), "the game rule should be off");
     }
 
     private FlightControlRig(final GameTestHelper helper, final int ground) {
@@ -141,11 +199,22 @@ final class FlightControlRig {
         this.computer = null;
         this.attitude = null;
         this.altitude = null;
+        this.speed = null;
+        this.turning = null;
+        this.pilot = null;
+        this.terminal = null;
+        this.forward = null;
         for (final BlockEntity blockEntity : blockEntities) {
             switch (blockEntity) {
                 case final FlightControlComputerBlockEntity found -> this.computer = found;
+                // (this one is an attitude stabilizer as well)
+                case final MouseFlightControllerBlockEntity found -> this.pilot = found;
                 case final AttitudeHoldBlockEntity found -> this.attitude = found;
                 case final AltitudeHoldBlockEntity found -> this.altitude = found;
+                case final VelocityCouplerBlockEntity found -> this.speed = found;
+                case final AngularVelocityCouplerBlockEntity found -> this.turning = found;
+                case final NavigationTerminalBlockEntity found -> this.terminal = found;
+                case final ForwardIndicatorBlockEntity found -> this.forward = found;
                 default -> {
                 }
             }
@@ -199,13 +268,96 @@ final class FlightControlRig {
      * Links the stabilizers, and switches the computer on: what it commands is carried out.
      */
     void start() {
-        this.link(this.attitude.getBlockPos());
-        this.link(this.altitude.getBlockPos());
-        this.require(this.computer.hasLinkedControllerAt(this.attitude.getBlockPos()) && this.computer.hasLinkedControllerAt(this.altitude.getBlockPos()),
-                "the stabilizers should be linked");
+        this.start(this.attitude, this.altitude);
+    }
+
+    /**
+     * Links these controllers, and switches the computer on.
+     */
+    void start(final BlockEntity... controllers) {
+        for (final BlockEntity controller : controllers) {
+            this.link(controller.getBlockPos());
+            this.require(this.computer.hasLinkedControllerAt(controller.getBlockPos()), controller + " should be linked");
+        }
         this.computer.workDryRun = false;
         this.computer.setMode(0);
         this.computer.setWorking(true);
+    }
+
+    /**
+     * Tells controllers which way is forward: by a click on the indicator and one on each of them.
+     */
+    void pointForward(final BlockEntity... controllers) {
+        for (final BlockEntity controller : controllers) {
+            this.click(this.forward.getBlockPos());
+            this.require(this.forward.getBlockPos().equals(this.selected()), "the tool gun should take the forward indicator");
+            this.click(controller.getBlockPos());
+            this.require(controller instanceof final ForwardIndicatorLinkTarget target && target.isLinkedToForwardIndicator(this.forward.getBlockPos()),
+                    controller + " should know which way is forward");
+        }
+    }
+
+    /**
+     * Puts a route into the navigation terminal, as an item by a click on it, and switches it on.
+     */
+    void fly(final NavigationProfileDraft.EndBehavior end, final NavigationProfileDraft.PathDraft... paths) {
+        final ItemStack profile = new ItemStack(BuiltInRegistries.ITEM.get(id("navigation_profile")));
+        NavigationProfileItem.createWaypointRoute(profile, new NavigationProfileDraft("test", List.of(paths), end).toWaypointRoute(this.level.dimension().location()));
+        final BlockPos pos = this.terminal.getBlockPos();
+        this.player.setItemInHand(InteractionHand.MAIN_HAND, profile);
+        this.level.getBlockState(pos).useItemOn(profile, this.level, this.player, InteractionHand.MAIN_HAND,
+                new BlockHitResult(Vec3.atBottomCenterOf(pos.above()), Direction.UP, pos, false));
+        this.require(this.terminal.hasNavigationProfile(), "the terminal should have taken the profile");
+        this.terminal.setDefaultEnabled(this.terminal.getConfigRevision(), true);
+    }
+
+    /**
+     * The pilot sits down in the seat of the raft, in front of the flight terminal, and takes over.
+     */
+    void sit() {
+        final BlockPos seat = this.pilot.getBlockPos().offset(0, -1, -1);
+        this.require(AllBlocks.SEATS.contains(this.level.getBlockState(seat).getBlock()) && this.pilot.setLinkedMouseSeat(seat), "the flight terminal should know its seat");
+        this.pilot.setDefaultEnabled(true);
+        this.pilot.applyRedstoneSignal("toggle_mouse_control", true, true, 15);
+        this.pilot.applyRedstoneSignal("toggle_mouse_control", false, false, 0);
+        this.require(this.pilot.mouseControlEnabled, "the flight terminal should follow the pilot");
+    }
+
+    /**
+     * Where the pilot looks: the craft is to turn its nose there.
+     *
+     * @param heading from north to the east [deg]
+     * @param up      over the horizon [deg]
+     */
+    void look(final double heading, final double up) {
+        final double flat = Math.cos(Math.toRadians(up));
+        this.pilot.setTargetDirection(flat * Math.sin(Math.toRadians(heading)), Math.sin(Math.toRadians(up)), -flat * Math.cos(Math.toRadians(heading)), false);
+    }
+
+    /**
+     * Takes the craft from the speed regulator, and gives it back: with the redstone signal for its switch.
+     */
+    void coast(final boolean coasts) {
+        this.speed.applyRedstoneSignal("master_switch", coasts, coasts, coasts ? 15 : 0);
+    }
+
+    /**
+     * Redstone signals on the speed regulator: along the craft forwards, up and to the right, backwards, down and to the left if negative.
+     */
+    void go(final int forwards, final int up, final int right) {
+        this.speed.vzSignalNeg = Math.max(0, forwards);
+        this.speed.vzSignalPos = Math.max(0, -forwards);
+        this.speed.vySignalPos = Math.max(0, up);
+        this.speed.vySignalNeg = Math.max(0, -up);
+        this.speed.vxSignalPos = Math.max(0, right);
+        this.speed.vxSignalNeg = Math.max(0, -right);
+    }
+
+    /**
+     * Sets how fast the speed regulator may have the craft fly, in all directions [m/s].
+     */
+    void limit(final double speed) {
+        this.speed.maxVxPos = this.speed.maxVxNeg = this.speed.maxVyPos = this.speed.maxVyNeg = this.speed.maxVzPos = this.speed.maxVzNeg = speed;
     }
 
     /**

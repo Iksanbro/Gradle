@@ -15,6 +15,7 @@ import dev.simulated_team.simulated.content.blocks.swivel_bearing.SwivelBearingB
 import dev.simulated_team.simulated.content.blocks.swivel_bearing.SwivelBearingBlockEntity;
 import io.github.iksanbro.aeroswashplate.AeroConfig;
 import io.github.iksanbro.aeroswashplate.AeroSwashplate;
+import io.github.iksanbro.aeroswashplate.content.mount.RotorMountBlockEntity;
 import io.github.iksanbro.aeroswashplate.content.swashplate.RepeaterRingBlockEntity;
 import io.github.iksanbro.aeroswashplate.content.swashplate.RingStack;
 import io.github.iksanbro.aeroswashplate.content.swashplate.SwashplateBlockEntity;
@@ -24,16 +25,16 @@ import io.github.iksanbro.aeroswashplate.foundation.PlateLinks;
 import io.github.iksanbro.aeroswashplate.mixin.SwivelBearingBlockEntityAccessor;
 import net.minecraft.ChatFormatting;
 import net.minecraft.core.BlockPos;
-import net.minecraft.world.level.block.Block;
-import net.minecraft.resources.ResourceLocation;
-import net.minecraft.core.registries.Registries;
-import net.minecraft.tags.TagKey;
 import net.minecraft.core.Direction;
 import net.minecraft.core.HolderLookup;
+import net.minecraft.core.registries.Registries;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.chat.Component;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.tags.TagKey;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.entity.BlockEntityType;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.Vec3;
@@ -49,7 +50,7 @@ import java.util.UUID;
 
 /**
  * A rotor as the air and its craft feel it. The block that turns it is the
- * {@link io.github.iksanbro.aeroswashplate.content.mount.RotorMountBlockEntity rotor mount}: a swivel bearing of Simulated
+ * {@link RotorMountBlockEntity rotor mount}: a swivel bearing of Simulated
  * whose shaft turns a hub with the blades on it.
  * <ul>
  *     <li>Every symmetric sail of the blades is a blade element: its force is computed from its real speed and real
@@ -1133,6 +1134,10 @@ public abstract class RotorBlockEntity extends SwivelBearingBlockEntity {
         public final Vector3d from = new Vector3d();
         public final Vector3d axis = new Vector3d();
         /**
+         * What the air did to its blades altogether [pN]
+         */
+        public final Vector3d force = new Vector3d();
+        /**
          * What all of that did to the craft about its center of mass, but for the torque of the shaft [Nm]
          */
         public final Vector3d moment = new Vector3d();
@@ -1192,6 +1197,7 @@ public abstract class RotorBlockEntity extends SwivelBearingBlockEntity {
         out.axis.set(this.axis);
         out.from.set(this.hub).sub(this.bodyCenter)
                 .fma(this.stepThrustWeight > 0.0 ? this.stepThrustHeight / this.stepThrustWeight : 0.0, this.axis);
+        out.force.set(this.stepForce);
         // (what turns the rotor about its axis is not part of the moment, see pushCraft)
         out.moment.set(this.hub).sub(this.bodyCenter).cross(this.stepForce).add(this.stepMoment);
         out.diskTilt.set(this.diskTurnAxis).mul(this.diskTurnAngle);
@@ -1255,7 +1261,7 @@ public abstract class RotorBlockEntity extends SwivelBearingBlockEntity {
     public @Nullable SwashplateBlockEntity getHoldingRing() {
         final RingStack rings = this.getRings();
         final SwashplateBlockEntity ring = rings != null ? rings.first().tiltRing() : null;
-        return ring != null && ring.isHoldingAngle() ? ring : null;
+        return ring != null && ring.isHoldingAngle() && !ring.isLed() ? ring : null;
     }
 
     /**
