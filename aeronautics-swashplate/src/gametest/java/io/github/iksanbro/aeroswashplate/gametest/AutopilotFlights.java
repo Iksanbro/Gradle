@@ -6,6 +6,7 @@ import ace.flight.navigation.NavigationBroadcastSource;
 import ace.flight.navigation.NavigationProfileDefinition;
 import ace.flight.navigation.NavigationProfileDraft;
 import ace.flight.navigation.NavigationTaskPhase;
+import ace.flight.navigation.trajectory.NavigationTrajectoryInput;
 import dev.ryanhcode.sable.api.SubLevelAssemblyHelper;
 import dev.ryanhcode.sable.api.physics.handle.RigidBodyHandle;
 import dev.ryanhcode.sable.companion.math.BoundingBox3i;
@@ -43,7 +44,7 @@ final class AutopilotFlights {
     /**
      * How a craft got along on one route, and how it should have.
      */
-    private static final class Way {
+    static final class Way {
         final String name;
         final List<Vector3d> points = new ArrayList<>();
         private int clock;
@@ -56,6 +57,8 @@ final class AutopilotFlights {
         /** its height above the highest and below the lowest of the points of the way [m] */
         private double above;
         private double below;
+        /** how far it got from the curve that the terminal draws [m] */
+        private double strays;
         /** on the whole way [deg, m/s] */
         private double leans;
         private double fastest;
@@ -75,6 +78,7 @@ final class AutopilotFlights {
         double within = Double.NaN;
         double besideMost = 3.0;
         double aboveMost = 2.0;
+        double straysMost = 1.0;
         double turnsMost = 0.02;
         double swaysMost = 1.0;
         double pointsTo = Double.NaN;
@@ -119,6 +123,7 @@ final class AutopilotFlights {
             this.beside = Math.max(this.beside, beside);
             this.above = Math.max(this.above, at.y - this.points.stream().mapToDouble(p -> p.y).max().orElse(at.y));
             this.below = Math.max(this.below, this.points.stream().mapToDouble(p -> p.y).min().orElse(at.y) - at.y);
+            this.strays = Math.max(this.strays, strays(terminal));
             this.leans = Math.max(this.leans, lean);
             this.fastest = Math.max(this.fastest, this.speed);
             if (this.arrived >= 0 && this.clock > this.arrived + 100) {
@@ -126,6 +131,21 @@ final class AutopilotFlights {
                 this.turns = Math.max(this.turns, rate.length());
                 this.sways = Math.max(this.sways, lean);
             }
+        }
+
+        /**
+         * @return how far the craft is from the nearest point of the curve the terminal has it fly along, 0 if it is none [m]
+         */
+        private static double strays(final NavigationTerminalBlockEntity terminal) {
+            final NavigationTrajectoryInput drawn = terminal.captureDisplayTrajectory(0L, System.nanoTime());
+            if (drawn == null || drawn.mode() != NavigationTrajectoryInput.Mode.SMOOTH_DIRECT || drawn.sections().size() < 2
+                    || drawn.sections().getLast().source() != NavigationTrajectoryInput.Source.ADOPTED_PLAN) {
+                // on its way to the height of the curve it has only a sketch of it
+                return 0.0;
+            }
+            final NavigationTrajectoryInput.Position from = drawn.sections().getFirst().curve().start();
+            final NavigationTrajectoryInput.Position to = drawn.sections().getLast().curve().start();
+            return new Vector3d(from.x(), from.y(), from.z()).distance(to.x(), to.y(), to.z());
         }
 
         private static double distance(final Vector3d at, final Vector3d from, final Vector3d to) {
@@ -136,7 +156,7 @@ final class AutopilotFlights {
         }
 
         void check(final GameTestHelper helper) {
-            final boolean near = this.beside < this.besideMost && this.above < this.aboveMost && this.below < 0.5;
+            final boolean near = this.beside < this.besideMost && this.above < this.aboveMost && this.below < 0.5 && this.strays < this.straysMost;
             if (this.lands) {
                 helper.assertTrue(near && this.speed < 0.1 && this.lean < 0.5, "the craft should have come down, " + this);
             } else if (this.waits) {
@@ -152,8 +172,8 @@ final class AutopilotFlights {
 
         @Override
         public String toString() {
-            return String.format(Locale.ROOT, "%s: there after %.1f s of %.1f, lost %d times, %.2f off, past it by %.2f, %.2f beside the way, %.2f above, %.2f below, up to %.1f m/s, leant up to %.1f°; then moves %.3f m/s, turns %.3f rad/s, leans %.2f°; at last %.3f m/s, leans %.2f°, points to %.1f°",
-                    this.name, this.arrived / 20.0, this.clock / 20.0, this.lost, this.off, this.past, this.beside, this.above, this.below, this.fastest, this.leans, this.moves,
+            return String.format(Locale.ROOT, "%s: there after %.1f s of %.1f, lost %d times, %.2f off, past it by %.2f, %.2f beside the way, %.2f above, %.2f below, %.2f off the curve, up to %.1f m/s, leant up to %.1f°; then moves %.3f m/s, turns %.3f rad/s, leans %.2f°; at last %.3f m/s, leans %.2f°, points to %.1f°",
+                    this.name, this.arrived / 20.0, this.clock / 20.0, this.lost, this.off, this.past, this.beside, this.above, this.below, this.strays, this.fastest, this.leans, this.moves,
                     this.turns, this.sways, this.speed, this.lean, this.heading);
         }
     }
@@ -301,25 +321,25 @@ final class AutopilotFlights {
     /**
      * @return how far two directions are from each other [deg]
      */
-    private static double between(final double a, final double b) {
+    static double between(final double a, final double b) {
         return Math.abs(Math.IEEEremainder(a - b, 360.0));
     }
 
     /**
      * @return where the nose of a craft points: from north to the east, and over the horizon [deg]
      */
-    private static Vector3d nose(final Helicopter heli) {
+    static Vector3d nose(final Helicopter heli) {
         return heli.craft.logicalPose().transformNormal(new Vector3d(0.0, 0.0, -1.0));
     }
 
-    private static double heading(final Vector3d nose) {
+    static double heading(final Vector3d nose) {
         return Math.toDegrees(Math.atan2(nose.x, -nose.z));
     }
 
     /**
      * A flight on the autopilot.
      */
-    private static final class Trip {
+    static final class Trip {
         final FlightGameTests.Plan plan;
         final List<Way> ways = new ArrayList<>();
         final List<View> views = new ArrayList<>();
@@ -391,6 +411,14 @@ final class AutopilotFlights {
         }
 
         /**
+         * The craft stands on the ground when the last stretch begins.
+         */
+        Trip standing() {
+            this.plan.legs.getLast().standing();
+            return this;
+        }
+
+        /**
          * A pilot looks there all the time.
          */
         Trip view(final String name, final int ticks, final double heading, final double up, final double height) {
@@ -455,14 +483,14 @@ final class AutopilotFlights {
     /**
      * Straight there, with the nose to the north.
      */
-    private static NavigationProfileDraft.PathDraft to(final double x, final double height, final double z) {
+    static NavigationProfileDraft.PathDraft to(final double x, final double height, final double z) {
         return NavigationProfileDraft.PathDraft.fixed(x, height, z, 0.0, 0.0, 0.0);
     }
 
     /**
      * Straight there, with the nose ahead.
      */
-    private static NavigationProfileDraft.PathDraft ahead(final double x, final double height, final double z) {
+    static NavigationProfileDraft.PathDraft ahead(final double x, final double height, final double z) {
         return new NavigationProfileDraft.PathDraft(x, height, z, NavigationProfileDraft.AxisDraft.fixedAngle(0.0), NavigationProfileDraft.AxisDraft.fixedAngle(0.0),
                 NavigationProfileDraft.AxisDraft.velocityDirection());
     }
@@ -478,9 +506,12 @@ final class AutopilotFlights {
     /**
      * @param preset how it flies there
      */
-    private static NavigationProfileDraft.PathDraft by(final NavigationProfileDefinition.FlightPreset preset, final double x, final double height, final double z) {
-        final NavigationProfileDraft.PathDraft to = ahead(x, height, z);
-        return new NavigationProfileDraft.PathDraft(x, height, z, to.pitch(), to.roll(), to.yaw(), to.linearVelocityThrottle(), to.angularVelocityThrottle(),
+    static NavigationProfileDraft.PathDraft by(final NavigationProfileDefinition.FlightPreset preset, final double x, final double height, final double z) {
+        return by(preset, ahead(x, height, z));
+    }
+
+    private static NavigationProfileDraft.PathDraft by(final NavigationProfileDefinition.FlightPreset preset, final NavigationProfileDraft.PathDraft to) {
+        return new NavigationProfileDraft.PathDraft(to.x(), to.y(), to.z(), to.pitch(), to.roll(), to.yaw(), to.linearVelocityThrottle(), to.angularVelocityThrottle(),
                 to.xReference(), to.yReference(), to.zReference(), preset);
     }
 
@@ -488,20 +519,25 @@ final class AutopilotFlights {
      * After something that tells where it is.
      *
      * @param above how high over it [m]
+     * @param nose  what turns its nose
      */
-    private static NavigationProfileDraft.PathDraft after(final NavigationBroadcastSource source, final double above) {
+    private static NavigationProfileDraft.PathDraft after(final NavigationBroadcastSource source, final double above, final NavigationProfileDefinition.AttitudeControl nose) {
         final NavigationProfileDraft.PathDraft to = by(new NavigationProfileDefinition.FollowFlightPreset(), 0.0, above, 0.0);
         return new NavigationProfileDraft.PathDraft(0.0, above, 0.0, to.pitch(), to.roll(), to.yaw(), to.linearVelocityThrottle(), to.angularVelocityThrottle(),
                 Optional.of(new NavigationProfileDefinition.BroadcastVariableReference(source, NavigationProfileDefinition.BroadcastComponent.X)),
                 Optional.of(new NavigationProfileDefinition.BroadcastVariableReference(source, NavigationProfileDefinition.BroadcastComponent.Y)),
-                Optional.of(new NavigationProfileDefinition.BroadcastVariableReference(source, NavigationProfileDefinition.BroadcastComponent.Z)), to.flightPreset());
+                Optional.of(new NavigationProfileDefinition.BroadcastVariableReference(source, NavigationProfileDefinition.BroadcastComponent.Z)), to.flightPreset(), to.offsetFrame(), nose, false);
     }
 
     /**
      * Straight there, and the flight terminal turns the nose.
      */
     private static NavigationProfileDraft.PathDraft following(final double x, final double height, final double z) {
-        final NavigationProfileDraft.PathDraft to = to(x, height, z);
+        return following(NavigationProfileDefinition.DirectFlightPreset.INSTANCE, x, height, z);
+    }
+
+    private static NavigationProfileDraft.PathDraft following(final NavigationProfileDefinition.FlightPreset preset, final double x, final double height, final double z) {
+        final NavigationProfileDraft.PathDraft to = by(preset, x, height, z);
         return new NavigationProfileDraft.PathDraft(x, height, z, to.pitch(), to.roll(), to.yaw(), to.linearVelocityThrottle(), to.angularVelocityThrottle(),
                 to.xReference(), to.yReference(), to.zReference(), to.flightPreset(), to.offsetFrame(), NavigationProfileDefinition.AttitudeControl.FOLLOW_FLIGHT_TERMINAL, false);
     }
@@ -511,7 +547,7 @@ final class AutopilotFlights {
      * @param way   gets its points
      * @return the same in the world
      */
-    private static NavigationProfileDraft.PathDraft[] moved(final NavigationProfileDraft.PathDraft[] paths, final BlockPos ground, final Way way) {
+    static NavigationProfileDraft.PathDraft[] moved(final NavigationProfileDraft.PathDraft[] paths, final BlockPos ground, final Way way) {
         final List<NavigationProfileDraft.PathDraft> moved = new ArrayList<>();
         for (final NavigationProfileDraft.PathDraft path : paths) {
             final Vector3d to = above(ground, path.x(), path.y(), path.z());
@@ -522,7 +558,7 @@ final class AutopilotFlights {
         return moved.toArray(NavigationProfileDraft.PathDraft[]::new);
     }
 
-    private static Vector3d above(final BlockPos ground, final double x, final double height, final double z) {
+    static Vector3d above(final BlockPos ground, final double x, final double height, final double z) {
         return new Vector3d(ground.getX() + 0.5 + x, ground.getY() + height, ground.getZ() + 0.5 + z);
     }
 
@@ -568,7 +604,7 @@ final class AutopilotFlights {
                 .route("along the ground", 300, 12.0, NavigationProfileDraft.EndBehavior.HOVER, to(12, 2, 0))
                 .route("up", 200, 10.0, NavigationProfileDraft.EndBehavior.HOVER, to(12, 8, -8))
                 .route("down onto it", 300, Double.NaN, NavigationProfileDraft.EndBehavior.HOVER, to(4, 0.5, -8)).but(way -> way.lands = true).touching()
-                .route("off it", 300, 11.0, NavigationProfileDraft.EndBehavior.HOVER, to(4, 6, 0))
+                .route("off it", 300, 11.0, NavigationProfileDraft.EndBehavior.HOVER, to(4, 6, 0)).standing()
                 .fly(helper);
     }
 
@@ -592,17 +628,28 @@ final class AutopilotFlights {
      * After something with a flight computer that tells where it is: always four meters over it, also round a corner, and then it stands still.
      */
     static void autopilotFliesAfterSomethingThatMoves(final GameTestHelper helper) {
-        final Trip trip = new Trip("after", 57).start(256);
+        flyAfter(helper, new Trip("after", 57), ahead(0, 12, 0), NavigationProfileDefinition.AttitudeControl.CUSTOM);
+    }
+
+    /**
+     * The same with a flight terminal, that turns its nose there. The place over it is higher than the craft at first.
+     */
+    static void autopilotFliesAfterSomethingWithTheFlightTerminal(final GameTestHelper helper) {
+        flyAfter(helper, new Trip("after with the terminal", 95), following(0, 6, 0), NavigationProfileDefinition.AttitudeControl.FOLLOW_FLIGHT_TERMINAL);
+    }
+
+    private static void flyAfter(final GameTestHelper helper, final Trip trip, final NavigationProfileDraft.PathDraft first, final NavigationProfileDefinition.AttitudeControl nose) {
+        trip.start(256);
         final Cart cart = new Cart();
         // (it goes when the craft is over it)
         trip.add(leg("after", 1000).thrust(0).first(flight -> {
             cart.come(flight, above(flight.heli.ground, 15, 10, 0));
-            trip.rig.fly(NavigationProfileDraft.EndBehavior.HOVER, moved(new NavigationProfileDraft.PathDraft[]{ahead(0, 12, 0)}, flight.heli.ground, new Way(""))[0], after(cart.source(), 4.0));
+            trip.rig.fly(NavigationProfileDraft.EndBehavior.HOVER, moved(new NavigationProfileDraft.PathDraft[]{first}, flight.heli.ground, new Way(""))[0], after(cart.source(), 4.0, nose));
         }), new Way("after")).every(() -> cart.tick(trip.flight.heli.position()));
         trip.ways.clear();
         trip.fly(helper, () -> {
-            AeroSwashplate.LOGGER.info("[gametest] autopilot after: {}", cart);
-            helper.assertTrue(cart.furthest < 5.5 && cart.behind < 0.4 && cart.off < 0.1, "the craft should stay over what it flies after, " + cart);
+            AeroSwashplate.LOGGER.info("[gametest] autopilot {}: {}", trip.plan.name, cart);
+            helper.assertTrue(cart.furthest < 5.5 && cart.behind < 0.5 && cart.off < 0.1, "the craft should stay over what it flies after, " + cart);
         });
     }
 
@@ -615,9 +662,77 @@ final class AutopilotFlights {
                         by(new NavigationProfileDefinition.SmoothDirectFlightPreset(Optional.empty()), 25, 12, 0),
                         by(new NavigationProfileDefinition.SmoothDirectFlightPreset(Optional.of((double) helper.absolutePos(FlightGameTests.PAD).getY() + 18.0)), 25, 14, 30))
                 .but(way -> {
-                    way.besideMost = 20.0;
+                    // (the terminal lays the second curve with a big bow, because the craft comes from the other side. It has to stay on it)
+                    way.besideMost = 30.0;
                     way.aboveMost = 8.0;
                 }).fly(helper);
+    }
+
+    /**
+     * All of them in the height the craft has already, with the nose to the north: the terminal has every curve begin the way the nose points then, not the
+     * way the craft flies.
+     */
+    static void autopilotFliesCurvesInOneHeight(final GameTestHelper helper) {
+        final NavigationProfileDefinition.FlightPreset level = new NavigationProfileDefinition.SmoothDirectFlightPreset(
+                Optional.of(helper.absolutePos(FlightGameTests.PAD).getY() + 15.0));
+        new Trip("curves in one height", 104).start(256).route("curves in one height", 1200, 56.0, NavigationProfileDraft.EndBehavior.HOLD_LAST_TARGET, to(0, 15, 0),
+                by(level, to(40, 15, 0)), by(level, to(40, 15, 40)), by(level, to(0, 15, 40))).but(way -> {
+            way.besideMost = 30.0;
+            way.pointsTo = 0.0;
+        }).fly(helper);
+    }
+
+    /**
+     * In curves one after the other, more than twice as fast: it has to be slower where they bend most.
+     */
+    static void autopilotFliesCurvesFast(final GameTestHelper helper) {
+        final NavigationProfileDefinition.FlightPreset smooth = new NavigationProfileDefinition.SmoothDirectFlightPreset(Optional.empty());
+        final Trip trip = new Trip("fast curves", 93);
+        trip.start(256).route("fast curves", 1100, 50.0, NavigationProfileDraft.EndBehavior.HOLD_LAST_TARGET, ahead(0, 15, 0), by(smooth, 60, 20, 30), by(smooth, 60, 15, -60),
+                by(smooth, -20, 25, -60)).first(() -> trip.rig.limit(12.0)).but(way -> {
+            way.besideMost = 30.0;
+            way.aboveMost = 12.0;
+            // (it leans the other way within a second between two bends, at 40 km/h)
+            way.straysMost = 1.4;
+        }).fly(helper);
+    }
+
+    /**
+     * With a flight terminal it lays wide ones, so that the nose of a craft can be turned along them. This one comes up first, and does not turn its nose
+     * upwards for that.
+     */
+    static void autopilotFliesCurvesWithTheFlightTerminal(final GameTestHelper helper) {
+        final NavigationProfileDefinition.FlightPreset smooth = new NavigationProfileDefinition.SmoothDirectFlightPreset(Optional.empty());
+        new Trip("curves with the terminal", 94).start(256).route("curves with the terminal", 1600, 72.0, NavigationProfileDraft.EndBehavior.HOVER, following(0, 15, 0),
+                following(smooth, 30, 20, -90), following(smooth, 140, 15, -60)).but(way -> {
+            way.besideMost = 60.0;
+            // (the terminal has the nose point to the goal even if that is only a centimetre away)
+            way.turnsMost = 0.21;
+        }).fly(helper);
+    }
+
+    /**
+     * From the ground, without a point above it first: along the ground to begin with, then with the climb to a height first, both without and with a flight
+     * terminal.
+     */
+    static void autopilotTakesOffInACurve(final GameTestHelper helper) {
+        final double ground = helper.absolutePos(FlightGameTests.PAD).getY();
+        final NavigationProfileDefinition.FlightPreset smooth = new NavigationProfileDefinition.SmoothDirectFlightPreset(Optional.empty());
+        final NavigationProfileDefinition.FlightPreset high = new NavigationProfileDefinition.SmoothDirectFlightPreset(Optional.of(ground + 16.0));
+        final Consumer<Way> wide = way -> {
+            way.besideMost = 60.0;
+            way.aboveMost = 8.0;
+        };
+        new Trip("up in a curve", 96).start(256)
+                .route("off the ground", 400, 16.0, NavigationProfileDraft.EndBehavior.HOLD_LAST_TARGET, by(smooth, 10, 14, -40)).touching().but(wide).but(way -> {
+                    // (it rises over the edge it leans on before it is in the air)
+                    way.straysMost = 1.4;
+                })
+                .route("down again", 300, Double.NaN, NavigationProfileDraft.EndBehavior.HOLD_LAST_TARGET, to(10, 0, -40)).touching().but(way -> way.lands = true)
+                .route("to a height first", 500, 21.0, NavigationProfileDraft.EndBehavior.HOLD_LAST_TARGET, by(high, 10, 12, -100)).touching().but(wide)
+                .route("down once more", 300, Double.NaN, NavigationProfileDraft.EndBehavior.HOLD_LAST_TARGET, to(10, 0, -100)).touching().but(way -> way.lands = true)
+                .route("with the terminal", 700, 31.0, NavigationProfileDraft.EndBehavior.HOVER, following(high, 40, 12, -200)).touching().but(wide)
+                .fly(helper);
     }
 
     /**

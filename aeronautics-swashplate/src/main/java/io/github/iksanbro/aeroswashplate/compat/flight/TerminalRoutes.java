@@ -1,13 +1,22 @@
 package io.github.iksanbro.aeroswashplate.compat.flight;
 
 import ace.flight.block.NavigationTerminalBlockEntity;
+import ace.flight.block.VelocityCouplerBlockEntity;
 import ace.flight.navigation.NavigationProfileDefinition;
 import ace.flight.navigation.NavigationTaskPhase;
 import ace.flight.navigation.trajectory.NavigationTrajectoryInput;
+import dev.ryanhcode.sable.Sable;
+import dev.ryanhcode.sable.companion.math.Pose3d;
+import dev.ryanhcode.sable.sublevel.ServerSubLevel;
+import io.github.iksanbro.aeroswashplate.content.rotor.CourseGuide.Onwards;
+import io.github.iksanbro.aeroswashplate.content.rotor.Curve;
 import io.github.iksanbro.aeroswashplate.content.rotor.Trail;
+import io.github.iksanbro.aeroswashplate.content.swashplate.FlightComputers.Later;
+import io.github.iksanbro.aeroswashplate.content.swashplate.FlightComputers.Next;
 import io.github.iksanbro.aeroswashplate.content.swashplate.FlightComputers.Round;
 import io.github.iksanbro.aeroswashplate.content.swashplate.FlightComputers.Way;
 import org.jetbrains.annotations.Nullable;
+import org.joml.Quaterniond;
 import org.joml.Vector3d;
 import org.joml.Vector3dc;
 
@@ -15,7 +24,9 @@ import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.WeakHashMap;
+import java.util.stream.Stream;
 
 /**
  * Where the navigation terminals of Create: Flight Control have their crafts fly. The computer only gets a speed from them; a craft that has
@@ -39,9 +50,21 @@ final class TerminalRoutes {
      */
     private static final double JOINS = 0.6;
     /**
+     * A point that is no further than this from where the craft is at any time is where it is [m]
+     */
+    private static final double HERE = 0.01;
+    /**
+     * A point that moves faster than this moves [m/s]
+     */
+    private static final double MOVES = 0.05;
+    /**
      * A craft that points where it flies does not go round a circle faster than with this part of the speed it can turn with: it has to catch up
      */
     private static final double TURNS = 0.85;
+    /**
+     * A craft on its way to the height of its curve is as fast as if it had to be there after this [s]
+     */
+    private static final double LEVELS = 0.75;
 
     /**
      * Where a navigation terminal has its craft fly now.
@@ -56,9 +79,8 @@ final class TerminalRoutes {
          */
         Way way(final double turning) {
             final Round round = this.way.round();
-            return round == null || !(this.turns > 0.0) || !(turning > 0.0) ? this.way : new Way(this.way.goal(), this.way.passes(), this.way.next(),
-                    new Round(round.axis(), round.radius(), Math.min(round.speed(), TURNS * this.turns * turning * round.radius())), this.way.moves(),
-                    this.way.behind());
+            return round == null || !(this.turns > 0.0) || !(turning > 0.0) ? this.way : circle(this.way.goal(),
+                    new Round(round.axis(), round.radius(), Math.min(round.speed(), TURNS * this.turns * turning * round.radius())), this.way.moves());
         }
     }
 
@@ -75,16 +97,37 @@ final class TerminalRoutes {
         private int index;
         private long seen;
         /**
+         * Where the craft was when the terminal had it fly to that point first
+         */
+        private final Vector3d from = new Vector3d();
+        /**
          * Whether the craft has been on the trail of what it follows
          */
         private boolean joined;
+        /**
+         * The curve the terminal has laid for the craft, all of it, and what it draws it through
+         */
+        private List<NavigationTrajectoryInput.Position> line = List.of();
+        private @Nullable Curve curve;
+
+        /**
+         * @param index the number of the point on the route the craft flies to
+         * @param at    where the craft is
+         */
+        private void begin(final int index, final Vector3dc at, final long gameTime) {
+            if (gameTime != this.seen + 1 || index != this.index) {
+                this.places.clear();
+                this.joined = false;
+                this.from.set(at);
+            }
+        }
 
         /**
          * @param index the number of the point on the route
          * @return how fast it moves, because it belongs to something that does [m/s]
          */
         private Vector3dc watch(final Vector3dc place, final int index, final long gameTime) {
-            if (gameTime != this.seen + 1 || index != this.index || !this.places.isEmpty() && this.places.getLast().distance(place) > LEAPS) {
+            if (!this.places.isEmpty() && this.places.getLast().distance(place) > LEAPS) {
                 this.places.clear();
                 this.joined = false;
             }
@@ -97,19 +140,52 @@ final class TerminalRoutes {
             final int ticks = this.places.size() - 1;
             return ticks > 0 ? place.sub(this.places.getFirst(), new Vector3d()).mul(20.0 / ticks) : new Vector3d();
         }
+
+        /**
+         * A terminal draws the curve it has laid only from where the craft is on. The rest of it tells how it goes on there, too, so that is kept.
+         *
+         * @param drawn how the way is drawn last
+         * @return the curve, null if there is none yet: on its way to the height of the curve there is only a sketch of it
+         */
+        private @Nullable Curve curve(final NavigationTrajectoryInput.Section drawn) {
+            if (drawn.source() != NavigationTrajectoryInput.Source.ADOPTED_PLAN || !(drawn.curve() instanceof final NavigationTrajectoryInput.Polyline whole)) {
+                this.line = List.of();
+                this.curve = null;
+                return null;
+            }
+            // (the first of its points is only where the craft is)
+            final List<NavigationTrajectoryInput.Position> points = whole.points();
+            final List<NavigationTrajectoryInput.Position> ahead = points.subList(1, points.size());
+            final int behind = this.line.size() - ahead.size();
+            if (behind < 1 || !this.line.subList(behind, this.line.size()).equals(ahead)) {
+                this.line = points;
+                this.curve = Curve.through(points.stream().map(TerminalRoutes::vector).toList());
+            }
+            if (this.curve == null) {
+                return null;
+            }
+            double left = 0.0;
+            for (int i = 1; i < points.size(); i++) {
+                left += points.get(i - 1).distance(points.get(i));
+            }
+            return this.curve.ahead(left);
+        }
     }
 
     private final Map<NavigationTerminalBlockEntity, Route> routes = new WeakHashMap<>();
 
     /**
+     * @param up      against gravity, in the frame of the craft
      * @param turning how fast the computer turns the craft about its mast [rad/s], 0 if nothing says so
      * @return where a terminal has its craft fly, null if that is no point
      */
-    @Nullable Way way(final NavigationTerminalBlockEntity terminal, final long gameTime, final double turning) {
+    @Nullable Way way(final NavigationTerminalBlockEntity terminal, final VelocityCouplerBlockEntity coupler, final Vector3dc up, final long gameTime,
+                      final double turning) {
         final Route route = this.routes.computeIfAbsent(terminal, key -> new Route());
         if (route.asked != gameTime) {
             route.asked = gameTime;
-            final Goal found = ask(terminal, route, gameTime);
+            final Goal found = Sable.HELPER.getContaining(terminal) instanceof final ServerSubLevel craft
+                    ? ask(terminal, coupler, route, craft.logicalPose(), up, gameTime) : null;
             if (found != null) {
                 route.goal = found;
             }
@@ -118,7 +194,8 @@ final class TerminalRoutes {
         return goal != null && gameTime - goal.gameTime <= KEEPS && gameTime >= goal.gameTime ? goal.way(turning) : null;
     }
 
-    private static @Nullable Goal ask(final NavigationTerminalBlockEntity terminal, final Route watched, final long gameTime) {
+    private static @Nullable Goal ask(final NavigationTerminalBlockEntity terminal, final VelocityCouplerBlockEntity coupler, final Route watched, final Pose3d craft,
+                                      final Vector3dc up, final long gameTime) {
         try {
             // what it gives to a display that draws the way of the craft
             final NavigationTrajectoryInput drawn = terminal.captureDisplayTrajectory(0L, System.nanoTime());
@@ -130,34 +207,53 @@ final class TerminalRoutes {
             final int index = terminal.displayWaypointIndex();
             final NavigationProfileDefinition.PathEntry path = route != null && index >= 0 && index < route.paths().size() ? route.paths().get(index) : null;
             final NavigationTrajectoryInput.Section last = drawn.sections().getLast();
+            watched.begin(index, craft.position(), gameTime);
             if (drawn.mode() == NavigationTrajectoryInput.Mode.ORBIT) {
-                return last.loop() && last.curve() instanceof final NavigationTrajectoryInput.Arc circle
-                        ? round(gameTime, circle, last.referenceSpeed().orElse(Double.NaN), path, watched.watch(vector(circle.center()), index, gameTime)) : null;
+                if (!last.loop() || !(last.curve() instanceof final NavigationTrajectoryInput.Arc circle)) {
+                    return null;
+                }
+                final Vector3d middle = goal(vector(circle.center()), path, watched.from, craft, up);
+                return middle == null ? null : round(gameTime, circle, middle, last.referenceSpeed().orElse(Double.NaN), path, moves(watched, middle, path, index, gameTime));
             }
             final Vector3d at = vector(last.curve().end());
-            final Vector3dc moves = watched.watch(at, index, gameTime);
             if (drawn.mode() == NavigationTrajectoryInput.Mode.FOLLOW) {
+                final Vector3dc moves = watched.watch(at, index, gameTime);
                 // the way that something went
                 final List<Vector3dc> points = points(drawn);
                 watched.joined |= points.getFirst().distance(points.get(Math.min(1, points.size() - 1))) < JOINS;
                 final Trail trail = Trail.along(points, watched.joined);
-                return new Goal(gameTime, new Way(trail.goal(), !trail.ends(), trail.next(), null, moves, true), 0.0);
+                final Vector3dc speed = waits(path) ? fastest(coupler, trail.goal().sub(craft.position(), new Vector3d()), Double.MAX_VALUE, path, craft) : null;
+                return new Goal(gameTime, new Way(trail.goal(), !trail.ends(), trail.next() != null ? new Next(trail.next(), Onwards.STRAIGHT, trail.goal(), null) : null,
+                        null, null, null, moves, true, speed), 0.0);
             }
             if (drawn.mode() != NavigationTrajectoryInput.Mode.DIRECT && drawn.mode() != NavigationTrajectoryInput.Mode.SMOOTH_DIRECT) {
                 return null;
             }
             boolean passes = false;
-            Vector3dc next = null;
+            Next next = null;
             if (terminal.getTaskSnapshot().phase() != NavigationTaskPhase.HOLDING && path != null) {
                 final boolean ends = index == route.paths().size() - 1;
                 passes = !ends || route.flyThroughFinalWaypoint();
                 // (points that move with something else are not where the route says)
                 final Vector3d here = point(path);
-                if (!ends && path.flightPreset() instanceof NavigationProfileDefinition.DirectFlightPreset && here != null && here.distance(at) < 0.01) {
-                    next = onwards(route.paths().get(index + 1), here);
+                if (!ends && here != null && here.distance(at) < HERE) {
+                    next = onwards(route.paths().get(index + 1), here, nose(coupler, craft));
                 }
             }
-            return new Goal(gameTime, new Way(at, passes, next, null, moves, false), 0.0);
+            final Vector3d goal = goal(at, path, watched.from, craft, up);
+            if (goal == null) {
+                return null;
+            }
+            final Vector3dc moves = moves(watched, goal, path, index, gameTime);
+            final boolean smooth = drawn.mode() == NavigationTrajectoryInput.Mode.SMOOTH_DIRECT;
+            // (to a point that moves it lays a new one all the time)
+            final boolean stays = smooth && goal.distance(at) < HERE && moves.length() < MOVES;
+            final Curve curve = stays ? watched.curve(last) : null;
+            final Later later = stays && curve == null ? later(drawn.sections().getFirst(), last) : null;
+            // (the terminal has the craft fly to a point that swings with it)
+            final boolean swings = path != null && path.selfOffsetFrame() && !smooth;
+            final Vector3dc speed = smooth && waits(path) ? onTheWay(coupler, drawn.sections().getFirst(), curve, goal, path, craft) : null;
+            return new Goal(gameTime, new Way(goal, passes, next, null, curve, later, moves, swings, speed), 0.0);
         } catch (final RuntimeException e) {
             // (it checks what it draws)
             return null;
@@ -165,11 +261,107 @@ final class TerminalRoutes {
     }
 
     /**
+     * With a flight terminal a craft on a curve, or after something, is to point where it flies, also upwards. The more it does not, the slower it is
+     * told to go. One with rotors stays level and would wait in the air for ever: it does not need to point anywhere to go there.
+     */
+    private static boolean waits(final NavigationProfileDefinition.@Nullable PathEntry path) {
+        return path != null && path.attitudeControl() == NavigationProfileDefinition.AttitudeControl.FOLLOW_FLIGHT_TERMINAL;
+    }
+
+    /**
+     * @param drawn what the terminal draws first of the way
+     * @param curve the one it has laid, null as long as the craft is on its way to the height of that
+     * @return as fast as the craft may fly now [m/s]
+     */
+    private static Vector3dc onTheWay(final VelocityCouplerBlockEntity coupler, final NavigationTrajectoryInput.Section drawn, @Nullable final Curve curve,
+                                      final Vector3dc goal, final NavigationProfileDefinition.PathEntry path, final Pose3d craft) {
+        if (curve != null) {
+            return fastest(coupler, curve.way(curve.nearest(craft.position())), Double.MAX_VALUE, path, craft);
+        }
+        if (drawn.phase() == NavigationTrajectoryInput.Phase.CLIMB) {
+            final Vector3d climbs = vector(drawn.curve().end()).sub(vector(drawn.curve().start()));
+            return fastest(coupler, climbs, climbs.length() / LEVELS, path, craft);
+        }
+        return fastest(coupler, goal.sub(craft.position(), new Vector3d()), Double.MAX_VALUE, path, craft);
+    }
+
+    /**
+     * @param way  which way, any length
+     * @param most no faster than this [m/s]
+     * @return as fast as the regulator lets the craft fly that way [m/s]
+     */
+    private static Vector3dc fastest(final VelocityCouplerBlockEntity coupler, final Vector3dc way, final double most, final NavigationProfileDefinition.PathEntry path,
+                                     final Pose3d craft) {
+        final double far = way.length();
+        if (!(far > 1.0e-6)) {
+            return new Vector3d();
+        }
+        final Vector3d along = craft.transformNormalInverse(new Vector3d(way).div(far));
+        final double throttle = path.linearVelocityThrottle() / 15.0;
+        final double fast = Math.min(most, throttle * Math.min(reaches(along.x, coupler.maxVxPos, coupler.maxVxNeg),
+                Math.min(reaches(along.y, coupler.maxVyPos, coupler.maxVyNeg), reaches(along.z, coupler.maxVzPos, coupler.maxVzNeg))));
+        return Double.isFinite(fast) ? new Vector3d(way).mul(fast / far) : new Vector3d();
+    }
+
+    /**
+     * @return how fast a craft may be if it may be so fast along one of its axes, and that is so much of the way
+     */
+    private static double reaches(final double along, final double forwards, final double backwards) {
+        return Math.abs(along) > 1.0e-9 ? Math.max(0.0, along > 0.0 ? forwards : backwards) / Math.abs(along) : Double.MAX_VALUE;
+    }
+
+    /**
+     * Points may be told from where the craft is, and along its own axes. That is meant for one that does not lean: with one that does, what is
+     * ahead of it goes down into the ground as it leans forwards to get there. And what is always ahead is never reached.
+     *
+     * @param point where the terminal has the craft fly
+     * @param from  where the craft was when it began to
+     * @param craft how it is turned now
+     * @param up    against gravity, in its frame
+     * @return where that is for a craft that points the same way and stands level, null if it flies away before the craft
+     */
+    private static @Nullable Vector3d goal(final Vector3dc point, final NavigationProfileDefinition.@Nullable PathEntry path, final Vector3dc from,
+                                           final Pose3d craft, final Vector3dc up) {
+        final Vector3d goal = new Vector3d(point);
+        if (path == null) {
+            return goal;
+        }
+        final Vector3d away = new Vector3d(path.waypoint().x(), path.waypoint().y(), path.waypoint().z());
+        if (path.selfOffsetFrame()) {
+            goal.sub(craft.transformNormal(new Vector3d(away)));
+            craft.transformNormal(new Quaterniond().rotationTo(new Vector3d(0.0, 1.0, 0.0), up).transform(away));
+            goal.add(away);
+        }
+        final List<Optional<NavigationProfileDefinition.CoordinateVariableReference>> references = List.of(path.xReference(), path.yReference(), path.zReference());
+        for (int i = 0; i < 3; i++) {
+            if (references.get(i).orElse(null) instanceof NavigationProfileDefinition.SelfVariableReference) {
+                if (Math.abs(away.get(i)) > HERE) {
+                    return null;
+                }
+                // it is to go nowhere that way
+                goal.setComponent(i, from.get(i));
+            }
+        }
+        return goal;
+    }
+
+    /**
+     * @return how fast a point moves by itself [m/s]. One that is told along the axes of the craft swings with it: that is no way of its own.
+     */
+    private static Vector3dc moves(final Route watched, final Vector3dc goal, final NavigationProfileDefinition.@Nullable PathEntry path, final int index,
+                                   final long gameTime) {
+        final Vector3dc moves = watched.watch(goal, index, gameTime);
+        return path != null && path.selfOffsetFrame() && Stream.of(path.xReference(), path.yReference(), path.zReference()).flatMap(Optional::stream)
+                .allMatch(reference -> reference instanceof NavigationProfileDefinition.SelfStaticVariableReference
+                        || reference instanceof NavigationProfileDefinition.SelfVariableReference) ? new Vector3d() : moves;
+    }
+
+    /**
      * @param speed how fast it may fly there
      * @param path  the part of the route it belongs to
      * @param moves how its middle moves
      */
-    private static @Nullable Goal round(final long gameTime, final NavigationTrajectoryInput.Arc circle, final double speed,
+    private static @Nullable Goal round(final long gameTime, final NavigationTrajectoryInput.Arc circle, final Vector3dc middle, final double speed,
                                         @Nullable final NavigationProfileDefinition.PathEntry path, final Vector3dc moves) {
         final double radius = circle.radial().length();
         if (!(speed > 0.0) || !(radius > 0.0)) {
@@ -178,8 +370,11 @@ final class TerminalRoutes {
         final Vector3d axis = vector(circle.normal()).mul(Math.signum(circle.sweepRadians()));
         final boolean points = path == null || path.attitudeControl() == NavigationProfileDefinition.AttitudeControl.FOLLOW_FLIGHT_TERMINAL
                 || path.yaw() == NavigationProfileDefinition.VelocityDirection.INSTANCE;
-        return new Goal(gameTime, new Way(vector(circle.center()), false, null, new Round(axis, radius, speed), moves, false),
-                points ? path != null ? path.angularVelocityThrottle() / 15.0 : 1.0 : 0.0);
+        return new Goal(gameTime, circle(middle, new Round(axis, radius, speed), moves), points ? path != null ? path.angularVelocityThrottle() / 15.0 : 1.0 : 0.0);
+    }
+
+    private static Way circle(final Vector3dc middle, final Round round, final Vector3dc moves) {
+        return new Way(middle, false, null, round, null, null, moves, false, null);
     }
 
     private static Vector3d vector(final NavigationTrajectoryInput.Position position) {
@@ -215,18 +410,56 @@ final class TerminalRoutes {
     }
 
     /**
-     * @param path the part of a route that begins at {@code from}
-     * @return where it goes first, straight on, null if it does not
+     * @param first what the terminal draws first of the way
+     * @param last  and last
+     * @return the curve it draws for the time when the craft is in the height of that, null if it does not
      */
-    private static @Nullable Vector3d onwards(final NavigationProfileDefinition.PathEntry path, final Vector3dc from) {
+    private static @Nullable Later later(final NavigationTrajectoryInput.Section first, final NavigationTrajectoryInput.Section last) {
+        if (first.phase() != NavigationTrajectoryInput.Phase.CLIMB || !(last.curve() instanceof final NavigationTrajectoryInput.Polyline line)) {
+            return null;
+        }
+        final Curve curve = Curve.through(line.points().stream().map(TerminalRoutes::vector).toList());
+        return curve != null ? new Later(curve, Math.abs(first.curve().end().y() - first.curve().start().y())) : null;
+    }
+
+    /**
+     * @return where the nose of the craft points across the ground, of length one; null if nobody knows
+     */
+    private static @Nullable Vector3d nose(final VelocityCouplerBlockEntity coupler, final Pose3d craft) {
+        if (coupler.getBodyForwardFacing() == null) {
+            return null;
+        }
+        final Vector3d nose = craft.transformNormal(FlightControlBridge.forward(coupler.getBodyForwardFacing()));
+        nose.y = 0.0;
+        return nose.length() > 1.0e-3 ? nose.normalize() : null;
+    }
+
+    /**
+     * @param path the part of a route that begins at {@code from}
+     * @param nose where the nose of the craft points, null if nobody knows
+     * @return how it goes there, null if nobody knows
+     */
+    private static @Nullable Next onwards(final NavigationProfileDefinition.PathEntry path, final Vector3dc from, @Nullable final Vector3dc nose) {
         final Vector3d point = point(path);
-        if (point != null && path.flightPreset() instanceof final NavigationProfileDefinition.OrbitFlightPreset circle) {
+        if (point == null) {
+            return null;
+        }
+        if (path.flightPreset() instanceof final NavigationProfileDefinition.OrbitFlightPreset circle) {
             // to the nearest point of the circle
             final Vector3d axis = new Vector3d(circle.normalX(), circle.normalY(), circle.normalZ());
             final Vector3d out = from.sub(point, new Vector3d());
             out.fma(-out.dot(axis), axis);
-            return out.length() > 1.0e-6 ? point.add(out.normalize(circle.radius())) : null;
+            return out.length() > 1.0e-6 ? new Next(point.add(out.normalize(circle.radius())), Onwards.STRAIGHT, from, null) : null;
         }
-        return path.flightPreset() instanceof NavigationProfileDefinition.DirectFlightPreset ? point : null;
+        if (path.flightPreset() instanceof final NavigationProfileDefinition.SmoothDirectFlightPreset smooth) {
+            final Onwards onwards = waits(path) ? Onwards.WIDE_CURVE : Onwards.CURVE;
+            if (smooth.cruiseAltitude().isEmpty()) {
+                return new Next(point, onwards, from, null);
+            }
+            // the way its nose points, up or down to that height, and then in a curve that begins that way, too
+            final double height = smooth.cruiseAltitude().get();
+            return nose == null ? null : new Next(point, onwards, new Vector3d(from).fma(Math.abs(height - from.y()), nose).setComponent(1, height), nose);
+        }
+        return path.flightPreset() instanceof NavigationProfileDefinition.DirectFlightPreset ? new Next(point, Onwards.STRAIGHT, from, null) : null;
     }
 }

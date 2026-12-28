@@ -141,7 +141,7 @@ public class RepeaterRingBlockEntity extends InputRingBlockEntity {
      */
     public void steer(final double degrees, final double timeStep) {
         this.target = degrees;
-        this.differential = steered(this.differential, degrees, this.range.getValue(), this.shaftTravel(), timeStep);
+        this.differential = steered(this.differential, degrees, this.shaftTravel(), timeStep);
         this.markSteered();
         final RingBlockEntity source = this.findSource();
         if (source != null) {

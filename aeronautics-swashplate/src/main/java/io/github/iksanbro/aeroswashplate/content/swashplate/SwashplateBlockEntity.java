@@ -72,6 +72,10 @@ public class SwashplateBlockEntity extends RingBlockEntity implements PercentInp
     private static final BehaviourType<?> MIXING_TYPE = new BehaviourType<>("aeroswashplate_mixing");
     private static final BehaviourType<?> RANGE_TYPE = new BehaviourType<>("aeroswashplate_pitch_range");
     private static final Map<Direction, BehaviourType<?>> LINK_TYPES = new EnumMap<>(Direction.class);
+    /**
+     * How far a ring that holds the angle of its craft comes down in the time of a full stroke, when no computer raises it any more [deg]
+     */
+    private static final double LOWERS = 10.0;
 
     static {
         for (final Direction direction : Direction.values()) {
@@ -247,10 +251,9 @@ public class SwashplateBlockEntity extends RingBlockEntity implements PercentInp
      * @param cyclic cyclic pitch in the frame of the block [deg], see {@link SwashplateState}
      */
     public void steer(final double raised, final Vector3dc cyclic, final double timeStep) {
-        final double range = this.pitchRange.getValue();
-        this.height = steered(this.height, raised, range, Double.POSITIVE_INFINITY, timeStep);
+        this.height = steered(this.height, raised, Double.POSITIVE_INFINITY, timeStep);
         final double way = this.tilt.distance(cyclic);
-        final double step = steered(0.0, way, range, Double.POSITIVE_INFINITY, timeStep);
+        final double step = steered(0.0, way, Double.POSITIVE_INFINITY, timeStep);
         if (step < way) {
             this.tilt.lerp(cyclic, step / way);
         } else {
@@ -258,6 +261,16 @@ public class SwashplateBlockEntity extends RingBlockEntity implements PercentInp
         }
         this.stands = true;
         this.state = new SwashplateState(this.height, new Vector3d(this.tilt));
+        this.markSteered();
+    }
+
+    /**
+     * The same for a ring that goes on holding the angle of its craft by itself: the computer only sets its height.
+     */
+    public void raise(final double raised, final double timeStep) {
+        this.height = steered(this.height, raised, Double.POSITIVE_INFINITY, timeStep);
+        this.stands = true;
+        this.state = new SwashplateState(this.height, new Vector3d(this.heldCyclic));
         this.markSteered();
     }
 
@@ -450,7 +463,7 @@ public class SwashplateBlockEntity extends RingBlockEntity implements PercentInp
     private void giveHeldPitch(final Vector2dc pitch) {
         // the disk turns about (cyclic x mast): the cyclic pitch that makes a turn is (mast x turn)
         this.mast().cross(pitch.x(), 0.0, pitch.y(), this.heldCyclic).mul(this.holdSense * 180.0 / Math.PI);
-        this.state = new SwashplateState(0.0, new Vector3d(this.heldCyclic));
+        this.state = new SwashplateState(this.height, new Vector3d(this.heldCyclic));
     }
 
     private void letGo(final HoldStatus status, final double timeStep) {
@@ -479,10 +492,11 @@ public class SwashplateBlockEntity extends RingBlockEntity implements PercentInp
             this.tiltDegrees = 0.0;
             this.letGo(Sable.HELPER.getContaining(this) == null ? HoldStatus.NO_CRAFT : HoldStatus.NO_ROTOR, 0.05);
         }
-        final boolean moved = this.heldCyclic.distance(this.sentCyclic) > 0.1;
+        final boolean moved = Math.max(this.heldCyclic.distance(this.sentCyclic), Math.abs(this.height - this.sentHeight)) > 0.1;
         final boolean news = this.holdStatus != this.sentStatus || Math.abs(this.tiltDegrees - this.sentTilt) > 0.2;
         if (moved && level.getGameTime() % 2 == 0 || news && level.getGameTime() % 10 == 0) {
             this.sentCyclic.set(this.heldCyclic);
+            this.sentHeight = this.height;
             this.sentStatus = this.holdStatus;
             this.sentTilt = this.tiltDegrees;
             this.setChanged();
@@ -514,9 +528,12 @@ public class SwashplateBlockEntity extends RingBlockEntity implements PercentInp
                 // between two updates from the server
                 this.heldCyclic.lerp(this.sentCyclic, 0.5);
             }
-            this.height = 0.0;
+            if (!this.isSteered()) {
+                // only a computer raises it in this mode
+                this.height = RingTravel.evenly(this.height, 0.0, LOWERS, AeroConfig.thrustStrokeTicks(), Double.POSITIVE_INFINITY);
+            }
             this.tilt.set(this.heldCyclic);
-            this.state = new SwashplateState(0.0, new Vector3d(this.heldCyclic));
+            this.state = new SwashplateState(this.height, new Vector3d(this.heldCyclic));
             return;
         }
         if (this.isSteered()) {

@@ -5,6 +5,7 @@ import com.simibubi.create.content.kinetics.base.RotatedPillarKineticBlock;
 import com.simibubi.create.content.kinetics.transmission.SplitShaftBlockEntity;
 import dev.ryanhcode.sable.Sable;
 import dev.ryanhcode.sable.api.block.BlockEntitySubLevelActor;
+import dev.ryanhcode.sable.api.physics.handle.RigidBodyHandle;
 import dev.ryanhcode.sable.api.sublevel.SubLevelContainer;
 import dev.ryanhcode.sable.sublevel.ServerSubLevel;
 import dev.ryanhcode.sable.sublevel.SubLevel;
@@ -72,9 +73,9 @@ public abstract class RingBlockEntity extends SplitShaftBlockEntity implements L
      */
     private static final int SETTLE_TICKS = 20;
     /**
-     * Time a flight computer needs for the full stroke of a ring [s]
+     * How fast a flight computer moves a ring [deg/s]
      */
-    private static final double STEERED_STROKE = 0.2;
+    private static final double STEERED_SPEED = 50.0;
     private int settleTicks;
     private final EarlyTicks earlyTicks = new EarlyTicks();
 
@@ -118,6 +119,16 @@ public abstract class RingBlockEntity extends SplitShaftBlockEntity implements L
     public void sable$tick(final ServerSubLevel craft) {
         if (this.level != null && !this.isRemoved()) {
             this.earlyTicks.tickEarly(this.level.getGameTime(), this::tick);
+        }
+    }
+
+    /**
+     * A physics step begins: what flies the craft for a flight computer looks how fast it is.
+     */
+    @Override
+    public void sable$physicsTick(final ServerSubLevel craft, final RigidBodyHandle handle, final double timeStep) {
+        if (this.isComputerLinked()) {
+            this.computerLink.pilot().begin(handle);
         }
     }
 
@@ -374,16 +385,15 @@ public abstract class RingBlockEntity extends SplitShaftBlockEntity implements L
     }
 
     /**
-     * How far a computer moves the ring in a physics step: at once for the small corrections it makes all the time, and
-     * within {@link #STEERED_STROKE} for its full stroke.
+     * How far a computer moves the ring in a physics step: at once for the small corrections it makes all the time. The pitch that is set for
+     * a full signal has no say in it.
      *
      * @param now     where the ring stands [deg]
      * @param wanted  where the computer wants it [deg]
-     * @param range   its stroke [deg]
      * @param fastest what can move it by at most in a tick (its shaft) [deg]
      */
-    protected static double steered(final double now, final double wanted, final double range, final double fastest, final double timeStep) {
-        final double most = Math.min(Math.max(1.0, Math.abs(range)) / STEERED_STROKE, fastest * 20.0) * timeStep;
+    protected static double steered(final double now, final double wanted, final double fastest, final double timeStep) {
+        final double most = Math.min(STEERED_SPEED, fastest * 20.0) * timeStep;
         return now + Math.max(-most, Math.min(most, wanted - now));
     }
 
@@ -663,7 +673,7 @@ public abstract class RingBlockEntity extends SplitShaftBlockEntity implements L
     /**
      * @return where the joint was before the rings got their casing on one end (version 0.1.0 and older): in the middle
      * of the block. Links made then are fitted to the new joint once, see
-     * {@link io.github.iksanbro.aeroswashplate.content.linkage.LinkConnectorBlockEntity}.
+     * {@link LinkConnectorBlockEntity}.
      */
     public Vector3d legacyRingPointWorld(final double azimuth) {
         final Level level = this.getLevel();

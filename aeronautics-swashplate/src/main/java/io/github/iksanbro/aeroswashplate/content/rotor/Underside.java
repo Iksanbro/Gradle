@@ -8,6 +8,7 @@ import net.minecraft.core.Direction;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.util.Mth;
 import net.minecraft.world.level.chunk.LevelChunk;
+import net.minecraft.world.level.levelgen.Heightmap;
 import net.minecraft.world.phys.shapes.VoxelShape;
 import org.joml.Vector3d;
 import org.joml.Vector3dc;
@@ -21,9 +22,18 @@ final class Underside {
      */
     private static final double GAP = 0.15;
     /**
-     * It does not look further down than this [m]
+     * What is no further below it than this it touches [m]
      */
-    private static final double DEEPEST = 8.0;
+    private static final double TOUCHES = 0.08;
+    /**
+     * It looks down this much further than its edges go, so that it can stop above that, but no further than that [m]
+     */
+    private static final double BELOW = 3.0;
+    private static final double DEEPEST = 48.0;
+    /**
+     * A corner deeper in a block than this is no part of the hull: that stands beside the craft [m]
+     */
+    private static final double BESIDE = 0.4;
     /**
      * The corners of the hull and the middle of its edges
      */
@@ -45,9 +55,10 @@ final class Underside {
     /**
      * Looks down, once per tick. (Down is where it is in every dimension: along the y-axis.)
      *
-     * @param lean the craft leans no further than this [rad]
+     * @param lean  the craft leans no further than this [rad]
+     * @param stops how far down it needs to stop [m]
      */
-    void look(final ServerSubLevel craft, final double lean, final long gameTime) {
+    void look(final ServerSubLevel craft, final double lean, final double stops, final long gameTime) {
         final Vector3dc center = craft.getMassTracker().getCenterOfMass();
         if (this.looked == gameTime || center == null) {
             return;
@@ -60,8 +71,9 @@ final class Underside {
             final Vector3d place = this.places[i];
             place.set(Mth.lerp(0.5 * PLACES[i][0], box.minX(), box.maxX() + 1), box.minY(), Mth.lerp(0.5 * PLACES[i][1], box.minZ(), box.maxZ() + 1)).sub(center);
             final Vector3d at = pose.transformNormal(new Vector3d(place)).add(pose.position());
-            final double deep = Math.min(DEEPEST, Math.hypot(place.x, place.z) * Math.sin(lean) + GAP);
-            this.free[i] = down(craft.getLevel(), at, deep, pos) - GAP;
+            final double deep = Math.min(DEEPEST, Math.max(stops, Math.hypot(place.x, place.z) * Math.sin(lean)) + GAP + BELOW);
+            final double down = down(craft.getLevel(), at, deep, pos);
+            this.free[i] = down < -BESIDE ? Double.POSITIVE_INFINITY : down - GAP;
         }
     }
 
@@ -75,14 +87,46 @@ final class Underside {
         if (chunk == null) {
             return Double.POSITIVE_INFINITY;
         }
-        // (a bit up as well: an edge may be in the ground already)
-        for (int y = Mth.floor(at.y() + GAP); y >= Mth.floor(at.y() - deep); y--) {
+        // (a bit up as well: an edge may be in the ground already. Under the open sky there is nothing but air for a while.)
+        for (int y = Math.min(Mth.floor(at.y() + GAP), chunk.getHeight(Heightmap.Types.MOTION_BLOCKING, x, z) + 1); y >= Mth.floor(at.y() - deep); y--) {
             final VoxelShape shape = chunk.getBlockState(pos.set(x, y, z)).getCollisionShape(level, pos);
             if (!shape.isEmpty()) {
                 return at.y() - y - shape.max(Direction.Axis.Y);
             }
         }
         return Double.POSITIVE_INFINITY;
+    }
+
+    /**
+     * @return whether something is right below it that it could stand on
+     */
+    boolean touches() {
+        return this.gap() < TOUCHES;
+    }
+
+    /**
+     * @return how far down it can go as it leans now [m], without end if nothing is below it
+     */
+    double gap() {
+        double least = Double.POSITIVE_INFINITY;
+        for (final double left : this.free) {
+            least = Math.min(least, left + GAP);
+        }
+        return least;
+    }
+
+    /**
+     * @param side    a direction across the mast, in the frame of the craft, of length one
+     * @param further how much further the craft is to lean there [rad]
+     * @return how much higher it has to be for that [m], negative if it may be so much lower, without end if nothing is below it
+     */
+    double lacks(final Vector3dc side, final double further) {
+        double most = Double.NEGATIVE_INFINITY;
+        for (int i = 0; i < PLACES.length; i++) {
+            final double reach = this.places[i].x * side.x() + this.places[i].z * side.z();
+            most = Math.max(most, reach * Math.sin(further) - this.free[i]);
+        }
+        return most;
     }
 
     /**

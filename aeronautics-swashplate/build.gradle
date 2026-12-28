@@ -74,7 +74,7 @@ neoForge {
             gameDirectory = project.file('runs/gametest')
             sourceSet = sourceSets.gametest
             systemProperty 'neoforge.enabledGameTestNamespaces', project.mod_id
-            // ./gradlew runGameTestServer -PgametestFilter=turntable runs only the tests whose names contain it
+            // ./gradlew runGameTestServer -PgametestFilter=turntable runs only the tests that contain it in their name or batch
             systemProperty 'aeroswashplate.gametest.filter', project.findProperty('gametestFilter') ?: ''
             systemProperty 'aeroswashplate.gametest.phase', project.findProperty('gametestPhase') ?: ''
             // run the tests next to the world origin, see GameTestServerMixin

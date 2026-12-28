@@ -4,6 +4,7 @@ import ace.flight.block.AltitudeHoldBlockEntity;
 import ace.flight.block.AngularVelocityCouplerBlockEntity;
 import ace.flight.block.AttitudeHoldBlockEntity;
 import ace.flight.block.ControllerStressRules;
+import ace.flight.block.DistanceCouplerBlockEntity;
 import ace.flight.block.FlightControlComputerBlockEntity;
 import ace.flight.block.ForwardIndicatorBlockEntity;
 import ace.flight.block.ForwardIndicatorLinkTarget;
@@ -55,6 +56,7 @@ final class FlightControlRig {
     private final int ground;
     private final Player player;
     private final ItemStack gun;
+    private @Nullable ServerSubLevel craft;
     FlightControlComputerBlockEntity computer;
     AttitudeHoldBlockEntity attitude;
     AltitudeHoldBlockEntity altitude;
@@ -120,7 +122,7 @@ final class FlightControlRig {
         heli.put(-2, 1, -1, block("attitude_hold"));
     }
 
-    private static BlockState block(final String name) {
+    static BlockState block(final String name) {
         return BuiltInRegistries.BLOCK.get(id(name)).defaultBlockState();
     }
 
@@ -188,11 +190,29 @@ final class FlightControlRig {
      * Finds the blocks on the assembled craft.
      */
     void find(final ServerSubLevel craft) {
+        this.craft = craft;
+        this.take(on(craft));
+    }
+
+    private static List<BlockEntity> on(final ServerSubLevel craft) {
         final List<BlockEntity> found = new ArrayList<>();
         for (final PlotChunkHolder holder : craft.getPlot().getLoadedChunks()) {
             found.addAll(holder.getChunk().getBlockEntities().values());
         }
-        this.take(found);
+        return found;
+    }
+
+    /**
+     * @return a block of the assembled craft that not every craft has
+     */
+    <T extends BlockEntity> T other(final Class<T> kind) {
+        final List<T> found = this.others(kind);
+        this.require(found.size() == 1, found.size() + " blocks are a " + kind.getSimpleName());
+        return found.getFirst();
+    }
+
+    <T extends BlockEntity> List<T> others(final Class<T> kind) {
+        return on(this.craft).stream().filter(kind::isInstance).map(kind::cast).toList();
     }
 
     private void take(final List<BlockEntity> blockEntities) {
@@ -265,6 +285,29 @@ final class FlightControlRig {
     }
 
     /**
+     * @return where the only block of the mod Create: Flight Control of that name is on the assembled craft
+     */
+    BlockPos where(final String name) {
+        final List<BlockPos> found = on(this.craft).stream().filter(blockEntity -> blockEntity.getBlockState().is(block(name).getBlock())).map(BlockEntity::getBlockPos).toList();
+        this.require(found.size() == 1, found.size() + " blocks are a " + name);
+        return found.getFirst();
+    }
+
+    /**
+     * Has a distance regulator of the craft listen to a sensor of the craft, and links it.
+     */
+    void measure(final DistanceCouplerBlockEntity regulator, final BlockPos sensor) {
+        this.click(sensor);
+        this.require(sensor.equals(this.selected()), "the tool gun should take the sensor");
+        this.click(regulator.getBlockPos());
+        this.require(regulator.isSensorLinked(sensor), "the regulator should listen to the sensor");
+        if (!this.computer.hasLinkedControllerAt(regulator.getBlockPos())) {
+            this.link(regulator.getBlockPos());
+            this.require(this.computer.hasLinkedControllerAt(regulator.getBlockPos()), "the distance regulator should be linked");
+        }
+    }
+
+    /**
      * Links the stabilizers, and switches the computer on: what it commands is carried out.
      */
     void start() {
@@ -301,14 +344,30 @@ final class FlightControlRig {
      * Puts a route into the navigation terminal, as an item by a click on it, and switches it on.
      */
     void fly(final NavigationProfileDraft.EndBehavior end, final NavigationProfileDraft.PathDraft... paths) {
+        this.fly(new NavigationProfileDraft("test", List.of(paths), end));
+    }
+
+    void fly(final NavigationProfileDraft route) {
         final ItemStack profile = new ItemStack(BuiltInRegistries.ITEM.get(id("navigation_profile")));
-        NavigationProfileItem.createWaypointRoute(profile, new NavigationProfileDraft("test", List.of(paths), end).toWaypointRoute(this.level.dimension().location()));
-        final BlockPos pos = this.terminal.getBlockPos();
-        this.player.setItemInHand(InteractionHand.MAIN_HAND, profile);
-        this.level.getBlockState(pos).useItemOn(profile, this.level, this.player, InteractionHand.MAIN_HAND,
-                new BlockHitResult(Vec3.atBottomCenterOf(pos.above()), Direction.UP, pos, false));
+        NavigationProfileItem.createWaypointRoute(profile, route.toWaypointRoute(this.level.dimension().location()));
+        this.clickTerminal(profile);
         this.require(this.terminal.hasNavigationProfile(), "the terminal should have taken the profile");
         this.terminal.setDefaultEnabled(this.terminal.getConfigRevision(), true);
+    }
+
+    /**
+     * Takes the route out of the navigation terminal, by a click with nothing in the hand.
+     */
+    void eject() {
+        this.clickTerminal(ItemStack.EMPTY);
+        this.require(!this.terminal.hasNavigationProfile(), "the terminal should have given the profile back");
+    }
+
+    private void clickTerminal(final ItemStack stack) {
+        final BlockPos pos = this.terminal.getBlockPos();
+        this.player.setItemInHand(InteractionHand.MAIN_HAND, stack);
+        this.level.getBlockState(pos).useItemOn(stack, this.level, this.player, InteractionHand.MAIN_HAND,
+                new BlockHitResult(Vec3.atBottomCenterOf(pos.above()), Direction.UP, pos, false));
     }
 
     /**
@@ -358,6 +417,13 @@ final class FlightControlRig {
      */
     void limit(final double speed) {
         this.speed.maxVxPos = this.speed.maxVxNeg = this.speed.maxVyPos = this.speed.maxVyNeg = this.speed.maxVzPos = this.speed.maxVzNeg = speed;
+    }
+
+    /**
+     * Sets how fast the turning regulator may have the craft turn about its upright axis [rad/s].
+     */
+    void limitTurning(final double rate) {
+        this.turning.maxWyPos = this.turning.maxWyNeg = rate;
     }
 
     /**

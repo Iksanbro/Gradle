@@ -79,6 +79,41 @@ public final class AutopilotGameTests {
         }
     }
 
+    @GameTest(template = FIELD, batch = "autopilot_level_curves", timeoutTicks = 4000)
+    public static void autopilotFliesCurvesInOneHeight(final GameTestHelper helper) {
+        if (there(helper)) {
+            AutopilotFlights.autopilotFliesCurvesInOneHeight(helper);
+        }
+    }
+
+    @GameTest(template = FIELD, batch = "autopilot_curves", timeoutTicks = 4000)
+    public static void autopilotFliesCurvesFast(final GameTestHelper helper) {
+        if (there(helper)) {
+            AutopilotFlights.autopilotFliesCurvesFast(helper);
+        }
+    }
+
+    @GameTest(template = FIELD, batch = "autopilot_arcs", timeoutTicks = 4000)
+    public static void autopilotFliesCurvesWithTheFlightTerminal(final GameTestHelper helper) {
+        if (there(helper)) {
+            AutopilotFlights.autopilotFliesCurvesWithTheFlightTerminal(helper);
+        }
+    }
+
+    @GameTest(template = FIELD, batch = "autopilot_bow", timeoutTicks = 4000)
+    public static void autopilotTakesOffInACurve(final GameTestHelper helper) {
+        if (there(helper)) {
+            AutopilotFlights.autopilotTakesOffInACurve(helper);
+        }
+    }
+
+    @GameTest(template = FIELD, batch = "autopilot_behind", timeoutTicks = 4000)
+    public static void autopilotFliesAfterSomethingWithTheFlightTerminal(final GameTestHelper helper) {
+        if (there(helper)) {
+            AutopilotFlights.autopilotFliesAfterSomethingWithTheFlightTerminal(helper);
+        }
+    }
+
     @GameTest(template = FIELD, batch = "autopilot_unset", timeoutTicks = 4000)
     public static void autopilotWithTheRingsAsTheyCome(final GameTestHelper helper) {
         if (there(helper)) {

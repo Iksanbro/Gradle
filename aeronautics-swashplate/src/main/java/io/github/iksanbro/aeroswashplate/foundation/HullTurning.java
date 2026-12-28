@@ -41,13 +41,26 @@ public final class HullTurning {
     private static final EngineWatch ENGINE = new EngineWatch();
 
     /**
-     * The craft that shows best in this step what the engine does, how it was turned before the step and what the difference
-     * between a right and a faulty engine is on it
+     * The craft that shows best in this step what the engine does
      */
-    private static @Nullable ServerSubLevel watched;
-    private static final Quaterniond WATCHED_FRAME = new Quaterniond();
-    private static final Vector3d IF_FAULTY = new Vector3d();
-    private static final Vector3d IF_RIGHT = new Vector3d();
+    private static @Nullable Seen seen;
+
+    /**
+     * One step of a craft that no bearing turns, in the frame of the craft before the step
+     *
+     * @param frame    how the craft was turned before the step
+     * @param ifFaulty the turning rate a faulty engine leaves it with [rad/s]
+     * @param ifRight  the one a right engine does
+     * @param upright  how much a turning rate turns the craft about the vertical: its angular momentum about it, for that of one rad/s about it
+     */
+    private record Seen(ServerSubLevel craft, Quaterniond frame, Vector3d ifFaulty, Vector3d ifRight, Vector3d upright) {
+        /**
+         * @return how well the two can be told apart [rad/s]
+         */
+        double clear() {
+            return Math.abs(new Vector3d(this.ifRight).sub(this.ifFaulty).dot(this.upright));
+        }
+    }
 
     /**
      * Bodies that a bearing turns against each other in this step
@@ -125,11 +138,11 @@ public final class HullTurning {
             // (a bearing turns it as well: what becomes of it does not tell what the engine does)
             return new Step(new Quaterniond(craft.logicalPose().orientation()), rate, ENGINE.isFaulty() ? ifFaulty : ifRight);
         }
-        if (watched == null || ifFaulty.distanceSquared(ifRight) > IF_FAULTY.distanceSquared(IF_RIGHT)) {
-            watched = craft;
-            WATCHED_FRAME.set(craft.logicalPose().orientation());
-            IF_FAULTY.set(ifFaulty);
-            IF_RIGHT.set(ifRight);
+        final Vector3d up = craft.logicalPose().transformNormalInverse(new Vector3d(0.0, 1.0, 0.0));
+        final Vector3d upright = inertia.transform(up, new Vector3d());
+        final Seen step = new Seen(craft, new Quaterniond(craft.logicalPose().orientation()), ifFaulty, ifRight, upright.div(up.dot(upright)));
+        if (seen == null || step.clear() > seen.clear()) {
+            seen = step;
         }
         return null;
     }
@@ -146,15 +159,15 @@ public final class HullTurning {
             }
         });
         JOINED.clear();
-        final ServerSubLevel craft = watched;
-        watched = null;
-        final RigidBodyHandle handle = craft == null || craft.isRemoved() || craft.getLevel() != level ? null : RigidBodyHandle.of(craft);
+        final Seen step = seen;
+        seen = null;
+        final RigidBodyHandle handle = step == null || step.craft.isRemoved() || step.craft.getLevel() != level ? null : RigidBodyHandle.of(step.craft);
         if (handle == null) {
             return;
         }
-        final Vector3d rate = WATCHED_FRAME.transformInverse(handle.getAngularVelocity(new Vector3d())).mul(drag);
+        final Vector3d rate = step.frame.transformInverse(handle.getAngularVelocity(new Vector3d())).mul(drag);
         final boolean before = ENGINE.isFaulty();
-        ENGINE.judge(rate, IF_FAULTY, IF_RIGHT);
+        ENGINE.judge(rate, step.ifFaulty, step.ifRight, step.upright, timeStep);
         if (ENGINE.isFaulty() != before) {
             AeroSwashplate.LOGGER.info(before
                     ? "The physics engine turns bodies about several axes the right way by now: crafts with rotors are left to it"
@@ -211,6 +224,10 @@ public final class HullTurning {
     /**
      * Tells from what becomes of the crafts whether the engine has the fault: it may be mended in a later version of Sable, and
      * to put right what is right would turn the crafts the other way.
+     * <p>
+     * Only what turns a craft about the vertical tells that. The hubs of its rotors hang on it, too, and when it just turns to another heading they
+     * pull at it the same way in every step, as a right engine would let its own blocks do. But whatever flies round an axis does not pull at the
+     * others about that axis.
      */
     static final class EngineWatch {
         /**
@@ -223,9 +240,14 @@ public final class HullTurning {
          */
         private static final double CLEAR = 0.25;
         /**
-         * A difference too small to tell from rounding [rad/s]
+         * A difference too small to tell from what else happens to a craft in a step [rad/s]
          */
-        private static final double SMALL = 1.0e-5;
+        private static final double SMALL = 1.0e-4;
+        /**
+         * The faster a craft turns the more of that there is: a difference that is a smaller share than this of how far the axis turns that it turns
+         * about does not count, either
+         */
+        private static final double SHARE = 0.1;
 
         private int votes = SURE;
 
@@ -237,18 +259,19 @@ public final class HullTurning {
          * @param rate     turning rate the craft has after a step
          * @param ifFaulty what a faulty engine makes of the rate it was given
          * @param ifRight  what a right one makes of it
+         * @param upright  how much each of them turns it about the vertical
          */
-        void judge(final Vector3dc rate, final Vector3dc ifFaulty, final Vector3dc ifRight) {
+        void judge(final Vector3dc rate, final Vector3dc ifFaulty, final Vector3dc ifRight, final Vector3dc upright, final double timeStep) {
             final Vector3d apart = new Vector3d(ifRight).sub(ifFaulty);
-            final double difference = apart.length();
-            if (!(difference > SMALL)) {
+            final double difference = apart.dot(upright);
+            if (!(Math.abs(difference) > Math.max(SMALL, SHARE * rate.lengthSquared() * timeStep))) {
                 return;
             }
             // Where the craft came to on the way from one to the other: 0 is a faulty engine, 1 a right one. What turned it
             // across this way says nothing: it always carries the hubs of its rotors with it.
             final Vector3d beside = new Vector3d(rate).sub(ifFaulty);
-            final double way = beside.dot(apart) / (difference * difference);
-            if (beside.fma(-way, apart).length() > difference) {
+            final double way = beside.dot(upright) / difference;
+            if (beside.fma(-way, apart).length() > apart.length()) {
                 return;
             }
             if (Math.abs(way) < CLEAR) {

@@ -188,7 +188,7 @@ public final class RotorAerodynamics {
                 head.aim(gameTime);
             }
             CoursePilot.flyAll(heads, bearings, gameTime, timeStep);
-            RotorHead.turn(heads, bearings);
+            RotorHead.turn(heads, bearings, gameTime, timeStep);
             for (final RotorHead head : heads) {
                 head.steer(gameTime, timeStep);
                 head.report(gameTime, timeStep);

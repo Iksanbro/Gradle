@@ -138,7 +138,7 @@
   "aeroswashplate.ponder.analog_bearing.text_6": "На двух других гранях настройки: угол при разнице 100%% и скорость поворота",
   "aeroswashplate.computer.linked": "Связано с компьютером управления полётом",
   "aeroswashplate.computer.linked_as": "Компьютер управления полётом: двигатель №%s",
-  "aeroswashplate.computer.steers": "Кольцо двигает компьютер",
+  "aeroswashplate.computer.steers": "Кольцо двигает компьютер, угол в настройке не важен",
   "aeroswashplate.computer.signal_first": "Сигнал на входе важнее компьютера",
   "aeroswashplate.computer.off": "Компьютер выключен: кольца слушают только сигналы",
   "aeroswashplate.computer.preview": "Компьютер только считает: в его меню нужно «Применить тягу»",

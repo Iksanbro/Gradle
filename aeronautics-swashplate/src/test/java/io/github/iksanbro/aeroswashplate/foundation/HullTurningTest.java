@@ -13,6 +13,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class HullTurningTest {
     private static final double STEP = 0.025;
+    private static final Vector3d UP = new Vector3d(0.0, 1.0, 0.0);
 
     /**
      * A hull longer than wide, and one that is not built square to its axes
@@ -152,7 +153,7 @@ class HullTurningTest {
             after.add(random.nextGaussian() * knocks, random.nextGaussian() * knocks, random.nextGaussian() * knocks);
             // the rotor hubs hold it back a little, about the axes across the mast
             after.add(-0.0005 * Math.signum(rate.x), 0.0, -0.0005 * Math.signum(rate.z));
-            watch.judge(after, ifFaulty, ifRight);
+            watch.judge(after, ifFaulty, ifRight, UP, STEP);
         }
     }
 
@@ -169,6 +170,32 @@ class HullTurningTest {
         // and it stays noticed on the ground
         fly(watch, 100_000, true, 1.0e-3, 5);
         assertFalse(watch.isFaulty());
+    }
+
+    /**
+     * A craft turns to another heading while one of its ends is heavier than the other. That pulls it over, its rotors too, and those may well pull
+     * as hard as a right engine would have its own blocks do. Once that was taken for one, and from then on all crafts were turned the wrong way.
+     */
+    @Test
+    void aCraftThatJustTurnsProvesNothing() {
+        final Matrix3d uneven = new Matrix3d(LONG);
+        uneven.m12(60.0).m21(60.0).m01(-25.0).m10(-25.0);
+        final Vector3d upright = uneven.transform(new Vector3d(UP)).div(uneven.m11());
+        final Vector3d moments = HullTurning.principalMoments(uneven, new Vector3d());
+        final Random random = new Random(6);
+        final HullTurning.EngineWatch watch = new HullTurning.EngineWatch();
+        double most = 0.0;
+        for (int i = 0; i < 100_000; i++) {
+            final Vector3d rate = new Vector3d(0.005 * random.nextGaussian(), 2.0 * Math.sin(1.0e-3 * i), 0.005 * random.nextGaussian());
+            final Vector3d ifFaulty = HullTurning.faulty(rate, moments, STEP, new Vector3d());
+            final Vector3d ifRight = HullTurning.right(rate, uneven, STEP, new Vector3d());
+            final Vector3d after = new Vector3d(ifRight);
+            after.y += ifFaulty.dot(upright) - ifRight.dot(upright);
+            watch.judge(after, ifFaulty, ifRight, upright, STEP);
+            most = Math.max(most, ifRight.distance(ifFaulty));
+        }
+        assertTrue(watch.isFaulty());
+        assertTrue(most > 1.0e-3, "it should look like that: " + most);
     }
 
     @Test

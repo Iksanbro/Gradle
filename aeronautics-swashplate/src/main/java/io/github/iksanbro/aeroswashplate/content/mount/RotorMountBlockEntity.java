@@ -56,6 +56,7 @@ import org.joml.Vector3dc;
 
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.EnumSet;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
@@ -458,19 +459,21 @@ public class RotorMountBlockEntity extends RotorBlockEntity {
         final Direction facing = this.getBlockState().getValue(SwivelBearingBlock.FACING);
 
         // every side is a blade of its own
+        final Set<Direction> sides = EnumSet.noneOf(Direction.class);
+        for (final Direction side : Direction.values()) {
+            if (side.getAxis() != facing.getAxis() && !level.getBlockState(pos.relative(side)).isAir()) {
+                sides.add(side);
+            }
+        }
         final List<BladePlan> plans = new ArrayList<>();
         try {
             final Set<BlockPos> claimed = new HashSet<>();
-            for (final Direction side : Direction.values()) {
-                if (side.getAxis() == facing.getAxis()) {
-                    continue;
-                }
+            for (final Direction side : sides) {
                 final BlockPos start = pos.relative(side);
-                if (level.getBlockState(start).isAir() || claimed.contains(start)) {
+                if (claimed.contains(start)) {
                     continue;
                 }
-                final BladeAssemblyContraption contraption = new BladeAssemblyContraption(pos, facing.getAxis());
-                contraption.searchMovedStructure(level, start);
+                final BladeAssemblyContraption contraption = BladeAssemblyContraption.gather(level, pos, facing.getAxis(), side, sides);
                 final List<BlockPos> blocks = new ArrayList<>(contraption.getBlocks());
                 blocks.removeAll(claimed);
                 if (blocks.isEmpty() || !blocks.contains(start)) {
@@ -485,6 +488,7 @@ public class RotorMountBlockEntity extends RotorBlockEntity {
             this.sendData();
             return;
         }
+        this.leaveSharedGlue(plans);
 
         // the hub alone becomes the rotor (Simulated does the same for a swivel bearing with nothing attached)
         final ServerSubLevelContainer container = SubLevelContainer.getContainer(level);
@@ -552,6 +556,32 @@ public class RotorMountBlockEntity extends RotorBlockEntity {
             hub.setHinges(hinges);
         }
         this.attachKinetics();
+    }
+
+    /**
+     * Glue that holds more than one blade, or a blade and the mount, stays where it is instead of going along with one of
+     * them: the next assembly then finds it as it was.
+     */
+    private void leaveSharedGlue(final List<BladePlan> plans) {
+        final BlockPos pos = this.getBlockPos();
+        final Set<Entity> seen = new HashSet<>();
+        final Set<Entity> shared = new HashSet<>();
+        for (final BladePlan plan : plans) {
+            for (final SuperGlueEntity glue : plan.glues()) {
+                if (glue.contains(pos) || !seen.add(glue)) {
+                    shared.add(glue);
+                }
+            }
+            for (final HoneyGlueEntity glue : plan.honeyGlues()) {
+                if (glue.contains(pos) || !seen.add(glue)) {
+                    shared.add(glue);
+                }
+            }
+        }
+        for (final BladePlan plan : plans) {
+            plan.glues().removeIf(shared::contains);
+            plan.honeyGlues().removeIf(shared::contains);
+        }
     }
 
     private @Nullable BladeHinge assembleBlade(final ServerLevel level, final BladePlan plan, final BlockPos hubCenter) {

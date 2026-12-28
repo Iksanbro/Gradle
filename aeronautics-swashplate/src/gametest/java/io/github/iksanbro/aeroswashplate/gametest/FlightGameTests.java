@@ -32,6 +32,7 @@ import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.BitSet;
 import java.util.Comparator;
 import java.util.HashSet;
 import java.util.List;
@@ -77,6 +78,8 @@ public final class FlightGameTests {
         Consumer<Leg> every;
         /** something may touch the craft in this stretch */
         boolean touching;
+        /** it stands on the ground when this stretch begins, but for that nothing touches it */
+        boolean standing;
 
         private Leg(final String name, final int ticks) {
             this.name = name;
@@ -115,6 +118,12 @@ public final class FlightGameTests {
         /** the ground or another craft may touch this one: nobody can tell then what else has turned it */
         Leg touching() {
             this.touching = true;
+            return this;
+        }
+
+        /** it takes off from the ground: what holds it there turns it as well until it is up */
+        Leg standing() {
+            this.standing = true;
             return this;
         }
 
@@ -265,11 +274,15 @@ public final class FlightGameTests {
     static void open(final GameTestHelper helper) {
         final ServerLevel level = helper.getLevel();
         final SubLevelContainer container = SubLevelContainer.getContainer(level);
+        final BitSet plots = (BitSet) container.getOccupancy().clone();
         for (final SubLevel left : List.copyOf(container.getAllSubLevels())) {
             if (!left.isRemoved()) {
                 container.removeSubLevel(left, SubLevelRemovalReason.REMOVED);
             }
         }
+        // a craft that has only just been loaded gets its glue from the disk a moment later, even when it is gone by then: no
+        // other craft may stand in its place
+        container.getOccupancy().or(plots);
         final BlockPos corner = helper.absolutePos(BlockPos.ZERO);
         for (int x = -2; x <= 26; x++) {
             for (int z = -2; z <= 26; z++) {
@@ -314,6 +327,7 @@ public final class FlightGameTests {
         int inLeg;
         double trim;
         private double yawBefore;
+        private double heightBefore;
         private int clock;
         private final KeptChunks chunks;
         /** the crafts of this test and everything that belongs to them */
@@ -492,6 +506,7 @@ public final class FlightGameTests {
                 }
                 this.flown.add(new Flown(now));
                 this.yawBefore = this.watch.yaw;
+                this.heightBefore = this.heli.position().y;
                 if (this.away != null) {
                     return;
                 }
@@ -524,7 +539,7 @@ public final class FlightGameTests {
                 this.momentum = Momentum.watch(this.heli.bodies());
             }
             if (this.momentum != null) {
-                if (now.touching) {
+                if (now.touching || now.standing && this.heli.position().y < this.heightBefore + 0.05) {
                     this.momentum.clear();
                 }
                 result.ghost = Math.max(result.ghost, Math.abs(this.momentum.yaw()));

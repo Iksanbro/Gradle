@@ -150,10 +150,7 @@ public final class FlightControlGameTests {
                 })
                 .to("lower", 100, 16.0, leg -> {
                 })
-                .stay("with a heading", 60, leg -> leg.first(flight -> {
-                    flight.heli.repeater.setRange(15);
-                    mission.rig.level(true, true);
-                }))
+                .stay("with a heading", 60, leg -> leg.first(flight -> mission.rig.level(true, true)))
                 .stay("after a turn", 240, leg -> leg.first(flight -> flight.blow(0.0, 0.4, 0.0)));
         mission.fly(helper, flight -> {
             mission.held(flight, 0.5);

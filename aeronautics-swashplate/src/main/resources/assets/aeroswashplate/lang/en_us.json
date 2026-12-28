@@ -138,7 +138,7 @@
   "aeroswashplate.ponder.analog_bearing.text_6": "The other two faces have the settings: the angle at a difference of 100%%, and how fast it turns",
   "aeroswashplate.computer.linked": "Linked to a flight control computer",
   "aeroswashplate.computer.linked_as": "Flight control computer: thruster %s",
-  "aeroswashplate.computer.steers": "The computer moves this ring",
+  "aeroswashplate.computer.steers": "The computer moves this ring, whatever angle is set on it",
   "aeroswashplate.computer.signal_first": "The signal goes before the computer",
   "aeroswashplate.computer.off": "The computer is off: only signals move the rings",
   "aeroswashplate.computer.preview": "The computer only calculates: its menu has to say \"Apply Thrust\"",

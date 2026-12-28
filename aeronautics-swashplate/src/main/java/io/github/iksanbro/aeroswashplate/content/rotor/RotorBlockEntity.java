@@ -132,6 +132,10 @@ public abstract class RotorBlockEntity extends SwivelBearingBlockEntity {
     // statistics of the current tick
     private double stepThrust;
     /**
+     * The part of it that sails make which the craft carries along more than the rotor turns them, by standing across the air like any other sail
+     */
+    private double stepRestThrust;
+    /**
      * Sum of the thrust of the elements without sign, and of their height along the axis weighted by it (for the center of
      * the thrust, see {@link #tiltThrust})
      */
@@ -146,6 +150,10 @@ public abstract class RotorBlockEntity extends SwivelBearingBlockEntity {
      */
     private double stepClimbDamping;
     private double stepTurnDamping;
+    /**
+     * What the drag of its blades slows the rotor down with when it moves across its axis, for its speed [pN s/m]
+     */
+    private double stepSideDamping;
     /**
      * Speed of the rotor through the air along its axis [m/s], the pitch the rotors of the craft share [rad], and what the
      * air streaming through the disk does with both to the lift coefficient of the blades, and by how much per speed (see
@@ -169,6 +177,11 @@ public abstract class RotorBlockEntity extends SwivelBearingBlockEntity {
      * Squares of the radii of the sails that work, added up [m^2]: the torque of their drag goes with that
      */
     private double stepRadiusSquareSum;
+    /**
+     * Both sums, with how much of a blade each sail is at the speed the craft flies with ({@link BladeElementModel#bladeShare})
+     */
+    private double stepShareSum;
+    private double stepShareSquareSum;
     /**
      * What the rotor can do at the speed it has, from the last step: its thrust with 10 degrees of pitch [pN], and the drag
      * torque about its axis without pitch, and per square of the sine of its pitch [Nm]
@@ -697,6 +710,10 @@ public abstract class RotorBlockEntity extends SwivelBearingBlockEntity {
         this.stepBladeMoment = 0.0;
         this.stepClimbDamping = 0.0;
         this.stepTurnDamping = 0.0;
+        this.stepSideDamping = 0.0;
+        this.stepRestThrust = 0.0;
+        this.stepShareSum = 0.0;
+        this.stepShareSquareSum = 0.0;
         this.stepForce.zero();
         this.stepMoment.zero();
         this.stepElements = 0;
@@ -933,7 +950,9 @@ public abstract class RotorBlockEntity extends SwivelBearingBlockEntity {
             final boolean moves = BladeElementModel.compute(this.worldPos, this.normal, this.hub, this.axis,
                     measure ? this.turning : this.velocity, flap, measure ? 0.0 : this.throughFlow, pressure, params, this.result);
             if (!measure && share < 1.0 && sail.state().getBlock() instanceof final BlockSubLevelLiftProvider provider) {
+                final double byBlade = moves ? share * this.result.thrust : 0.0;
                 BladeElementModel.rest(this.normal, this.velocity, this.axis, share, provider.sable$getParallelDragScalar(), pressure, this.result);
+                this.stepRestThrust += this.result.thrust - byBlade;
             } else if (!moves) {
                 continue;
             }
@@ -950,6 +969,8 @@ public abstract class RotorBlockEntity extends SwivelBearingBlockEntity {
                 continue;
             }
 
+            this.stepShareSum += share * radius;
+            this.stepShareSquareSum += share * radius * radius;
             this.stepThrust += this.result.thrust;
             this.stepThrustWeight += Math.abs(this.result.thrust);
             this.stepThrustHeight += Math.abs(this.result.thrust) * new Vector3d(this.worldPos).sub(this.hub).dot(this.axis);
@@ -957,6 +978,8 @@ public abstract class RotorBlockEntity extends SwivelBearingBlockEntity {
             final double across = Math.max(0.1, Math.abs(this.spinRate) * this.result.radius);
             this.stepClimbDamping += this.result.thrustPerLift * this.throughFlowDamping;
             this.stepTurnDamping += 0.5 * this.result.radius * this.result.radius * this.result.thrustSlope / across;
+            // (the drag grows evenly with the speed, and half of the blades move across that way)
+            this.stepSideDamping += Math.max(0.0, -0.5 * this.result.force.dot(this.turning) / Math.max(1.0e-3, this.turning.lengthSquared()));
             this.stepForce.add(this.result.force);
             this.stepElements++;
             // moment += (p - hub) x force
@@ -1132,6 +1155,11 @@ public abstract class RotorBlockEntity extends SwivelBearingBlockEntity {
          */
         public double thrust;
         public final Vector3d from = new Vector3d();
+        /**
+         * The part of the thrust that is not a matter of the pitch: the craft flies about as fast as its blades turn then, and carries them through the
+         * air like any other sail [pN]
+         */
+        public double rests;
         public final Vector3d axis = new Vector3d();
         /**
          * What the air did to its blades altogether [pN]
@@ -1156,6 +1184,10 @@ public abstract class RotorBlockEntity extends SwivelBearingBlockEntity {
         public double climbDamping;
         public double turnDamping;
         /**
+         * see {@link #stepSideDamping}
+         */
+        public double sideDamping;
+        /**
          * How hard the disk pulls the craft after it [Nm/rad], and how it follows the mast [s]
          */
         public double hubStiffness;
@@ -1166,9 +1198,15 @@ public abstract class RotorBlockEntity extends SwivelBearingBlockEntity {
         public double cyclicTime;
         public double spin;
         /**
-         * Thrust with 10 degrees of pitch in the air it works in [pN], and the pitch its blades share [rad]
+         * Thrust with 10 degrees of pitch in the air it works in [pN], as fast as the craft flies and standing still, and the pitch its blades
+         * share [rad]
          */
         public double power;
+        public double still;
+        /**
+         * How fast its blades go through the air for how fast they go round on the craft, which turns too
+         */
+        public double faster;
         public double pitch;
         /**
          * Speed along its axis, and the mean one it gives its sails [m/s]
@@ -1194,6 +1232,7 @@ public abstract class RotorBlockEntity extends SwivelBearingBlockEntity {
             return false;
         }
         out.thrust = this.stepThrust;
+        out.rests = this.stepRestThrust;
         out.axis.set(this.axis);
         out.from.set(this.hub).sub(this.bodyCenter)
                 .fma(this.stepThrustWeight > 0.0 ? this.stepThrustHeight / this.stepThrustWeight : 0.0, this.axis);
@@ -1209,18 +1248,44 @@ public abstract class RotorBlockEntity extends SwivelBearingBlockEntity {
         out.bladeMoment = this.stepBladeMoment;
         out.climbDamping = this.stepClimbDamping;
         out.turnDamping = this.stepTurnDamping;
+        out.sideDamping = this.stepSideDamping;
         out.hubStiffness = this.hubStiffness;
         out.diskTime = this.diskTime;
         out.cyclicTime = this.cyclicTime;
         out.spin = Math.abs(this.spinRate);
-        out.power = this.power;
+        final double share = this.stepRadiusSum > 0.0 ? Math.min(1.0, this.stepShareSum / this.stepRadiusSum) : 1.0;
+        final double shareOfTorque = this.stepRadiusSquareSum > 0.0 ? Math.min(1.0, this.stepShareSquareSum / this.stepRadiusSquareSum) : 1.0;
+        // (a craft that turns about the mast carries the blades of one rotor faster through the air, and slower those of one that goes round the other way)
+        out.faster = out.spin > 1.0e-3 ? Math.max(0.0, 1.0 + this.angular.dot(this.axis) / this.spinRate) : 1.0;
+        out.power = share * out.faster * this.power;
+        out.still = this.power;
         out.pitch = this.getSharedPitch();
-        out.climbing = this.climbing;
+        out.climbing = this.climbingNow();
         out.turning = this.meanSpeed();
         out.sense = this.spinRate < 0.0 ? -1 : 1;
-        out.profileTorque = this.profileTorque;
-        out.pitchTorque = this.pitchTorque;
+        out.profileTorque = shareOfTorque * this.profileTorque;
+        out.pitchTorque = shareOfTorque * this.pitchTorque;
         return true;
+    }
+
+    /**
+     * @return how fast the rotor goes along its axis [m/s]. Since the blades were measured the craft has got faster or slower, and has leaned over
+     * or back, and with the little pitch a light craft hovers with, that is a good part of the thrust.
+     */
+    private double climbingNow() {
+        if (!(Sable.HELPER.getContaining(this) instanceof final ServerSubLevel body) || body.isRemoved()) {
+            return this.climbing;
+        }
+        final RigidBodyHandle handle = RigidBodyHandle.of(body);
+        if (handle == null) {
+            return this.climbing;
+        }
+        final Pose3d pose = body.logicalPose();
+        final Direction facing = this.getBlockState().getValue(SwivelBearingBlock.FACING);
+        final Vector3d along = pose.transformNormal(new Vector3d(facing.getStepX(), facing.getStepY(), facing.getStepZ())).normalize();
+        final Vector3d from = pose.transformPosition(new Vector3d(this.worldPosition.getX() + 0.5, this.worldPosition.getY() + 0.5, this.worldPosition.getZ() + 0.5))
+                .sub(pose.position());
+        return handle.getAngularVelocity(new Vector3d()).cross(from).add(handle.getLinearVelocity(new Vector3d())).dot(along);
     }
 
     /**

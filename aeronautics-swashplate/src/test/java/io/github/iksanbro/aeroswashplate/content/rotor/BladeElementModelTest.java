@@ -4,6 +4,8 @@ import org.joml.Vector3d;
 import org.joml.Vector3dc;
 import org.junit.jupiter.api.Test;
 
+import java.util.function.DoubleUnaryOperator;
+
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -334,7 +336,7 @@ class BladeElementModelTest {
             final double p = Math.toRadians(pitch);
             double last = Double.NEGATIVE_INFINITY;
             for (double torque = -400.0; torque <= 400.0; torque += 25.0) {
-                final double difference = BladeElementModel.differentialFor(torque, strength, p, least);
+                final double difference = BladeElementModel.differentialFor(torque, strength, p, 0.0, least);
                 assertTrue(Double.isFinite(difference) && Math.abs(difference) <= Math.PI / 2.0);
                 final double first = Math.pow(Math.sin(p + 0.5 * difference), 2.0);
                 final double second = Math.pow(Math.sin(p - 0.5 * difference), 2.0);
@@ -349,8 +351,56 @@ class BladeElementModelTest {
                 last = pitch > 0.0 ? difference : Double.NEGATIVE_INFINITY;
             }
         }
-        assertEquals(0.0, BladeElementModel.differentialFor(100.0, strength, 0.0, least), 0.0);
-        assertEquals(0.0, BladeElementModel.differentialFor(100.0, 0.0, 0.1, least), 0.0);
+        assertEquals(0.0, BladeElementModel.differentialFor(100.0, strength, 0.0, 0.0, least), 0.0);
+        assertEquals(0.0, BladeElementModel.differentialFor(100.0, 0.0, 0.1, 0.0, least), 0.0);
+    }
+
+    /**
+     * So it does for a pair whose rotors are not alike, or whose craft turns, while both together lift the craft as before. What is too much for them
+     * they do as well as they can, and never the wrong way.
+     */
+    @Test
+    void aPairOfUnequalRotorsGivesThatTorqueToo() {
+        final double strength = 5000.0;
+        final double least = Math.toRadians(0.25);
+        int given = 0;
+        int most = 0;
+        for (final double pitch : new double[] {-3.0, -0.5, 0.33, 1.0, 4.0}) {
+            final double level = Math.toRadians(pitch);
+            for (double power = -0.3; power <= 0.3; power += 0.05) {
+                for (double drag = -0.3; drag <= 0.3; drag += 0.1) {
+                    final double fades = power - 0.5 * drag;
+                    // the torque of a difference, with the pitch both need for the lift then
+                    final double stronger = power;
+                    final double dragged = drag;
+                    final DoubleUnaryOperator does = difference -> {
+                        final double both = level - 0.5 * stronger * difference;
+                        final double lift = (1.0 + stronger) * (both + 0.5 * difference) + (1.0 - stronger) * (both - 0.5 * difference);
+                        assertEquals(2.0 * level, lift, 1e-12);
+                        return strength * ((1.0 + dragged) * Math.pow(both + 0.5 * difference, 2.0) - (1.0 - dragged) * Math.pow(both - 0.5 * difference, 2.0)
+                                - 2.0 * dragged * both * both);
+                    };
+                    for (double torque = -60.0; torque <= 60.0; torque += 7.5) {
+                        final double difference = BladeElementModel.differentialFor(torque, strength, level, fades, least);
+                        if (Math.abs(difference) > Math.toRadians(12.0)) {
+                            continue;
+                        }
+                        final double done = does.applyAsDouble(difference);
+                        final String what = "pitch " + pitch + " power " + power + " drag " + drag + " torque " + torque + " difference " + Math.toDegrees(difference);
+                        if (Math.abs(done - torque) <= 0.02 * Math.abs(torque) + 1e-9) {
+                            given++;
+                        } else {
+                            assertTrue(done * torque > 0.0 && Math.abs(done) < Math.abs(torque), what + " does " + done);
+                            assertTrue(Math.abs(does.applyAsDouble(1.05 * difference)) <= Math.abs(done) + 1e-9, what + " does " + done + ", more would do more");
+                            assertEquals(BladeElementModel.mostByDifferential(torque > 0.0 ? 1 : -1, strength, level, fades, Math.toRadians(12.0)), Math.abs(done),
+                                    0.02 * Math.abs(done), what);
+                            most++;
+                        }
+                    }
+                }
+            }
+        }
+        assertTrue(given > 2000 && most > 500, given + " given, " + most + " as well as they can");
     }
 
     /**

@@ -117,7 +117,7 @@ public class UpperRingBlockEntity extends InputRingBlockEntity {
      */
     public void steer(final double degrees, final double timeStep) {
         this.target = degrees;
-        this.collective = steered(this.collective, degrees, this.pitchRange.getValue(), this.shaftTravel(), timeStep);
+        this.collective = steered(this.collective, degrees, this.shaftTravel(), timeStep);
         this.markSteered();
     }
 

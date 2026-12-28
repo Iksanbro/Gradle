@@ -310,20 +310,38 @@ public final class BladeElementModel {
      *
      * @param torque   drag torque the first one should have more than the second [Nm]
      * @param strength drag torque of one of them per square of the sine of its pitch, see {@link Params#inducedDrag} [Nm]
-     * @param pitch    pitch of both [rad]
+     * @param pitch    pitch of both without the difference [rad]
+     * @param fades    how much less the difference does the greater it is, per radian of it: with the stronger one pitched further, both need less
+     *                 pitch for the same lift. 0 for two that are alike.
      * @param least    pitch below which the difference goes to zero instead of growing without end: blades without pitch have
      *                 no torque to give [rad]
      * @return pitch the first one needs more than the second [rad]
      */
-    public static double differentialFor(final double torque, final double strength, final double pitch, final double least) {
+    public static double differentialFor(final double torque, final double strength, final double pitch, final double fades, final double least) {
         // sin^2(pitch + d/2) - sin^2(pitch - d/2) = sin(2 pitch) sin(d)
-        if (!(strength > 1.0e-9)) {
+        final double grip = Math.sin(2.0 * pitch);
+        if (!(strength > 1.0e-9) || grip == 0.0) {
             return 0.0;
         }
-        final double grip = Math.sin(2.0 * pitch);
         final double soft = Math.sin(2.0 * least);
-        final double sin = torque / strength * grip / Math.max(grip * grip, soft * soft);
+        final double firm = Math.max(grip * grip, soft * soft) / grip;
+        // firm * sin(d) - fades * sin(d)^2 is to be this: the smaller one of the differences that do it, or the one that does the most
+        final double asked = torque / strength;
+        final double room = firm * firm - 4.0 * fades * asked;
+        final double sin = room > 0.0 ? 2.0 * asked / (firm + Math.copySign(Math.sqrt(room), firm)) : 0.5 * firm / fades;
         return Math.asin(Math.max(-1.0, Math.min(1.0, sin)));
+    }
+
+    /**
+     * @param way  whether the first one is to have more drag torque (1), or the second (-1)
+     * @param most the greatest difference between them [rad]
+     * @return the most drag torque one of them can have more than the other then [Nm], see {@link #differentialFor}
+     */
+    public static double mostByDifferential(final int way, final double strength, final double pitch, final double fades, final double most) {
+        final double grip = Math.abs(Math.sin(2.0 * pitch));
+        final double loses = way * fades;
+        final double sin = 2.0 * loses * Math.sin(most) > grip ? 0.5 * grip / loses : Math.sin(most);
+        return strength * (grip - loses * sin) * sin;
     }
 
     /**

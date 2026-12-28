@@ -16,7 +16,7 @@ import java.util.Locale;
  * The GameTest server places the tests at random coordinates up to 15 million blocks out, where the physics of
  * Sable lose too much precision for rotors to run smoothly. Tests of this mod run next to the world origin instead.
  * <p>
- * With the system property {@code aeroswashplate.gametest.filter} (comma separated parts of test names) only the
+ * With the system property {@code aeroswashplate.gametest.filter} (comma separated parts of names of tests or batches) only the
  * matching tests run, for example {@code -Daeroswashplate.gametest.filter=turntable}.
  * Only loaded by the gameTestServer run (see build.gradle), not part of the mod.
  */
@@ -38,7 +38,8 @@ public abstract class GameTestServerMixin {
         }
         final String[] parts = filter.toLowerCase(Locale.ROOT).split(",");
         return functions.stream()
-                .filter(f -> Arrays.stream(parts).anyMatch(p -> f.testName().toLowerCase(Locale.ROOT).contains(p.trim())))
+                .filter(f -> Arrays.stream(parts).map(String::trim)
+                        .anyMatch(p -> f.testName().toLowerCase(Locale.ROOT).contains(p) || f.batchName().toLowerCase(Locale.ROOT).contains(p)))
                 .toList();
     }
 }

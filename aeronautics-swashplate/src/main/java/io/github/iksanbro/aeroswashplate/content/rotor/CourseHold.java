@@ -32,10 +32,15 @@ public final class CourseHold {
     public static final double MOST_LEAN = Math.toRadians(25.0);
     private static final double LEAST_LEAN = Math.toRadians(10.0);
     /**
-     * The part of the weight that is carried at least, and what counts as carrying the craft before all of the rest may go to the side
+     * The part of what the rotors have to carry that they carry at least (rotors that lift nothing hold no craft upright), and what counts as
+     * carrying the craft before all of the rest may go to the side
      */
     private static final double LEAST_LIFT = 0.25;
     private static final double CARRIED = 1.05;
+    /**
+     * A craft that something else carries nearly all of is flown as if its rotors carried this much of its weight
+     */
+    private static final double LEAST_WEIGHT = 0.05;
     /**
      * How far ahead it leans [s], over how long it looks at how the force changes [s], and the fastest change that is not a new goal, for
      * the weight of the craft [1/s]
@@ -96,9 +101,19 @@ public final class CourseHold {
          */
         public double mostLean = MOST_LEAN;
         /**
+         * Which way across the ground nothing should push it, of length one, zero if there is no such way: how it leans there is not a matter of
+         * its course
+         */
+        public final Vector3d free = new Vector3d();
+        /**
          * False while it stands on the ground: it does not lean there
          */
         public boolean flies = true;
+        /**
+         * False if its weight is not a matter of who flies it: something else carries it then, or it is to sink. The rotors do not make up for what
+         * pushes it up or down and nobody tells about.
+         */
+        public boolean weighs = true;
     }
 
     private boolean going;
@@ -152,6 +167,7 @@ public final class CourseHold {
         wanted.sub(this.pushed);
         final double vertical = wanted.dot(up);
         final Vector3d asked = new Vector3d(wanted).fma(-vertical, up);
+        asked.fma(-asked.dot(craft.free), craft.free);
         if (this.going) {
             final Vector3d now = asked.sub(this.side, new Vector3d()).div(timeStep);
             final double fastest = FASTEST * weight;
@@ -169,9 +185,10 @@ public final class CourseHold {
             this.thrust = Math.max(0.0, Math.min(most, vertical));
             return;
         }
+        final double carries = this.carries(craft);
 
         // where the disks lift, against the mast
-        if (craft.lift.isFinite() && craft.lift.length() > LEAST_LIFT * weight) {
+        if (craft.lift.isFinite() && craft.lift.length() > LEAST_LIFT * carries) {
             final Vector3d lifted = craft.attitude.transformInverse(new Vector3d(craft.lift)).normalize();
             if (lifted.y > 0.5) {
                 final Vector3d now = new Vector3d(lifted.z, 0.0, -lifted.x);
@@ -183,8 +200,8 @@ public final class CourseHold {
         }
 
         asked.fma(AHEAD, this.change);
-        final double carried = Math.max(LEAST_LIFT * weight, Math.min(most, vertical));
-        final double room = Math.acos(Math.min(1.0, Math.min(carried, CARRIED * weight) / most));
+        final double carried = Math.max(LEAST_LIFT * carries, Math.min(most, vertical));
+        final double room = Math.acos(Math.min(1.0, Math.min(carried, CARRIED * carries) / most));
         this.lean = Math.min(craft.mostLean, Math.max(LEAST_LEAN, room));
         final double furthest = carried * Math.tan(this.lean);
         if (asked.length() > furthest) {
@@ -213,7 +230,22 @@ public final class CourseHold {
         }
         final double upright = craft.attitude.transform(pushes).dot(up);
         final double along = upright > 0.3 ? vertical / upright : wanted.dot(pushes);
-        this.thrust = Math.min(most, Math.max(LEAST_LIFT * weight, along));
+        this.thrust = Math.min(most, Math.max(this.least(craft), along));
+    }
+
+    /**
+     * @return what the rotors have to lift the craft with for it to keep its height: a balloon or levitite may carry a part of it [pN]
+     */
+    double carries(final Craft craft) {
+        final double rest = craft.others.dot(craft.up) + this.pushed.dot(craft.up) - (craft.weighs ? 0.0 : craft.weight);
+        return Math.max(LEAST_WEIGHT * craft.weight, rest < 0.0 ? -rest : 0.0);
+    }
+
+    /**
+     * @return the least its rotors lift in the air [pN]
+     */
+    double least(final Craft craft) {
+        return craft.weighs ? LEAST_LIFT * Math.min(craft.weight, this.carries(craft)) : 0.0;
     }
 
     /**
@@ -221,7 +253,8 @@ public final class CourseHold {
      */
     private void find(final Craft craft, final double timeStep) {
         if (!craft.flies) {
-            this.pushed.zero();
+            // (what it stands on pushes it: nobody knows what else does)
+            this.pushed.mul(Math.exp(-timeStep / Footing.LETS_GO));
         } else if (this.going) {
             final Vector3d now = craft.speed.sub(this.speed, new Vector3d()).mul(craft.mass / timeStep).sub(craft.lift).sub(craft.drag).sub(craft.others);
             if (now.isFinite()) {
@@ -239,7 +272,8 @@ public final class CourseHold {
         if (aside > MOST_ASIDE * craft.weight) {
             force.mul(MOST_ASIDE * craft.weight / aside);
         }
-        force.fma(Math.max(-MOST_UP * craft.weight, Math.min(MOST_UP * craft.weight, vertical)), craft.up);
+        final double most = craft.weighs ? MOST_UP * craft.weight : 0.0;
+        force.fma(Math.max(-most, Math.min(most, vertical)), craft.up);
     }
 
     /**
