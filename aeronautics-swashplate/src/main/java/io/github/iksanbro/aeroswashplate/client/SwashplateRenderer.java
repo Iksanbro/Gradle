@@ -23,7 +23,6 @@ import net.minecraft.core.Direction;
 import net.minecraft.world.phys.AABB;
 import org.joml.Vector3d;
 
-
 /**
  * The rings of the swashplate:
  * <ul>
@@ -248,7 +247,7 @@ public class SwashplateRenderer<T extends RingBlockEntity> implements BlockEntit
                 if (end.kind() != LinkEnd.Kind.RING || !end.id().equals(ring.linkPointId()) || Float.isNaN(end.azimuth())) {
                     continue;
                 }
-                final Vector3d direction = ring.ringDirection(end.azimuth() + twist);
+                final Vector3d direction = ring.ringDirection(ring.angleOf(end.azimuth(), twist));
                 final Vector3d ball = point(direction, RingBlockEntity.RING_RADIUS, t, ring.ringLift(direction, this.partialTicks) + ring.restOffset());
                 BoxDrawer.cube(consumer, pose, ball, 1.25 * PX, sprite, WHITE, light);
             }

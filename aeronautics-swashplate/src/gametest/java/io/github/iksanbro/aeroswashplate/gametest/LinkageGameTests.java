@@ -2107,6 +2107,7 @@ public final class LinkageGameTests {
         final BlockPos mountPos = upperPos.above();
         final int[] state = new int[1];
         final int[] timer = new int[1];
+        final int[] waited = new int[1];
         final double[][] angles = new double[4][];
         final java.util.UUID[] rotorId = new java.util.UUID[1];
         helper.onEachTick(() -> {
@@ -2134,9 +2135,12 @@ public final class LinkageGameTests {
                     timer[0] = 0;
                 }
                 case 1 -> {
-                    if (timer[0] == 80) {
-                        final RotorMountBlockEntity mount = (RotorMountBlockEntity) level.getBlockEntity(mountPos);
-                        helper.assertTrue(mount != null && mount.isAssembled() && mount.getHub() != null, "the mount should be assembled");
+                    final RotorMountBlockEntity mount = (RotorMountBlockEntity) level.getBlockEntity(mountPos);
+                    if (mount == null || !mount.isAssembled() || mount.getHub() == null) {
+                        // it takes a while until something happens in a chunk that was not there before
+                        timer[0] = 0;
+                        helper.assertTrue(++waited[0] < 400, "the mount should be assembled");
+                    } else if (timer[0] == 80) {
                         rotorId[0] = mount.getSubLevelID();
                         angles[0] = measuredAngles(mount.getHub());
                         AeroSwashplate.LOGGER.info("[gametest] unload: built {}", hinges(mount.getHub()));

@@ -21,14 +21,17 @@ import io.github.iksanbro.aeroswashplate.content.swashplate.InputRingBlock;
 import io.github.iksanbro.aeroswashplate.foundation.QuarterTurns;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
+import net.minecraft.core.Vec3i;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.nbt.CompoundTag;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.util.Mth;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.LeverBlock;
+import net.minecraft.world.level.block.Mirror;
 import net.minecraft.world.level.block.RotatedPillarBlock;
 import net.minecraft.world.level.block.Rotation;
 import net.minecraft.world.level.block.state.BlockState;
@@ -52,6 +55,7 @@ import java.util.Locale;
 public final class AnalogBearingGameTests {
     private static final String EMPTY = "empty";
     private static final String TALL = "tall";
+    private static final String FIELD = "field";
 
     private AnalogBearingGameTests() {
     }
@@ -496,7 +500,7 @@ public final class AnalogBearingGameTests {
      * A craft with a bearing on it and analog levers on the faces of the bearing, held in the air by its center of mass,
      * but free to turn every way
      */
-    private static final class Craft {
+    static final class Craft {
         final ServerLevel level;
         final ServerSubLevel body;
         final AnalogBearingBlockEntity bearing;
@@ -832,6 +836,88 @@ public final class AnalogBearingGameTests {
                 .thenExecuteAfter(60, () -> {
                     final AnalogBearingBlockEntity bearing = (AnalogBearingBlockEntity) level.getBlockEntity(placed[0]);
                     helper.assertTrue(Math.abs(bearing.standingAngle() + 90.0) < 0.5, "it should turn to the other side, " + bearing.standingAngle());
+                    // taken apart, the arm is on the craft again as it was built: from the front of the bearing towards the mark
+                    bearing.disassemble();
+                    final StringBuilder arm = new StringBuilder();
+                    for (int i = 0; i < 3; i++) {
+                        arm.append(level.getBlockState(placed[0].relative(rotation.rotate(facing)).relative(rotation.rotate(mark), i)).is(Blocks.IRON_BLOCK) ? "+" : "-");
+                    }
+                    AeroSwashplate.LOGGER.info("[gametest] analog put back {} {}/{}, taken apart: {}", rotation, facing, mark, arm);
+                    helper.assertTrue(arm.toString().equals("+++") && level.getBlockState(placed[0]).getBlock() instanceof AnalogBearingBlock && load[0].isRemoved(),
+                            "what was on it should be back where it was built, " + arm);
+                })
+                .thenSucceed();
+    }
+
+    @GameTest(template = FIELD, timeoutTicks = 400)
+    public static void analogSchematicsTurned(final GameTestHelper helper) {
+        schematics(helper, Direction.UP, Direction.WEST);
+    }
+
+    @GameTest(template = FIELD, timeoutTicks = 400)
+    public static void analogSchematicsOfALyingOneTurned(final GameTestHelper helper) {
+        schematics(helper, Direction.NORTH, Direction.UP);
+    }
+
+    /**
+     * Schematics of a bearing that stands in the world with something on it, placed turned. What is on the copies is only turned as a body,
+     * its blocks are not, and the bearings turn it by the same rules.
+     */
+    private static void schematics(final GameTestHelper helper, final Direction facing, final Direction mark) {
+        final ServerLevel level = helper.getLevel();
+        final BlockPos at = helper.absolutePos(new BlockPos(5, 7, 5));
+        final Vec3i[] shifts = {Vec3i.ZERO, new Vec3i(12, 0, 0), new Vec3i(12, 0, 12), new Vec3i(0, 0, 12)};
+        final Rotation[] rotations = {Rotation.NONE, Rotation.COUNTERCLOCKWISE_90, Rotation.CLOCKWISE_180, Rotation.CLOCKWISE_90};
+        helper.startSequence()
+                .thenExecuteAfter(2, () -> {
+                    level.setBlock(at, AnalogBearingBlock.withMark(AeroRegistry.COMPACT_ANALOG_BEARING.get().defaultBlockState(), facing, mark), 3);
+                    for (int i = 0; i < 3; i++) {
+                        level.setBlock(at.relative(facing).relative(mark, i), Blocks.IRON_BLOCK.defaultBlockState(), 3);
+                    }
+                    LinkageGameTests.glueBlocks(level, at.relative(facing), at.relative(facing).relative(mark, 2));
+                    final AnalogBearingBlockEntity bearing = (AnalogBearingBlockEntity) level.getBlockEntity(at);
+                    lever(level, at.relative(bearing.inputSide(0)), bearing.inputSide(0), 9);
+                    lever(level, at.relative(bearing.inputSide(1)), bearing.inputSide(1), 2);
+                })
+                .thenExecuteAfter(60, () -> {
+                    final AnalogBearingBlockEntity bearing = (AnalogBearingBlockEntity) level.getBlockEntity(at);
+                    helper.assertTrue(bearing.isAssembled() && Math.abs(bearing.standingAngle() - 42.0) < 0.5, "42 degrees before, " + bearing.standingAngle());
+                    final CompoundTag saved = Copies.saveBox(level, "analog_" + facing.getName(), at.offset(-4, -4, -4), at.offset(4, 4, 4), at);
+                    for (int turns = 1; turns < 4; turns++) {
+                        Copies.placeBox(level, saved, shifts[turns], turns, Mirror.NONE);
+                    }
+                })
+                .thenExecuteAfter(40, () -> {
+                    for (int i = 0; i < 4; i++) {
+                        final BlockPos pos = at.offset(shifts[i]);
+                        helper.assertTrue(level.getBlockEntity(pos) instanceof AnalogBearingBlockEntity, "there should be a bearing, " + level.getBlockState(pos));
+                        final AnalogBearingBlockEntity bearing = (AnalogBearingBlockEntity) level.getBlockEntity(pos);
+                        final BlockState state = bearing.getBlockState();
+                        AeroSwashplate.LOGGER.info(String.format(Locale.ROOT, "[gametest] analog schematic %s of %s/%s -> %s/%s: assembled %s, angle %.2f, signals %d/%d", rotations[i],
+                                facing, mark, state.getValue(AnalogBearingBlock.FACING), AnalogBearingBlock.mark(state), bearing.isAssembled(), bearing.standingAngle(),
+                                bearing.getSignal(0), bearing.getSignal(1)));
+                        helper.assertTrue(state.getValue(AnalogBearingBlock.FACING) == rotations[i].rotate(facing) && AnalogBearingBlock.mark(state) == rotations[i].rotate(mark),
+                                "the copy should be turned, " + state);
+                        helper.assertTrue(bearing.isAssembled() && Math.abs(bearing.standingAngle() - 42.0) < 0.5, "the copy should hold the angle, " + bearing.standingAngle());
+                        for (int port = 0; port < 2; port++) {
+                            lever(level, pos.relative(bearing.inputSide(port)), bearing.inputSide(port), port == 0 ? 0 : 15);
+                        }
+                    }
+                })
+                .thenExecuteAfter(60, () -> {
+                    for (int i = 0; i < 4; i++) {
+                        final BlockPos pos = at.offset(shifts[i]);
+                        final AnalogBearingBlockEntity bearing = (AnalogBearingBlockEntity) level.getBlockEntity(pos);
+                        final double angle = bearing.standingAngle();
+                        bearing.disassemble();
+                        final StringBuilder arm = new StringBuilder();
+                        for (int j = 0; j < 3; j++) {
+                            arm.append(level.getBlockState(pos.relative(rotations[i].rotate(facing)).relative(rotations[i].rotate(mark), j)).is(Blocks.IRON_BLOCK) ? "+" : "-");
+                        }
+                        AeroSwashplate.LOGGER.info(String.format(Locale.ROOT, "[gametest] analog schematic %s of %s/%s: turned to %.2f, taken apart: %s", rotations[i], facing, mark, angle, arm));
+                        helper.assertTrue(Math.abs(angle + 90.0) < 0.5, "the copy should turn to the other side, " + angle);
+                        helper.assertTrue(arm.toString().equals("+++"), "what was on the copy should be where it was built, " + arm);
+                    }
                 })
                 .thenSucceed();
     }
@@ -855,6 +941,7 @@ public final class AnalogBearingGameTests {
         final Direction mark = Direction.UP;
         final int[] state = new int[1];
         final int[] timer = new int[1];
+        final int[] waited = new int[1];
         final java.util.UUID[] loadId = new java.util.UUID[1];
         final StringBuilder first = new StringBuilder();
         final double[] range = {Double.POSITIVE_INFINITY, Double.NEGATIVE_INFINITY};
@@ -876,9 +963,13 @@ public final class AnalogBearingGameTests {
                     timer[0] = 0;
                 }
                 case 1 -> {
-                    if (timer[0] == 60) {
-                        final AnalogBearingBlockEntity bearing = (AnalogBearingBlockEntity) level.getBlockEntity(pos);
-                        helper.assertTrue(bearing.isAssembled() && Math.abs(bearing.standingAngle() - 60.0) < 0.5, "60 degrees before, " + bearing.standingAngle());
+                    final AnalogBearingBlockEntity bearing = (AnalogBearingBlockEntity) level.getBlockEntity(pos);
+                    if (!bearing.isAssembled()) {
+                        // it takes a while until something happens in a chunk that was not there before
+                        timer[0] = 0;
+                        helper.assertTrue(++waited[0] < 400, "the bearing should be assembled");
+                    } else if (timer[0] == 60) {
+                        helper.assertTrue(Math.abs(bearing.standingAngle() - 60.0) < 0.5, "60 degrees before, " + bearing.standingAngle());
                         loadId[0] = bearing.getSubLevelID();
                         level.setChunkForced(cx, cz, false);
                         state[0] = 2;
@@ -892,6 +983,7 @@ public final class AnalogBearingGameTests {
                         level.getChunk(cx, cz);
                         state[0] = 3;
                         timer[0] = 0;
+                        waited[0] = 0;
                     } else if (timer[0] > 400) {
                         helper.fail("the chunk with the bearing did not unload");
                     }
@@ -907,9 +999,12 @@ public final class AnalogBearingGameTests {
                         if (first.length() < 400) {
                             first.append(String.format(Locale.ROOT, " %d:%.2f", timer[0], angle));
                         }
+                    } else if (first.isEmpty()) {
+                        timer[0] = 0;
+                        helper.assertTrue(++waited[0] < 400, "the bearing should come back with its load");
                     }
                     if (timer[0] == 100) {
-                        AeroSwashplate.LOGGER.info(String.format(Locale.ROOT, "[gametest] analog unload: loaded again, %.2f..%.2f, signals %d/%d |%s", range[0], range[1],
+                        AeroSwashplate.LOGGER.info(String.format(Locale.ROOT, "[gametest] analog unload: loaded again after %d ticks, %.2f..%.2f, signals %d/%d |%s", waited[0], range[0], range[1],
                                 ((AnalogBearingBlockEntity) level.getBlockEntity(pos)).getSignal(0), ((AnalogBearingBlockEntity) level.getBlockEntity(pos)).getSignal(1), first));
                         helper.assertTrue(back, "the bearing should come back with its load");
                         helper.assertTrue(range[0] > 59.0 && range[1] < 61.0, "the arm should be held from the first tick, " + range[0] + ".." + range[1]);

@@ -64,7 +64,7 @@ public final class VisualCheck {
     /**
      * "flight": only the helicopter, "goggles": only what the goggles show, "signals": only what shows a signal, "computer": only the
      * helicopter on the flight control computer (with that mod), "autopilot": only the one that flies a route by itself (with that mod),
-     * "ponder": only the Ponder scenes
+     * "copies": only a craft and its copy, "ponder": only the Ponder scenes
      */
     private static final String PART = System.getProperty("aeroswashplate.visualCheck.part", "");
 
@@ -121,6 +121,14 @@ public final class VisualCheck {
             }
             return;
         }
+        if (copyTicks >= 0) {
+            CopyVisuals.tick(level, player, copyTicks);
+            if (++copyTicks > CopyVisuals.END) {
+                copyTicks = -1;
+                nextPart("copies");
+            }
+            return;
+        }
         if (flightTicks >= 0) {
             flight(level, player, flightTicks++);
             return;
@@ -133,6 +141,7 @@ public final class VisualCheck {
                 case "signals" -> signalTicks = 0;
                 case "computer" -> computerTicks = 0;
                 case "autopilot" -> autopilotTicks = 0;
+                case "copies" -> copyTicks = 0;
                 case "ponder" -> ponderTicks = 0;
                 default -> flightTicks = 0;
             }
@@ -242,6 +251,8 @@ public final class VisualCheck {
             computerTicks = 0;
         } else if (done.equals("computer")) {
             autopilotTicks = 0;
+        } else if (!done.equals("copies")) {
+            copyTicks = 0;
         } else {
             ponderTicks = 0;
         }
@@ -254,6 +265,7 @@ public final class VisualCheck {
     private static int signalTicks = -1;
     private static int computerTicks = -1;
     private static int autopilotTicks = -1;
+    private static int copyTicks = -1;
     private static final int FLIGHT_END = 502;
     private static int flightTicks = -1;
     private static @Nullable Helicopter heli;

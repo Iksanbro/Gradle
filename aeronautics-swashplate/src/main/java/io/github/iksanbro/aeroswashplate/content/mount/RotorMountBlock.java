@@ -5,11 +5,13 @@ import dev.ryanhcode.sable.api.block.BlockSubLevelCollisionShape;
 import dev.simulated_team.simulated.content.blocks.swivel_bearing.SwivelBearingBlock;
 import dev.simulated_team.simulated.content.blocks.swivel_bearing.SwivelBearingBlockEntity;
 import io.github.iksanbro.aeroswashplate.AeroRegistry;
+import io.github.iksanbro.aeroswashplate.content.linkage.MovingBlocks;
 import io.github.iksanbro.aeroswashplate.foundation.AeroBearing;
 import io.github.iksanbro.aeroswashplate.foundation.NoCogwheel;
 import net.createmod.catnip.math.VoxelShaper;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.item.context.BlockPlaceContext;
 import net.minecraft.world.level.BlockGetter;
 import net.minecraft.world.level.LevelReader;
@@ -55,6 +57,16 @@ public class RotorMountBlock extends SwivelBearingBlock implements AeroBearing, 
 
     private static VoxelShape shape(final BlockState state) {
         return state.getValue(ASSEMBLED) ? CORE.get(state.getValue(FACING)) : Shapes.block();
+    }
+
+    @Override
+    public void afterMove(final ServerLevel originLevel, final ServerLevel resultingLevel, final BlockState newState, final BlockPos oldPos,
+                          final BlockPos newPos) {
+        super.afterMove(originLevel, resultingLevel, newState, oldPos, newPos);
+        // (a craft that landed facing another way and is put back there)
+        if (resultingLevel.getBlockEntity(newPos) instanceof final RotorMountBlockEntity mount) {
+            mount.turn(MovingBlocks.turn());
+        }
     }
 
     @Override

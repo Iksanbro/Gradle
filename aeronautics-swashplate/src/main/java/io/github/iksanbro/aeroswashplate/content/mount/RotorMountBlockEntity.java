@@ -1,7 +1,9 @@
 package io.github.iksanbro.aeroswashplate.content.mount;
 
+import com.simibubi.create.api.contraption.transformable.TransformableBlockEntity;
 import com.simibubi.create.api.stress.BlockStressValues;
 import com.simibubi.create.content.contraptions.AssemblyException;
+import com.simibubi.create.content.contraptions.StructureTransform;
 import com.simibubi.create.content.contraptions.glue.SuperGlueEntity;
 import com.simibubi.create.content.kinetics.base.KineticBlockEntity;
 import com.simibubi.create.foundation.blockEntity.behaviour.BlockEntityBehaviour;
@@ -26,7 +28,9 @@ import dev.simulated_team.simulated.index.SimSoundEvents;
 import dev.simulated_team.simulated.util.SimAssemblyHelper;
 import io.github.iksanbro.aeroswashplate.AeroRegistry;
 import io.github.iksanbro.aeroswashplate.AeroSwashplate;
+import io.github.iksanbro.aeroswashplate.content.linkage.LinkConnectorBlockEntity;
 import io.github.iksanbro.aeroswashplate.content.rotor.RotorBlockEntity;
+import io.github.iksanbro.aeroswashplate.foundation.MastTurn;
 import io.github.iksanbro.aeroswashplate.foundation.PlateLinks;
 import io.github.iksanbro.aeroswashplate.mixin.SimAssemblyHelperInvoker;
 import io.github.iksanbro.aeroswashplate.mixin.SwivelBearingBlockEntityAccessor;
@@ -44,6 +48,7 @@ import net.minecraft.world.entity.Entity;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Rotation;
+import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.entity.BlockEntityType;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.AABB;
@@ -76,7 +81,7 @@ import java.util.UUID;
  * Internally it is a swivel bearing whose link plate, the {@link RotorMountHubBlock hub}, sits in the rotor at the place of
  * the mount itself, exactly like Simulated does it. What the blades do in the air is up to {@link RotorBlockEntity}.
  */
-public class RotorMountBlockEntity extends RotorBlockEntity {
+public class RotorMountBlockEntity extends RotorBlockEntity implements TransformableBlockEntity {
     /**
      * How fast the rotor follows a change of the shaft speed: from standstill to the speed of the shaft, or from that speed
      * to a stop, in this many ticks. A rotor that jumped to full speed in one tick would be yanked by its stiff servo, and
@@ -101,6 +106,10 @@ public class RotorMountBlockEntity extends RotorBlockEntity {
      * Just loaded: the servo goes on from where the rotor stands, see {@link #resumeServo}
      */
     private boolean resume;
+    /**
+     * Whether this block entity was loaded from saved data
+     */
+    private boolean loaded;
     /**
      * While the tooltip is put together, see {@link #getExtraKinetics}
      */
@@ -128,6 +137,17 @@ public class RotorMountBlockEntity extends RotorBlockEntity {
     }
 
     /**
+     * A schematic of a craft that stands in the world is turned: its rotors are bodies of their own and are not turned as blocks. (With
+     * bodies in it, it can not be mirrored.)
+     */
+    @Override
+    public void transform(final BlockEntity blockEntity, final StructureTransform transform) {
+        if (transform.rotationAxis == Direction.Axis.Y && transform.rotation != null) {
+            this.turn(transform.rotation);
+        }
+    }
+
+    /**
      * @return the hub of the assembled rotor, if it is loaded
      */
     public @Nullable RotorMountHubBlockEntity getHub() {
@@ -143,7 +163,8 @@ public class RotorMountBlockEntity extends RotorBlockEntity {
 
     @Override
     public void tick() {
-        if (this.level != null && !this.level.isClientSide && this.isAssembled()) {
+        if (this.level != null && !this.level.isClientSide && this.isAssembled()
+                && !PlateLinks.letGoOfForeignPlate(this, this.loaded)) {
             this.resumeServo();
         }
         super.tick();
@@ -196,7 +217,7 @@ public class RotorMountBlockEntity extends RotorBlockEntity {
      * times the thrust for a moment. A rotor that was just loaded goes on from the angle it stands at.
      */
     private void resumeServo() {
-        final double angle = this.rotorAngleDegrees();
+        final double angle = this.rotorAngleDegrees() + this.jointOffset();
         if (Double.isNaN(angle)) {
             return;
         }
@@ -269,8 +290,9 @@ public class RotorMountBlockEntity extends RotorBlockEntity {
         final Direction facing = this.getBlockState().getValue(SwivelBearingBlock.FACING);
         final Quaterniond relative = new Quaterniond(body.logicalPose().orientation()).conjugate()
                 .mul(rotor.logicalPose().orientation());
-        final double along = relative.x * facing.getStepX() + relative.y * facing.getStepY() + relative.z * facing.getStepZ();
-        twistOut.fromAxisAngleRad(facing.getStepX(), facing.getStepY(), facing.getStepZ(), 2.0 * Math.atan2(along, relative.w));
+        final Vector3d axis = new Vector3d(facing.getStepX(), facing.getStepY(), facing.getStepZ());
+        final Quaterniond turn = this.mastTurn();
+        twistOut.fromAxisAngleRad(axis.x, axis.y, axis.z, MastTurn.angle(relative, turn, axis)).mul(turn);
         // the hub turns inside the mount: the middle of the hub (in the rotor) is the middle of this block
         rotorCenterOut.set(plate.getX() + 0.5, plate.getY() + 0.5, plate.getZ() + 0.5);
         final BlockPos pos = this.getBlockPos();
@@ -433,6 +455,7 @@ public class RotorMountBlockEntity extends RotorBlockEntity {
     protected void read(final CompoundTag tag, final HolderLookup.Provider registries, final boolean clientPacket) {
         super.read(tag, registries, clientPacket);
         if (!clientPacket) {
+            this.loaded = true;
             // a rotor loaded at speed keeps that speed
             this.rotorSpeed = tag.getDouble("RotorSpeed");
             if (tag.contains("ServoLag")) {
@@ -489,7 +512,16 @@ public class RotorMountBlockEntity extends RotorBlockEntity {
             return;
         }
         this.leaveSharedGlue(plans);
+        for (final BladePlan plan : plans) {
+            for (final BlockPos block : plan.blocks()) {
+                if (level.getBlockEntity(block) instanceof final LinkConnectorBlockEntity connector) {
+                    // the last moment to see what is where: from now on the links go by ids
+                    connector.settle();
+                }
+            }
+        }
 
+        this.forgetTurns();
         // the hub alone becomes the rotor (Simulated does the same for a swivel bearing with nothing attached)
         final ServerSubLevelContainer container = SubLevelContainer.getContainer(level);
         if (container == null) {
@@ -612,13 +644,7 @@ public class RotorMountBlockEntity extends RotorBlockEntity {
         }
 
         final Direction side = plan.side();
-        final double half = 0.5;
-        final Vector3d rotorAnchor = new Vector3d(hubCenter.getX() + 0.5 + side.getStepX() * half,
-                hubCenter.getY() + 0.5 + side.getStepY() * half, hubCenter.getZ() + 0.5 + side.getStepZ() * half);
-        final BlockPos pos = this.getBlockPos();
-        final Vector3d bladeAnchor = new Vector3d(pos.getX() + offset.getX() + 0.5 + side.getStepX() * half,
-                pos.getY() + offset.getY() + 0.5 + side.getStepY() * half, pos.getZ() + offset.getZ() + 0.5 + side.getStepZ() * half);
-        return new BladeHinge(side, blade.getUniqueId(), rotorAnchor, bladeAnchor, pos.relative(side).offset(offset));
+        return new BladeHinge(side, blade.getUniqueId(), hubCenter, this.getBlockPos().relative(side).offset(offset));
     }
 
     @Override
@@ -627,17 +653,19 @@ public class RotorMountBlockEntity extends RotorBlockEntity {
             return;
         }
         // the blades go back to their sides first, then the hub goes back into the mount
+        final Rotation turned = this.turnedSinceAssembly();
         final RotorMountHubBlockEntity hub = this.getHub();
         if (hub != null) {
             final SubLevelContainer container = SubLevelContainer.getContainer(level);
             for (final BladeHinge hinge : hub.takeHinges()) {
                 final SubLevel blade = container != null ? container.getSubLevel(hinge.blade) : null;
                 if (blade != null && !blade.isRemoved()) {
-                    SimAssemblyHelper.disassembleSubLevel(level, blade, hinge.bladeHome, this.getBlockPos().relative(hinge.side),
-                            Rotation.NONE, false);
+                    SimAssemblyHelper.disassembleSubLevel(level, blade, hinge.bladeHome,
+                            this.getBlockPos().relative(turned.rotate(hinge.side)), turned, false);
                 }
             }
         }
         super.disassemble();
+        this.forgetTurns();
     }
 }

@@ -7,20 +7,24 @@ import com.simibubi.create.content.contraptions.StructureTransform;
 import com.simibubi.create.content.schematics.requirement.ItemRequirement;
 import com.simibubi.create.foundation.blockEntity.SmartBlockEntity;
 import com.simibubi.create.foundation.blockEntity.behaviour.BlockEntityBehaviour;
+import dev.ryanhcode.sable.Sable;
 import io.github.iksanbro.aeroswashplate.AeroRegistry;
 import io.github.iksanbro.aeroswashplate.AeroSwashplate;
-import net.minecraft.ChatFormatting;
-import net.minecraft.network.chat.Component;
 import io.github.iksanbro.aeroswashplate.content.swashplate.RingBlockEntity;
+import io.github.iksanbro.aeroswashplate.foundation.Blueprints;
+import io.github.iksanbro.aeroswashplate.foundation.CopyMap;
+import net.minecraft.ChatFormatting;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.HolderLookup;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.Tag;
+import net.minecraft.network.chat.Component;
 import net.minecraft.world.Containers;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.Rotation;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.entity.BlockEntityType;
 import net.minecraft.world.level.block.state.BlockState;
@@ -41,6 +45,14 @@ public class LinkConnectorBlockEntity extends SmartBlockEntity
      * The ball of the joint sits this far out of the face the connector is mounted on [blocks]
      */
     public static final double BALL_HEIGHT = 4.5 / 16.0;
+    /**
+     * The item of a link in the data of a blueprint
+     */
+    private static final String ITEM = "Item";
+    /**
+     * No link on one body goes further than this [blocks]: the ends were on different bodies
+     */
+    private static final double LONGEST_OFFSET = LinkManager.MAX_LENGTH + 2.0;
 
     private UUID id = UUID.randomUUID();
     private final List<Link> links = new ArrayList<>();
@@ -136,24 +148,101 @@ public class LinkConnectorBlockEntity extends SmartBlockEntity
         if (!level.isClientSide && known != null && !known.equals(this.worldPosition) && level.isLoaded(known)
                 && level.getBlockEntity(known) instanceof final LinkConnectorBlockEntity other && other != this
                 && other.id.equals(this.id)) {
-            final UUID old = this.id;
             this.id = UUID.randomUUID();
-            this.renamePartners(old);
             this.notifyUpdate();
         }
         LinkRegistry.put(level, this.id, this.worldPosition);
         LinkRegistry.addConnector(this);
         this.registered = true;
+        this.settle();
     }
 
     /**
-     * Partners next to us (same frame) still know our old id.
+     * Makes sure that the links to what is on the same body (or like this connector in the world) name what is there. In a copy of a
+     * craft they came with the ids of the original, and once the rotor is assembled the id is all that is left to go by: the links would
+     * lead to the original.
      */
-    private void renamePartners(final UUID oldId) {
-        for (final Link link : this.links) {
-            if (link.other().kind() == LinkEnd.Kind.CONNECTOR
-                    && this.resolve(link) instanceof final LinkConnectorBlockEntity partner) {
-                partner.replaceLinkEnd(link.linkId(), end -> end.withId(this.id));
+    public void settle() {
+        final Level level = this.getLevel();
+        if (level == null || level.isClientSide) {
+            return;
+        }
+        for (final Link link : List.copyOf(this.links)) {
+            final BlockEntity inPlace = this.inPlace(link);
+            if (inPlace != null && this.isMeant(link, inPlace)) {
+                this.join(link, inPlace, link.other().offset());
+            } else if (!this.findTurned(link)) {
+                final BlockEntity partner = this.resolve(link);
+                if (partner != null && partner == inPlace) {
+                    this.join(link, partner, link.other().offset());
+                } else if (link.other().offset().distSqr(BlockPos.ZERO) > LONGEST_OFFSET * LONGEST_OFFSET) {
+                    this.findPlace(link, partner);
+                }
+            }
+        }
+        this.findLostAzimuths();
+    }
+
+    /**
+     * A copy that was turned by a tool that does not turn the links with it (the structure block, for one): what the link ends on is a
+     * quarter turn or more away from where it was.
+     */
+    private boolean findTurned(final Link link) {
+        final LinkEnd end = link.other();
+        for (final Rotation rotation : List.of(Rotation.CLOCKWISE_90, Rotation.CLOCKWISE_180, Rotation.COUNTERCLOCKWISE_90)) {
+            final BlockPos offset = end.offset().rotate(rotation);
+            final BlockEntity turned = offset.equals(end.offset()) ? null : this.inPlace(link.withOther(
+                    new LinkEnd(end.kind(), end.id(), offset, end.azimuth())));
+            if (turned != null && this.isMeant(link, turned)) {
+                this.replaceLinkEnd(link.linkId(), e -> e.withAzimuth(e.kind() == LinkEnd.Kind.RING ? Float.NaN : e.azimuth()));
+                this.join(link, turned, offset);
+                if (turned instanceof final LinkConnectorBlockEntity partner) {
+                    partner.join(partner.link(link.linkId()), this, BlockPos.ZERO.subtract(offset));
+                }
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * A link that was made while the rotor was assembled does not know where its ends were on the same body. Once they are on one again it
+     * can be noted, for a copy of the craft to go by.
+     *
+     * @param partner what the link ends on, by its id
+     */
+    private void findPlace(final Link link, @Nullable final BlockEntity partner) {
+        if (partner != null && this.isOnSameBody(partner.getBlockPos())) {
+            this.join(link, partner, partner.getBlockPos().subtract(this.worldPosition));
+            if (partner instanceof final LinkConnectorBlockEntity connector) {
+                connector.join(connector.link(link.linkId()), this, this.worldPosition.subtract(partner.getBlockPos()));
+            }
+        } else if (link.other().kind() == LinkEnd.Kind.RING) {
+            // a copy that was made before that: its ring took a new id, but remembers the old one
+            for (final RingBlockEntity ring : LinkRegistry.rings(this.getLevel())) {
+                if (link.other().id().equals(ring.formerLinkPointId()) && this.isOnSameBody(ring.getBlockPos())
+                        && LinkManager.isWithinReach(this, ring)) {
+                    this.join(link, ring, ring.getBlockPos().subtract(this.worldPosition));
+                    return;
+                }
+            }
+        }
+    }
+
+    /**
+     * Notes what a link ends on, on both ends.
+     *
+     * @param offset where that is from here, if both were on the same body
+     */
+    public void join(final Link link, final BlockEntity partner, final BlockPos offset) {
+        final UUID partnerId = ((LinkPoint) partner).linkPointId();
+        if (!partnerId.equals(link.other().id()) || !offset.equals(link.other().offset())) {
+            this.replaceLinkEnd(link.linkId(), end -> new LinkEnd(end.kind(), partnerId, offset, end.azimuth()));
+        }
+        if (partner instanceof final LinkConnectorBlockEntity connector) {
+            final Link back = connector.link(link.linkId());
+            if (back != null && !this.id.equals(back.other().id())) {
+                connector.replaceLinkEnd(link.linkId(), end -> end.withId(this.id));
             }
         }
     }
@@ -183,51 +272,78 @@ public class LinkConnectorBlockEntity extends SmartBlockEntity
     }
 
     /**
-     * Finds the block entity at the far end of a link: at its last known place, else by its id.
+     * Finds the block entity at the far end of a link: at its place on the same body, else (the rotor is assembled) by its id.
      */
     public @Nullable BlockEntity resolve(final Link link) {
         final Level level = this.getLevel();
         if (level == null) {
             return null;
         }
-        final LinkEnd end = link.other();
-        final BlockPos guess = this.worldPosition.offset(end.offset());
-        if (level.isLoaded(guess)) {
-            final BlockEntity blockEntity = level.getBlockEntity(guess);
-            if (blockEntity instanceof final LinkPoint point && point.linkPointId().equals(end.id())) {
-                return blockEntity;
-            }
-            // a copy of a structure (a schematic): the partner is where it should be and links back to us
-            if (end.kind() == LinkEnd.Kind.CONNECTOR && blockEntity instanceof final LinkConnectorBlockEntity partner
-                    && partner.hasLink(link.linkId())) {
-                return blockEntity;
-            }
-            // a copy of a ring, which took a new id
-            if (end.kind() == LinkEnd.Kind.RING && blockEntity instanceof final RingBlockEntity ring
-                    && end.id().equals(ring.formerLinkPointId())) {
-                if (!level.isClientSide) {
-                    this.replaceLinkEnd(link.linkId(), e -> e.withId(ring.linkPointId()));
-                }
-                return blockEntity;
-            }
+        final BlockEntity inPlace = this.inPlace(link);
+        if (inPlace != null && this.isMeant(link, inPlace)) {
+            return inPlace;
         }
+        final LinkEnd end = link.other();
         final BlockPos known = LinkRegistry.get(level, end.id());
-        if (known != null && level.isLoaded(known)) {
-            final BlockEntity blockEntity = level.getBlockEntity(known);
-            if (blockEntity instanceof final LinkPoint point && point.linkPointId().equals(end.id())) {
-                return blockEntity;
+        BlockEntity named = known != null && level.isLoaded(known) ? level.getBlockEntity(known) : null;
+        if (!(named instanceof final LinkPoint point) || !point.linkPointId().equals(end.id())
+                || named instanceof final LinkConnectorBlockEntity partner && !partner.isLinkedBy(link.linkId(), this.id)
+                || !LinkManager.isWithinReach(this, named)) {
+            // (gone, or it belongs to the original of the craft this one is a copy of)
+            named = null;
+        }
+        return inPlace != null && (named == null || !this.isOnSameBody(named.getBlockPos())) ? inPlace : named;
+    }
+
+    /**
+     * @return what is where a link ended the last time both ends were on the same body (or in the world), if they still are and a link
+     * can end on it
+     */
+    private @Nullable BlockEntity inPlace(final Link link) {
+        final LinkEnd end = link.other();
+        final BlockPos there = this.worldPosition.offset(end.offset());
+        if (this.level == null || !this.level.isLoaded(there)) {
+            return null;
+        }
+        final BlockEntity blockEntity = this.level.getBlockEntity(there);
+        final boolean fits = end.kind() == LinkEnd.Kind.RING ? blockEntity instanceof RingBlockEntity
+                : blockEntity != this && blockEntity instanceof final LinkConnectorBlockEntity partner && partner.hasLink(link.linkId());
+        return fits && (((LinkPoint) blockEntity).linkPointId().equals(end.id()) || this.isOnSameBody(there)) ? blockEntity : null;
+    }
+
+    /**
+     * @param there what is {@link #inPlace}
+     * @return whether that is surely what the link ends on, whatever has its id: a copy of a craft brings the ids of the original along
+     */
+    private boolean isMeant(final Link link, final BlockEntity there) {
+        return !(there instanceof final RingBlockEntity ring) || link.other().id().equals(ring.linkPointId())
+                || link.other().id().equals(ring.formerLinkPointId());
+    }
+
+    /**
+     * @return whether this connector knows the link and that it ends on {@code other}
+     */
+    private boolean isLinkedBy(final UUID linkId, final UUID other) {
+        final Link link = this.link(linkId);
+        return link != null && link.other().id().equals(other);
+    }
+
+    private boolean isOnSameBody(final BlockPos pos) {
+        return this.level != null && this.level.isLoaded(pos)
+                && Sable.HELPER.getContaining(this.level, pos) == Sable.HELPER.getContaining(this.level, this.worldPosition);
+    }
+
+    public @Nullable Link link(final UUID linkId) {
+        for (final Link link : this.links) {
+            if (link.linkId().equals(linkId)) {
+                return link;
             }
         }
         return null;
     }
 
     public boolean hasLink(final UUID linkId) {
-        for (final Link link : this.links) {
-            if (link.linkId().equals(linkId)) {
-                return true;
-            }
-        }
-        return false;
+        return this.link(linkId) != null;
     }
 
     void addLink(final Link link) {
@@ -325,15 +441,59 @@ public class LinkConnectorBlockEntity extends SmartBlockEntity
     protected void write(final CompoundTag tag, final HolderLookup.Provider registries, final boolean clientPacket) {
         super.write(tag, registries, clientPacket);
         tag.putUUID("LinkPointId", this.id);
+        final boolean intoBlueprint = !clientPacket && Blueprints.saving() != null;
         final ListTag list = new ListTag();
         for (final Link link : this.links) {
-            list.add(link.save());
+            if (intoBlueprint && this.staysBehind(link)) {
+                continue;
+            }
+            final CompoundTag saved = link.save();
+            if (intoBlueprint && link.owner()) {
+                saved.put(ITEM, itemOfLink());
+            }
+            list.add(saved);
         }
         tag.put("Links", list);
     }
 
+    /**
+     * @return whether only one end of a link goes into the blueprint that is made: then the link does not
+     */
+    private boolean staysBehind(final Link link) {
+        final BlockEntity partner = this.resolve(link);
+        return partner != null && partner.getLevel() != null && !Blueprints.comesAlong(partner.getLevel(), partner.getBlockPos());
+    }
+
+    /**
+     * The item of a link, for the tools that look for items in the data of a blueprint to tell what it costs. (Create asks
+     * {@link #getRequiredItems}.)
+     */
+    private static CompoundTag itemOfLink() {
+        final CompoundTag item = new CompoundTag();
+        item.putString("id", AeroRegistry.LINK_ITEM.getId().toString());
+        item.putInt("count", 1);
+        return item;
+    }
+
+    /**
+     * Gives the data of a connector that is copied its own ids, the same ones its partners get.
+     *
+     * @return the same data
+     */
+    public static CompoundTag copied(final CompoundTag tag, final CopyMap copy) {
+        copy.rename(tag, "LinkPointId");
+        for (final Tag element : tag.getList("Links", Tag.TAG_COMPOUND)) {
+            final CompoundTag link = (CompoundTag) element;
+            copy.rename(link, "LinkId");
+            copy.rename(link.getCompound("Other"), "Id");
+        }
+        return tag;
+    }
+
     @Override
-    protected void read(final CompoundTag tag, final HolderLookup.Provider registries, final boolean clientPacket) {
+    protected void read(final CompoundTag saved, final HolderLookup.Provider registries, final boolean clientPacket) {
+        final CopyMap copy = clientPacket ? null : Blueprints.placing();
+        final CompoundTag tag = copy != null ? copied(saved.copy(), copy) : saved;
         super.read(tag, registries, clientPacket);
         if (tag.hasUUID("LinkPointId")) {
             final UUID read = tag.getUUID("LinkPointId");

@@ -34,6 +34,7 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.MutableComponent;
 import net.minecraft.util.Mth;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.Rotation;
 import net.minecraft.world.level.block.entity.BlockEntityType;
 import net.minecraft.world.level.block.state.BlockState;
 import org.jetbrains.annotations.Nullable;
@@ -83,6 +84,10 @@ public class AnalogBearingBlockEntity extends SwivelBearingBlockEntity implement
     private final EarlyTicks earlyTicks = new EarlyTicks();
     private int settleTicks;
     /**
+     * Whether this block entity was loaded from saved data
+     */
+    private boolean loaded;
+    /**
      * The redstone signals: of the face that turns the plate by a positive angle, of the opposite one
      */
     private final int[] signals = new int[2];
@@ -105,6 +110,10 @@ public class AnalogBearingBlockEntity extends SwivelBearingBlockEntity implement
     private @Nullable Direction plateMark;
     private @Nullable UUID markedLoad;
     private @Nullable BlockPos markedPlate;
+    /**
+     * How what is on the bearing is turned when it goes back to its place, see {@link #turnOfLoad}
+     */
+    private Rotation turnOfLoad = Rotation.NONE;
     /**
      * While the tooltip is put together, see {@link #getExtraKinetics}
      */
@@ -273,6 +282,7 @@ public class AnalogBearingBlockEntity extends SwivelBearingBlockEntity implement
             return;
         }
 
+        PlateLinks.letGoOfForeignPlate(this, this.loaded);
         final boolean redstoneChanged = this.readSignals(level);
         if (this.tickControllers(level.getGameTime(), redstoneChanged)) {
             this.setChanged();
@@ -389,8 +399,8 @@ public class AnalogBearingBlockEntity extends SwivelBearingBlockEntity implement
         this.followPlate(plate);
         final Direction facing = this.facing();
         final Direction plateFacing = plate.getValue(SwivelBearingPlateBlock.FACING);
-        return 90.0 * (QuarterTurns.between(facing, jointZero(facing), AnalogBearingBlock.mark(this.getBlockState()))
-                - QuarterTurns.between(plateFacing, jointZero(plateFacing), this.plateMark));
+        return 90.0 * (QuarterTurns.between(facing, QuarterTurns.jointZero(facing), AnalogBearingBlock.mark(this.getBlockState()))
+                - QuarterTurns.between(plateFacing, QuarterTurns.jointZero(plateFacing), this.plateMark));
     }
 
     private @Nullable BlockState plateState() {
@@ -399,18 +409,6 @@ public class AnalogBearingBlockEntity extends SwivelBearingBlockEntity implement
         }
         final BlockState state = this.level.getBlockState(this.getPlatePos());
         return state.getBlock() instanceof SwivelBearingPlateBlock ? state : null;
-    }
-
-    /**
-     * @return the direction Sable's physics engine measures the angle of a joint from, on a block facing that way (it
-     * completes the axis of the joint to a frame of three axes: this is the second one)
-     */
-    private static Direction jointZero(final Direction facing) {
-        return switch (facing) {
-            case EAST -> Direction.NORTH;
-            case WEST -> Direction.SOUTH;
-            default -> Direction.EAST;
-        };
     }
 
     /**
@@ -443,6 +441,37 @@ public class AnalogBearingBlockEntity extends SwivelBearingBlockEntity implement
         this.markedPlate = this.getPlatePos();
         this.setChanged();
         this.sendData();
+    }
+
+    @Override
+    public void disassemble() {
+        this.turnOfLoad = this.findTurnOfLoad();
+        super.disassemble();
+    }
+
+    /**
+     * @return the turn that brings the mark of the plate back to the rest mark, in quarter turns of the blocks: what is on the bearing was
+     * not turned when the blocks of the craft were
+     */
+    private Rotation findTurnOfLoad() {
+        final BlockState plate = this.plateState();
+        if (plate != null) {
+            this.followPlate(plate);
+            for (final Rotation rotation : Rotation.values()) {
+                if (rotation.rotate(plate.getValue(SwivelBearingPlateBlock.FACING)) == this.facing()
+                        && rotation.rotate(this.plateMark) == AnalogBearingBlock.mark(this.getBlockState())) {
+                    return rotation;
+                }
+            }
+        }
+        return Rotation.NONE;
+    }
+
+    /**
+     * Asked for when the plate is already gone.
+     */
+    public Rotation turnOfLoad() {
+        return this.turnOfLoad;
     }
 
     private static Vector3d vector(final Direction direction) {
@@ -588,6 +617,7 @@ public class AnalogBearingBlockEntity extends SwivelBearingBlockEntity implement
         this.markedPlate = NbtUtils.readBlockPos(tag, "MarkedPlate").orElse(null);
         if (!clientPacket) {
             this.settleTicks = SETTLE_TICKS;
+            this.loaded = true;
         }
     }
 }

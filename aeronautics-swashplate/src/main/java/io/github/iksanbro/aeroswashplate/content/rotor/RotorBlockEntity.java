@@ -13,6 +13,7 @@ import dev.ryanhcode.sable.sublevel.ServerSubLevel;
 import dev.ryanhcode.sable.sublevel.SubLevel;
 import dev.simulated_team.simulated.content.blocks.swivel_bearing.SwivelBearingBlock;
 import dev.simulated_team.simulated.content.blocks.swivel_bearing.SwivelBearingBlockEntity;
+import dev.simulated_team.simulated.content.blocks.swivel_bearing.link_block.SwivelBearingPlateBlock;
 import io.github.iksanbro.aeroswashplate.AeroConfig;
 import io.github.iksanbro.aeroswashplate.AeroSwashplate;
 import io.github.iksanbro.aeroswashplate.content.mount.RotorMountBlockEntity;
@@ -21,7 +22,9 @@ import io.github.iksanbro.aeroswashplate.content.swashplate.RingStack;
 import io.github.iksanbro.aeroswashplate.content.swashplate.SwashplateBlockEntity;
 import io.github.iksanbro.aeroswashplate.content.swashplate.UpperRingBlockEntity;
 import io.github.iksanbro.aeroswashplate.foundation.EarlyTicks;
+import io.github.iksanbro.aeroswashplate.foundation.MastTurn;
 import io.github.iksanbro.aeroswashplate.foundation.PlateLinks;
+import io.github.iksanbro.aeroswashplate.foundation.QuarterTurns;
 import io.github.iksanbro.aeroswashplate.mixin.SwivelBearingBlockEntityAccessor;
 import net.minecraft.ChatFormatting;
 import net.minecraft.core.BlockPos;
@@ -35,6 +38,7 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.tags.TagKey;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.Rotation;
 import net.minecraft.world.level.block.entity.BlockEntityType;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.Vec3;
@@ -277,6 +281,10 @@ public abstract class RotorBlockEntity extends SwivelBearingBlockEntity {
     private final Vector3d frameCraftCenter = new Vector3d();
     private final Vector3d idealBladeAnchor = new Vector3d();
     private final Quaterniond idealRotation = new Quaterniond();
+    /**
+     * How the blocks of the craft were turned since the rotor was assembled, see {@link #turnedSinceAssembly}
+     */
+    private Rotation turned = Rotation.NONE;
 
     /**
      * Sails that work as blades of a rotor: Simulated's symmetric sails (tag {@code aeroswashplate:blade_sails})
@@ -496,9 +504,81 @@ public abstract class RotorBlockEntity extends SwivelBearingBlockEntity {
         final SubLevel body = Sable.HELPER.getContaining(this);
         final Quaterniond relative = body != null ? new Quaterniond(body.logicalPose().orientation()).conjugate() : new Quaterniond();
         relative.mul(rotor.logicalPose().orientation());
+        return Math.toDegrees(MastTurn.angle(relative, this.mastTurn(), vector(this.getBlockState().getValue(SwivelBearingBlock.FACING))));
+    }
+
+    /**
+     * @return the way the hub faces among the blocks of the rotor: as this block did when the rotor was assembled. It is another one if
+     * the blocks of the craft were turned since, see {@link MastTurn}.
+     */
+    public final Direction getHubFacing() {
         final Direction facing = this.getBlockState().getValue(SwivelBearingBlock.FACING);
-        final double along = relative.x * facing.getStepX() + relative.y * facing.getStepY() + relative.z * facing.getStepZ();
-        return Math.toDegrees(2.0 * Math.atan2(along, relative.w));
+        final BlockPos plate = this.getPlatePos();
+        if (this.level == null || plate == null || !this.isAssembled()) {
+            return facing;
+        }
+        final BlockState hub = this.level.getBlockState(plate);
+        return hub.getBlock() instanceof SwivelBearingPlateBlock ? hub.getValue(SwivelBearingPlateBlock.FACING) : facing;
+    }
+
+    /**
+     * @return what takes a direction among the blocks of the rotor to the one among those of the craft, with the rotor at angle 0 (see
+     * {@link MastTurn})
+     */
+    public final Quaterniond mastTurn() {
+        return MastTurn.between(vector(this.getHubFacing()), vector(this.getBlockState().getValue(SwivelBearingBlock.FACING)));
+    }
+
+    /**
+     * @return how the blocks of the craft were turned since the rotor was assembled. It goes back between them turned the same way.
+     */
+    public final Rotation turnedSinceAssembly() {
+        final Direction facing = this.getBlockState().getValue(SwivelBearingBlock.FACING);
+        final Direction hub = this.getHubFacing();
+        if (facing.getAxis().isHorizontal() && hub.getAxis().isHorizontal()) {
+            for (final Rotation rotation : Rotation.values()) {
+                if (rotation.rotate(hub) == facing) {
+                    return rotation;
+                }
+            }
+        }
+        // (an upright mast faces the same way after every turn)
+        return this.turned;
+    }
+
+    /**
+     * The blocks of the craft were turned, the rotor stays as it is (or is turned as a body).
+     */
+    public final void turn(final Rotation rotation) {
+        this.turned = this.isAssembled() ? this.turned.getRotated(rotation) : Rotation.NONE;
+        this.setChanged();
+    }
+
+    /**
+     * The rotor was assembled or taken apart: its blocks face the same way as those of the craft.
+     */
+    protected final void forgetTurns() {
+        this.turned = Rotation.NONE;
+    }
+
+    /**
+     * The joint measures its angle between a direction on the bearing and one on the hub that only depend on where the two face.
+     *
+     * @return the angle of the joint with the rotor at angle 0 [deg]
+     */
+    protected final double jointOffset() {
+        final Direction facing = this.getBlockState().getValue(SwivelBearingBlock.FACING);
+        final Direction hub = this.getHubFacing();
+        if (facing == hub) {
+            return 0.0;
+        }
+        // (up stays up when blocks are turned)
+        return 90.0 * (QuarterTurns.between(facing, QuarterTurns.jointZero(facing), Direction.UP)
+                - QuarterTurns.between(hub, QuarterTurns.jointZero(hub), Direction.UP));
+    }
+
+    private static Vector3d vector(final Direction direction) {
+        return new Vector3d(direction.getStepX(), direction.getStepY(), direction.getStepZ());
     }
 
     /**
@@ -1593,6 +1673,9 @@ public abstract class RotorBlockEntity extends SwivelBearingBlockEntity {
     @Override
     protected void write(final CompoundTag compound, final HolderLookup.Provider registries, final boolean clientPacket) {
         super.write(compound, registries, clientPacket);
+        if (!clientPacket && this.turned != Rotation.NONE) {
+            compound.putInt("TurnedSinceAssembly", this.turned.ordinal());
+        }
         if (clientPacket) {
             compound.putFloat("RotorThrust", this.displayThrust);
             compound.putInt("RotorElements", this.displayElements);
@@ -1610,6 +1693,7 @@ public abstract class RotorBlockEntity extends SwivelBearingBlockEntity {
     protected void read(final CompoundTag compound, final HolderLookup.Provider registries, final boolean clientPacket) {
         super.read(compound, registries, clientPacket);
         if (!clientPacket) {
+            this.turned = Rotation.values()[compound.getInt("TurnedSinceAssembly") & 3];
             // Within a tick the servo goal moves from the target of the last tick to this one. Simulated does not save
             // the last one: loaded, it was 0 until the bearing ticked, and a rotor whose hub reached the physics before
             // that was yanked to 0 and back within a step. A light hub on a stiff servo spun off at hundreds of radians

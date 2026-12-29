@@ -1,8 +1,13 @@
 package io.github.iksanbro.aeroswashplate.content.swashplate;
 
 import io.github.iksanbro.aeroswashplate.AeroRegistry;
+import io.github.iksanbro.aeroswashplate.content.linkage.MovingBlocks;
+import net.minecraft.core.BlockPos;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.Rotation;
 import net.minecraft.world.level.block.entity.BlockEntityType;
+import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.shapes.Shapes;
 import net.minecraft.world.phys.shapes.VoxelShape;
 
@@ -19,6 +24,18 @@ public class SwashplateBlock extends AbstractRingBlock<SwashplateBlockEntity> {
 
     public SwashplateBlock(final Properties properties) {
         super(properties, SHAPE);
+    }
+
+    /**
+     * The state of this block does not tell on which side a frequency is (on an upright mast it is the same all around): what is kept
+     * per side turns with the craft here.
+     */
+    @Override
+    public void afterMove(final ServerLevel oldLevel, final ServerLevel newLevel, final BlockState state,
+                          final BlockPos oldPos, final BlockPos newPos) {
+        super.afterMove(oldLevel, newLevel, state, oldPos, newPos);
+        final Rotation turn = MovingBlocks.turn();
+        this.withBlockEntityDo(newLevel, newPos, ring -> ring.turn(turn::rotate));
     }
 
     @Override

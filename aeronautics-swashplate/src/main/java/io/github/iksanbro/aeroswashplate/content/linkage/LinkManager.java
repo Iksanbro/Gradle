@@ -25,6 +25,11 @@ public final class LinkManager {
      */
     public static final double MAX_LENGTH = 3.0;
     /**
+     * How far apart the ends of a link can get, with everything that moves [blocks]. What is further away is not what the link ends on:
+     * the blade came off its rotor and lies somewhere, or it is a copy that knows the ring of the original by its id.
+     */
+    private static final double REACH = MAX_LENGTH + 5.0;
+    /**
      * Most links one connector can hold
      */
     public static final int MAX_LINKS_PER_CONNECTOR = 4;
@@ -65,10 +70,33 @@ public final class LinkManager {
     }
 
     /**
+     * @return whether a link from the connector can end there, see {@link #REACH}
+     */
+    static boolean isWithinReach(final LinkConnectorBlockEntity connector, final BlockEntity other) {
+        final Level level = connector.getLevel();
+        if (level == null) {
+            return false;
+        }
+        final BlockPos a = connector.getBlockPos();
+        final BlockPos b = other.getBlockPos();
+        final SubLevel body = Sable.HELPER.getContaining(level, a);
+        final double reach = REACH * (body != null ? Math.max(1.0, body.logicalPose().scale().x()) : 1.0);
+        return toWorld(level, a, new Vector3d(a.getX() + 0.5, a.getY() + 0.5, a.getZ() + 0.5), false)
+                .distanceSquared(toWorld(level, b, new Vector3d(b.getX() + 0.5, b.getY() + 0.5, b.getZ() + 0.5), false)) <= reach * reach;
+    }
+
+    /**
      * @return world position of the far end of a link, or {@code null} if it is not loaded
      */
     public static @Nullable Vector3d otherEndWorld(final LinkConnectorBlockEntity from, final Link link, final boolean render) {
-        final BlockEntity other = from.resolve(link);
+        return otherEndWorld(from, link, from.resolve(link), render);
+    }
+
+    /**
+     * @param other what the link ends on
+     */
+    public static @Nullable Vector3d otherEndWorld(final LinkConnectorBlockEntity from, final Link link, @Nullable final BlockEntity other,
+                                                   final boolean render) {
         if (other == null) {
             return null;
         }
@@ -162,14 +190,25 @@ public final class LinkManager {
     /**
      * A swashplate ring is gone: links to it are removed, their items drop at the connectors.
      */
-    public static void ringRemoved(final Level level, final UUID ringId) {
+    public static void ringRemoved(final RingBlockEntity ring) {
+        final Level level = ring.getLevel();
+        if (level == null) {
+            return;
+        }
         for (final LinkConnectorBlockEntity connector : LinkRegistry.connectors(level)) {
             // a copy: disconnecting changes the list of the connector
             for (final Link link : List.copyOf(connector.getLinks())) {
-                if (link.other().kind() == LinkEnd.Kind.RING && link.other().id().equals(ringId)) {
+                if (endsOn(connector, link, ring)) {
                     disconnect(connector, link, true);
                 }
             }
         }
+    }
+
+    /**
+     * @return whether a link of the connector ends on the ring
+     */
+    public static boolean endsOn(final LinkConnectorBlockEntity connector, final Link link, final RingBlockEntity ring) {
+        return link.other().kind() == LinkEnd.Kind.RING && link.other().id().equals(ring.linkPointId()) && isWithinReach(connector, ring);
     }
 }

@@ -10,8 +10,10 @@
     "ServerSubLevelMixin",
     "SimAssemblyContraptionMixin",
     "SimAssemblyHelperInvoker",
+    "SubLevelAssemblyHelperMixin",
     "SubLevelHelperMixin",
     "SwivelBearingBlockEntityAccessor",
+    "SwivelBearingBlockEntityMixin",
     "SwivelBearingLinkBlockMixin",
     "SwivelBearingPlateBlockEntityMixin"
   ],

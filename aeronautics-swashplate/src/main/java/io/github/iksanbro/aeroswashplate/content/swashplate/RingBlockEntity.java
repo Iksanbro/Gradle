@@ -10,6 +10,7 @@ import dev.ryanhcode.sable.api.sublevel.SubLevelContainer;
 import dev.ryanhcode.sable.sublevel.ServerSubLevel;
 import dev.ryanhcode.sable.sublevel.SubLevel;
 import dev.ryanhcode.sable.sublevel.system.SubLevelPhysicsSystem;
+import dev.simulated_team.simulated.content.blocks.swivel_bearing.SwivelBearingBlock;
 import io.github.iksanbro.aeroswashplate.AeroSwashplate;
 import io.github.iksanbro.aeroswashplate.content.linkage.Link;
 import io.github.iksanbro.aeroswashplate.content.linkage.LinkClientHelper;
@@ -19,8 +20,11 @@ import io.github.iksanbro.aeroswashplate.content.linkage.LinkManager;
 import io.github.iksanbro.aeroswashplate.content.linkage.LinkPoint;
 import io.github.iksanbro.aeroswashplate.content.linkage.LinkRegistry;
 import io.github.iksanbro.aeroswashplate.content.rotor.RotorBlockEntity;
+import io.github.iksanbro.aeroswashplate.foundation.Blueprints;
+import io.github.iksanbro.aeroswashplate.foundation.CopyMap;
 import io.github.iksanbro.aeroswashplate.foundation.EarlyTicks;
 import io.github.iksanbro.aeroswashplate.foundation.FrequencyInputs;
+import io.github.iksanbro.aeroswashplate.foundation.MastTurn;
 import net.minecraft.ChatFormatting;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
@@ -251,7 +255,7 @@ public abstract class RingBlockEntity extends SplitShaftBlockEntity implements L
      */
     public void onBroken() {
         if (this.level != null && !this.level.isClientSide) {
-            LinkManager.ringRemoved(this.level, this.ringId);
+            LinkManager.ringRemoved(this);
             final BlockPos computer = this.computerLink.computer(this.worldPosition);
             final FlightComputers computers = FlightComputers.get();
             if (computer != null && computers != null) {
@@ -271,7 +275,7 @@ public abstract class RingBlockEntity extends SplitShaftBlockEntity implements L
         int links = 0;
         for (final LinkConnectorBlockEntity connector : LinkRegistry.connectors(this.level)) {
             for (final Link link : connector.getLinks()) {
-                if (link.other().kind() == LinkEnd.Kind.RING && link.other().id().equals(this.ringId)) {
+                if (LinkManager.endsOn(connector, link, this)) {
                     links++;
                 }
             }
@@ -535,8 +539,29 @@ public abstract class RingBlockEntity extends SplitShaftBlockEntity implements L
         }
         final Quaterniond relative = new Quaterniond(body).conjugate().mul(rotor);
         final Direction positive = Direction.fromAxisAndDirection(this.getAxis(), Direction.AxisDirection.POSITIVE);
-        final double along = relative.x * positive.getStepX() + relative.y * positive.getStepY() + relative.z * positive.getStepZ();
-        return 2.0 * Math.atan2(along, relative.w);
+        return MastTurn.angle(relative, bearing.mastTurn(), new Vector3d(positive.getStepX(), positive.getStepY(), positive.getStepZ()));
+    }
+
+    /**
+     * Where a link ends on the turning ring is noted as the rotor has it, about the positive axis among the blocks of the rotor. If the
+     * craft was turned as blocks since the rotor was assembled (see {@link MastTurn}), that can be the negative axis among those of the
+     * craft.
+     *
+     * @return 1 if the angles run the same way round on both, -1 if they do not
+     */
+    private int azimuthSense() {
+        final RotorBlockEntity bearing = this.findBearing();
+        return bearing == null || bearing.getHubFacing().getAxisDirection()
+                == bearing.getBlockState().getValue(SwivelBearingBlock.FACING).getAxisDirection() ? 1 : -1;
+    }
+
+    /**
+     * @param azimuth where on the turning ring a link ends [rad], as noted in the link (see {@link LinkEnd#azimuth()})
+     * @param twist   rotor twist [rad], see {@link #rotorTwist(boolean)}
+     * @return where that is now, about the positive axis of this block (see {@link #ringDirection}) [rad]
+     */
+    public double angleOf(final double azimuth, final double twist) {
+        return this.azimuthSense() * azimuth + twist;
     }
 
     // ------------------------------------------------------------------------------------------------------------
@@ -600,12 +625,12 @@ public abstract class RingBlockEntity extends SplitShaftBlockEntity implements L
     }
 
     /**
-     * @param azimuth where on the turning ring [rad], measured about the positive axis at rotor twist 0
+     * @param angle where on the turning ring [rad], measured about the positive axis of this block at rotor twist 0
      * @return how far the ring is moved towards the rotor there, as the rotor stands now [blocks]: a link that ends
      * there gives its blade {@code lift / RING_ARM} radians of pitch
      */
-    public double liftAt(final double azimuth) {
-        return this.ringLift(this.ringDirection(azimuth + this.rotorTwist(false)));
+    public double liftAt(final double angle) {
+        return this.ringLift(this.ringDirection(angle + this.rotorTwist(false)));
     }
 
     /**
@@ -653,7 +678,7 @@ public abstract class RingBlockEntity extends SplitShaftBlockEntity implements L
     }
 
     /**
-     * @param azimuth where on the turning ring [rad], measured about the positive axis at rotor twist 0
+     * @param azimuth where on the turning ring the link ends [rad], see {@link #angleOf}
      * @param twist   rotor twist [rad], see {@link #rotorTwist(boolean)}
      * @return the joint on the ring, in the coordinates of the level or plot this block is in
      */
@@ -662,7 +687,7 @@ public abstract class RingBlockEntity extends SplitShaftBlockEntity implements L
     }
 
     private Vector3d ringPointLocal(final double azimuth, final double twist, final double offset, final float partialTicks) {
-        final Vector3d direction = this.ringDirection(azimuth + twist);
+        final Vector3d direction = this.ringDirection(this.angleOf(azimuth, twist));
         final double lift = this.ringLift(direction, partialTicks) + offset;
         final Direction towards = this.towardsRotor();
         return new Vector3d(this.worldPosition.getX() + 0.5, this.worldPosition.getY() + 0.5, this.worldPosition.getZ() + 0.5)
@@ -710,6 +735,7 @@ public abstract class RingBlockEntity extends SplitShaftBlockEntity implements L
         point.sub(center.getX() + 0.5, center.getY() + 0.5, center.getZ() + 0.5);
         final Direction positive = Direction.fromAxisAndDirection(this.getAxis(), Direction.AxisDirection.POSITIVE);
         new Quaterniond().rotateAxis(-twist, positive.getStepX(), positive.getStepY(), positive.getStepZ()).transform(point);
+        bearing.mastTurn().transformInverse(point);
         return point.add(hubPos.getX() + 0.5, hubPos.getY() + 0.5, hubPos.getZ() + 0.5);
     }
 
@@ -728,7 +754,7 @@ public abstract class RingBlockEntity extends SplitShaftBlockEntity implements L
         local.sub(this.worldPosition.getX() + 0.5, this.worldPosition.getY() + 0.5, this.worldPosition.getZ() + 0.5);
         final Vector3d u = this.ringDirection(0.0);
         final Vector3d v = this.ringDirection(Math.PI / 2.0);
-        return Math.atan2(local.dot(v), local.dot(u)) - this.rotorTwist(false);
+        return this.azimuthSense() * (Math.atan2(local.dot(v), local.dot(u)) - this.rotorTwist(false));
     }
 
     // ------------------------------------------------------------------------------------------------------------
@@ -747,8 +773,21 @@ public abstract class RingBlockEntity extends SplitShaftBlockEntity implements L
         }
     }
 
+    /**
+     * Gives the data of a ring that is copied its own id, the one the links of the copy get, too.
+     *
+     * @return the same data
+     */
+    public static CompoundTag copied(final CompoundTag tag, final CopyMap copy) {
+        copy.rename(tag, "RingId");
+        tag.remove("FormerRingId");
+        return tag;
+    }
+
     @Override
-    protected void read(final CompoundTag tag, final HolderLookup.Provider registries, final boolean clientPacket) {
+    protected void read(final CompoundTag saved, final HolderLookup.Provider registries, final boolean clientPacket) {
+        final CopyMap copy = clientPacket ? null : Blueprints.placing();
+        final CompoundTag tag = copy != null ? copied(saved.copy(), copy) : saved;
         super.read(tag, registries, clientPacket);
         if (!clientPacket) {
             this.settleTicks = SETTLE_TICKS;

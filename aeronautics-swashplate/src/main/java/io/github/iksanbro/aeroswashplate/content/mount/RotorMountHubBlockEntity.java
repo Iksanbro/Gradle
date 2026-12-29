@@ -18,11 +18,17 @@ import dev.simulated_team.simulated.content.blocks.swivel_bearing.link_block.Swi
 import io.github.iksanbro.aeroswashplate.content.linkage.HingeKinematics;
 import io.github.iksanbro.aeroswashplate.content.linkage.Link;
 import io.github.iksanbro.aeroswashplate.content.linkage.LinkConnectorBlockEntity;
+import io.github.iksanbro.aeroswashplate.content.linkage.LinkEnd;
 import io.github.iksanbro.aeroswashplate.content.linkage.LinkManager;
+import io.github.iksanbro.aeroswashplate.content.linkage.LinkRegistry;
 import io.github.iksanbro.aeroswashplate.content.rotor.RotorBlockEntity;
+import io.github.iksanbro.aeroswashplate.content.rotor.RotorDisk;
 import io.github.iksanbro.aeroswashplate.content.rotor.RotorRegistry;
 import io.github.iksanbro.aeroswashplate.content.swashplate.RingBlockEntity;
+import io.github.iksanbro.aeroswashplate.foundation.Blueprints;
+import io.github.iksanbro.aeroswashplate.foundation.CopyMap;
 import io.github.iksanbro.aeroswashplate.foundation.EarlyTicks;
+import io.github.iksanbro.aeroswashplate.foundation.PlateLinks;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.HolderLookup;
@@ -31,6 +37,7 @@ import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.Tag;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.Rotation;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.entity.BlockEntityType;
 import net.minecraft.world.level.block.state.BlockState;
@@ -61,8 +68,27 @@ public class RotorMountHubBlockEntity extends SwivelBearingPlateBlockEntity {
      */
     private static final double SIGN_PROBE = 0.01;
 
+    /**
+     * How often a hub that was copied looks for its blades: in every tick at first, then twice a second. Some tools take their time to
+     * put a craft together.
+     */
+    private static final int BLADE_SEARCHES = 30;
+    private static final int QUICK_BLADE_SEARCHES = 10;
+    /**
+     * How far from its place the block next to the hub can be found [blocks]
+     */
+    private static final double MISPLACED = 0.35;
+
     private final EarlyTicks earlyTicks = new EarlyTicks();
     private final List<BladeHinge> hinges = new ArrayList<>();
+    /**
+     * The hinges as they were saved, until their blades are found (see {@link #findBlades}), and the body the hub was on then
+     * ({@code null} if an older version saved them)
+     */
+    private final List<CompoundTag> saved = new ArrayList<>();
+    private @Nullable UUID savedOn;
+    private int bladeSearches;
+    private long lastBladeSearch = Long.MIN_VALUE;
     /**
      * Whether the links of the blades have been found since the hub was loaded, and how often they were looked for
      */
@@ -79,7 +105,7 @@ public class RotorMountHubBlockEntity extends SwivelBearingPlateBlockEntity {
     private double bladeCrossInertia;
     /**
      * Half the sum over the blades of mass, distance of its center from its hinge and distance of the hinge from the axis
-     * (see {@link io.github.iksanbro.aeroswashplate.content.rotor.RotorDisk#hubStiffness}) [kpg m^2]
+     * (see {@link RotorDisk#hubStiffness}) [kpg m^2]
      */
     private double bladeHubMoment;
 
@@ -88,11 +114,13 @@ public class RotorMountHubBlockEntity extends SwivelBearingPlateBlockEntity {
     }
 
     public List<BladeHinge> getHinges() {
+        this.findBlades();
         return Collections.unmodifiableList(this.hinges);
     }
 
     void setHinges(final List<BladeHinge> newHinges) {
         this.removeHandles();
+        this.saved.clear();
         this.hinges.clear();
         this.hinges.addAll(newHinges);
         this.setChanged();
@@ -104,8 +132,10 @@ public class RotorMountHubBlockEntity extends SwivelBearingPlateBlockEntity {
      * Detaches the blades (for disassembly) and hands their hinges over.
      */
     List<BladeHinge> takeHinges() {
+        this.findBlades();
         this.removeHandles();
         final List<BladeHinge> taken = new ArrayList<>(this.hinges);
+        this.saved.clear();
         this.hinges.clear();
         this.setChanged();
         return taken;
@@ -115,6 +145,89 @@ public class RotorMountHubBlockEntity extends SwivelBearingPlateBlockEntity {
         for (final BladeHinge hinge : this.hinges) {
             hinge.removeHandle();
         }
+    }
+
+    /**
+     * Hangs the blades on their hinges again after the hub was loaded. The hinges know them by the ids of their bodies. In a copy of the
+     * craft these are the blades of the original, if what made the copy does not know about hinges (or an older version of this mod
+     * saved it): the hub must not touch them. Its own blades are where they belong, right at its sides.
+     */
+    private void findBlades() {
+        if (this.saved.isEmpty() || !(this.getLevel() instanceof final ServerLevel level)) {
+            return;
+        }
+        final long time = level.getGameTime();
+        final ServerSubLevel rotor = this.rotor();
+        if (rotor == null || time == this.lastBladeSearch) {
+            return;
+        }
+        this.lastBladeSearch = time;
+        final RotorBlockEntity mount = RotorRegistry.findByRotor(level, rotor.getUniqueId());
+        final boolean search = mount != null && (this.bladeSearches < QUICK_BLADE_SEARCHES || time % 10 == 0);
+        final boolean last = search && ++this.bladeSearches >= BLADE_SEARCHES;
+        for (final CompoundTag tag : List.copyOf(this.saved)) {
+            BladeHinge hinge = BladeHinge.load(tag, this.getBlockPos());
+            if (hinge != null && !rotor.getUniqueId().equals(this.savedOn)) {
+                // (what an older version saved does not say on which body it was, but where)
+                final boolean own = this.savedOn == null && BladeHinge.isOf(tag, this.getBlockPos());
+                if (!own || subLevel(level, hinge.blade) == null) {
+                    final BladeHinge found = search ? this.findBlade(level, rotor, mount, hinge) : null;
+                    if (found == null && !last) {
+                        continue;
+                    }
+                    hinge = found != null ? found : own ? hinge : null;
+                }
+            }
+            this.saved.remove(tag);
+            if (hinge != null) {
+                this.hinges.add(hinge);
+                this.driversKnown = false;
+                this.driverSearches = 0;
+            }
+            this.setChanged();
+        }
+    }
+
+    /**
+     * @return the hinge with the blade that is at its side of the hub on it, if there is one
+     */
+    private @Nullable BladeHinge findBlade(final ServerLevel level, final ServerSubLevel rotor, final RotorBlockEntity mount,
+                                           final BladeHinge hinge) {
+        final ServerSubLevelContainer container = SubLevelContainer.getContainer(level);
+        if (container == null) {
+            return null;
+        }
+        final SubLevel craft = Sable.HELPER.getContaining(mount);
+        final Vector3d out = rotor.logicalPose().transformNormal(normal(hinge.side));
+        final Vector3d at = rotor.logicalPose().transformPosition(new Vector3d(hinge.rotorAnchor).fma(0.5, normal(hinge.side)));
+        BladeHinge best = null;
+        double nearest = MISPLACED;
+        for (final SubLevel body : container.getAllSubLevels()) {
+            if (body == rotor || body == craft || body.isRemoved()) {
+                continue;
+            }
+            // the side points the same way for both: the blade only turns about it
+            final Vector3d there = body.logicalPose().transformPositionInverse(new Vector3d(at));
+            final BlockPos home = BlockPos.containing(there.x, there.y, there.z);
+            final double distance = there.distance(home.getX() + 0.5, home.getY() + 0.5, home.getZ() + 0.5);
+            if (distance < nearest && body.logicalPose().transformNormal(normal(hinge.side)).dot(out) > 0.95
+                    && Sable.HELPER.getContaining(level, home) == body && !level.getBlockState(home).isAir()
+                    && !this.isBladeOfAnother(level, body.getUniqueId())) {
+                nearest = distance;
+                best = hinge.withBlade(body.getUniqueId(), this.getBlockPos(), home);
+            }
+        }
+        return best;
+    }
+
+    private boolean isBladeOfAnother(final Level level, final UUID body) {
+        for (final RotorBlockEntity bearing : RotorRegistry.bearings(level)) {
+            final RotorMountHubBlockEntity hub = bearing instanceof final RotorMountBlockEntity mount ? mount.getHub() : null;
+            if (hub != null && hub != this && hub.hinges.stream().anyMatch(hinge -> hinge.blade.equals(body))) {
+                return true;
+            }
+        }
+        return false;
     }
 
     @Override
@@ -154,9 +267,17 @@ public class RotorMountHubBlockEntity extends SwivelBearingPlateBlockEntity {
         if (level == null || level.isClientSide) {
             return;
         }
+        if (PlateLinks.isStray(this)) {
+            // a clone (see there): the blades hang on the hub it was made from
+            this.removeHandles();
+            this.hinges.clear();
+            this.saved.clear();
+            return;
+        }
         if (level.getGameTime() % 10 == 0) {
             this.registerAsActor();
         }
+        this.findBlades();
         if (this.hinges.isEmpty()) {
             this.bladeMass = 0.0;
             return;
@@ -268,7 +389,7 @@ public class RotorMountHubBlockEntity extends SwivelBearingPlateBlockEntity {
 
     /**
      * @return how hard the pull of the blades outwards turns the craft after their disk, over the square of the speed (see
-     * {@link io.github.iksanbro.aeroswashplate.content.rotor.RotorDisk#hubStiffness}) [kpg m^2]
+     * {@link RotorDisk#hubStiffness}) [kpg m^2]
      */
     public double getBladeHubMoment() {
         return this.bladeHubMoment;
@@ -354,36 +475,44 @@ public class RotorMountHubBlockEntity extends SwivelBearingPlateBlockEntity {
     }
 
     /**
-     * Finds, for every blade, the connector on it whose link drives the bearing.
+     * Finds what the links of the blades end on, and for every blade the one that turns it.
      */
     private void findDrivers() {
         final Level level = this.getLevel();
         if (level == null) {
             return;
         }
-        boolean all = true;
+        final ServerSubLevel rotor = this.rotor();
+        final RotorBlockEntity mount = rotor != null ? RotorRegistry.findByRotor(level, rotor.getUniqueId()) : null;
+        boolean all = mount != null;
         for (final BladeHinge hinge : this.hinges) {
             hinge.driver = null;
             hinge.driverLink = null;
+            hinge.driverEnd = null;
             final ServerSubLevel blade = subLevel(level, hinge.blade);
             if (blade == null) {
                 all = false;
                 continue;
             }
-            search:
+            double best = Double.NEGATIVE_INFINITY;
             for (final PlotChunkHolder holder : blade.getPlot().getLoadedChunks()) {
                 for (final BlockEntity blockEntity : holder.getChunk().getBlockEntities().values()) {
                     if (!(blockEntity instanceof final LinkConnectorBlockEntity connector) || connector.isRemoved()) {
                         continue;
                     }
-                    for (final Link link : connector.getLinks()) {
-                        final BlockEntity other = connector.resolve(link);
+                    for (final Link link : List.copyOf(connector.getLinks())) {
+                        final BlockEntity other = mount != null ? this.farEnd(level, mount, hinge, connector, link) : connector.resolve(link);
                         all &= other != null;
                         // a link to another point of the same blade can not turn it
-                        if (other != null && Sable.HELPER.getContaining(other) != blade) {
+                        if (other == null || Sable.HELPER.getContaining(other) == blade) {
+                            continue;
+                        }
+                        final double rank = this.rank(hinge, connector, other);
+                        if (rank > best) {
+                            best = rank;
                             hinge.driver = connector;
                             hinge.driverLink = link;
-                            break search;
+                            hinge.driverEnd = other;
                         }
                     }
                 }
@@ -394,19 +523,121 @@ public class RotorMountHubBlockEntity extends SwivelBearingPlateBlockEntity {
     }
 
     /**
+     * A blade can have several links, but only one of them can turn it. It has to be the same one on all blades of the rotor and in every
+     * copy of the craft: a link to a ring of this rotor goes first, then the one next to the root of the blade, on the same edge.
+     *
+     * @return the higher, the sooner the link turns the blade
+     */
+    private double rank(final BladeHinge hinge, final LinkConnectorBlockEntity connector, final BlockEntity end) {
+        final Vector3d from = new Vector3d(connector.getBlockPos().getX(), connector.getBlockPos().getY(), connector.getBlockPos().getZ())
+                .sub(hinge.bladeHome.getX(), hinge.bladeHome.getY(), hinge.bladeHome.getZ());
+        final Vector3d axis = normal(this.getBlockState().getValue(SwivelBearingPlateBlock.FACING));
+        final double along = from.dot(new Vector3d(axis).cross(normal(hinge.side)));
+        return (this.ringOfThisRotor(end) != null ? 1024.0 : 0.0) - Math.abs(from.x) - Math.abs(from.y) - Math.abs(from.z)
+                + 0.25 * along + 0.0625 * from.dot(axis);
+    }
+
+    /**
+     * What a link of a blade ends on. Where the connector was when the blade was a part of the craft tells, not the id the link has: a
+     * copy of the craft can have the ids of the original (made by an older version of this mod, or by something that does not know about
+     * links), and its blades would hang on the rings of the original. Such a link is set right.
+     */
+    private @Nullable BlockEntity farEnd(final Level level, final RotorBlockEntity mount, final BladeHinge hinge,
+                                         final LinkConnectorBlockEntity connector, final Link link) {
+        final SubLevel craft = Sable.HELPER.getContaining(mount);
+        // (the blocks of the craft, the rotor and the blade faced the same way when the rotor was assembled; those of the craft may have been
+        // turned since)
+        final Rotation turned = mount.turnedSinceAssembly();
+        final BlockPos built = mount.getBlockPos().offset(connector.getBlockPos().subtract(hinge.bladeHome).relative(hinge.side).rotate(turned));
+        final BlockPos there = built.offset(link.other().offset().rotate(turned));
+        if (link.other().kind() == LinkEnd.Kind.CONNECTOR) {
+            final BlockEntity named = connector.resolve(link);
+            return named != null ? named : this.findPartner(level, mount, hinge, connector, link, there);
+        }
+        if (level.isLoaded(there) && level.getBlockEntity(there) instanceof final RingBlockEntity ring
+                && Sable.HELPER.getContaining(ring) == craft) {
+            connector.join(link, ring, link.other().offset());
+            return ring;
+        }
+        final BlockEntity named = connector.resolve(link);
+        if (named != null && Sable.HELPER.getContaining(named) == craft) {
+            // made while the rotor was assembled
+            connector.join(link, named, named.getBlockPos().subtract(built).rotate(back(turned)));
+            return named;
+        }
+        final Vector3d anchor = LinkManager.connectorWorld(connector, false);
+        RingBlockEntity best = null;
+        double off = named == null ? 1.0 : 0.0;
+        for (final RingBlockEntity ring : LinkRegistry.rings(level)) {
+            if (ring.findBearing() != mount || anchor == null) {
+                continue;
+            }
+            if (link.other().id().equals(ring.formerLinkPointId())) {
+                best = ring;
+                break;
+            }
+            // nothing is known of the ring but how long the link to it is
+            final double change = Math.abs(LinkManager.reach(connector, ring) - link.length());
+            if (change < off) {
+                off = change;
+                best = ring;
+            }
+        }
+        if (best == null) {
+            return named;
+        }
+        connector.join(link, best, best.getBlockPos().subtract(built).rotate(back(turned)));
+        return best;
+    }
+
+    private static Rotation back(final Rotation turned) {
+        return switch (turned) {
+            case CLOCKWISE_90 -> Rotation.COUNTERCLOCKWISE_90;
+            case COUNTERCLOCKWISE_90 -> Rotation.CLOCKWISE_90;
+            default -> turned;
+        };
+    }
+
+    /**
+     * The other end of a link from a blade to a connector on the craft or on another blade of this hub, in a copy where the two do not know
+     * each other by their ids any more.
+     *
+     * @param there where it was when the blades were a part of the craft
+     */
+    private @Nullable BlockEntity findPartner(final Level level, final RotorBlockEntity mount, final BladeHinge hinge,
+                                              final LinkConnectorBlockEntity connector, final Link link, final BlockPos there) {
+        LinkConnectorBlockEntity partner = partnerAt(level, there, Sable.HELPER.getContaining(mount), link);
+        for (final BladeHinge other : this.hinges) {
+            if (partner == null && other != hinge) {
+                partner = partnerAt(level, there.subtract(mount.getBlockPos().relative(other.side)).offset(other.bladeHome), subLevel(level, other.blade), link);
+            }
+        }
+        if (partner != null) {
+            connector.join(link, partner, link.other().offset());
+        }
+        return partner;
+    }
+
+    private static @Nullable LinkConnectorBlockEntity partnerAt(final Level level, final BlockPos at, @Nullable final SubLevel body, final Link link) {
+        return level.isLoaded(at) && level.getBlockEntity(at) instanceof final LinkConnectorBlockEntity partner && partner.hasLink(link.linkId())
+                && Sable.HELPER.getContaining(partner) == body ? partner : null;
+    }
+
+    /**
      * @return the far end of the link of a blade in the plot of the rotor. A ring on the shaft of this rotor is taken
      * as the bearing holds it: the blade pitch then follows the ring exactly, without the small offset of a loaded
      * rotor that is pushed off its bearing (that offset would give the two rotors of a coaxial pair different pitch).
      */
-    private @Nullable Vector3d targetInRotor(final LinkConnectorBlockEntity driver, final Link link, final Pose3d rotorPose) {
-        final RingBlockEntity ring = this.ringOfThisRotor(driver, link);
+    private @Nullable Vector3d targetInRotor(final BladeHinge hinge, final LinkConnectorBlockEntity driver, final Link link,
+                                             final Pose3d rotorPose) {
+        final RingBlockEntity ring = this.ringOfThisRotor(hinge.driverEnd);
         if (ring != null) {
             final Vector3d target = ring.ringPointInRotor(azimuthOf(driver, link, ring), this.getBlockPos());
             if (target != null) {
                 return target;
             }
         }
-        final Vector3d target = LinkManager.otherEndWorld(driver, link, false);
+        final Vector3d target = LinkManager.otherEndWorld(driver, link, hinge.driverEnd, false);
         return target != null ? rotorPose.transformPositionInverse(target) : null;
     }
 
@@ -431,10 +662,11 @@ public class RotorMountHubBlockEntity extends SwivelBearingPlateBlockEntity {
     }
 
     /**
-     * @return the ring the link of a blade ends on, if it is a ring on the shaft of this rotor
+     * @param end what a link of a blade ends on
+     * @return that, if it is a ring on the shaft of this rotor
      */
-    private @Nullable RingBlockEntity ringOfThisRotor(final LinkConnectorBlockEntity driver, final Link link) {
-        if (driver.resolve(link) instanceof final RingBlockEntity ring) {
+    private @Nullable RingBlockEntity ringOfThisRotor(@Nullable final BlockEntity end) {
+        if (end instanceof final RingBlockEntity ring) {
             final RotorBlockEntity bearing = ring.findBearing();
             if (bearing != null && this.isRotorOf(bearing)) {
                 return ring;
@@ -444,11 +676,10 @@ public class RotorMountHubBlockEntity extends SwivelBearingPlateBlockEntity {
     }
 
     /**
-     * @return where the blade itself is on the ring, at rotor twist 0 (see {@link RingBlockEntity#liftAt}): the rotor and
-     * the ring are alike in their frames then
+     * @return where the blade itself is on the ring of this rotor, at rotor twist 0 (see {@link RingBlockEntity#liftAt})
      */
     private static double bladeAzimuth(final RingBlockEntity ring, final BladeHinge hinge) {
-        final Vector3d radial = normal(hinge.side);
+        final Vector3d radial = ring.findBearing().mastTurn().transform(normal(hinge.side));
         return Math.atan2(radial.dot(ring.ringDirection(Math.PI / 2.0)), radial.dot(ring.ringDirection(0.0)));
     }
 
@@ -481,6 +712,12 @@ public class RotorMountHubBlockEntity extends SwivelBearingPlateBlockEntity {
         final Pose3d rotorPose = rotor.logicalPose();
 
         for (final BladeHinge hinge : this.hinges) {
+            if (hinge.driverEnd != null && hinge.driverEnd.isRemoved()) {
+                hinge.driver = null;
+                hinge.driverLink = null;
+                hinge.driverEnd = null;
+                this.driversKnown = false;
+            }
             final PhysicsConstraintHandle handle = hinge.handle;
             if (handle == null || !handle.isValid()) {
                 hinge.driven = false;
@@ -490,9 +727,9 @@ public class RotorMountHubBlockEntity extends SwivelBearingPlateBlockEntity {
             boolean driven = false;
             final LinkConnectorBlockEntity driver = hinge.driver;
             final Link link = driver != null && !driver.isRemoved() && hinge.driverLink != null
-                    ? current(driver, hinge.driverLink.linkId()) : null;
+                    ? driver.link(hinge.driverLink.linkId()) : null;
             if (link != null) {
-                final Vector3d target = this.targetInRotor(driver, link, rotorPose);
+                final Vector3d target = this.targetInRotor(hinge, driver, link, rotorPose);
                 if (target != null) {
                     // the connector as it would be with the blade at angle 0, in the frame of the rotor
                     final Vector3d c0 = driver.anchorLocal().sub(hinge.bladeAnchor).add(hinge.rotorAnchor);
@@ -501,7 +738,7 @@ public class RotorMountHubBlockEntity extends SwivelBearingPlateBlockEntity {
                     if (edge != 0) {
                         hinge.edge = edge;
                     }
-                    final RingBlockEntity ring = this.ringOfThisRotor(driver, link);
+                    final RingBlockEntity ring = this.ringOfThisRotor(hinge.driverEnd);
                     double angle;
                     if (ring != null) {
                         // A link to the ring of this rotor gives the blade exactly the pitch of the ring at the blade
@@ -515,7 +752,7 @@ public class RotorMountHubBlockEntity extends SwivelBearingPlateBlockEntity {
                         // lower rotor and the other way for the upper one: the craft tilted to the side of where it was
                         // steered, and the two rotors no longer cancelled each other's torque. A real rotor has its
                         // pitch horns placed so that this phase comes out right; here it always does.
-                        final Vector3d towards = normal(ring.towardsRotor());
+                        final Vector3d towards = ring.findBearing().mastTurn().transformInverse(normal(ring.towardsRotor()));
                         final double up = HingeKinematics.solve(hinge.rotorAnchor, normal, c0,
                                 new Vector3d(target).fma(SIGN_PROBE, towards), link.length(), hinge.angle);
                         final double down = HingeKinematics.solve(hinge.rotorAnchor, normal, c0,
@@ -535,15 +772,6 @@ public class RotorMountHubBlockEntity extends SwivelBearingPlateBlockEntity {
             }
             hinge.driven = driven;
         }
-    }
-
-    private static @Nullable Link current(final LinkConnectorBlockEntity connector, final UUID linkId) {
-        for (final Link link : connector.getLinks()) {
-            if (link.linkId().equals(linkId)) {
-                return link;
-            }
-        }
-        return null;
     }
 
     /**
@@ -685,7 +913,7 @@ public class RotorMountHubBlockEntity extends SwivelBearingPlateBlockEntity {
         final Level level = this.getLevel();
         final SubLevelContainer container = level != null ? SubLevelContainer.getContainer(level) : null;
         if (container != null) {
-            for (final BladeHinge hinge : this.hinges) {
+            for (final BladeHinge hinge : this.getHinges()) {
                 final SubLevel blade = container.getSubLevel(hinge.blade);
                 if (blade != null && !blade.isRemoved()) {
                     dependencies.add(blade);
@@ -702,20 +930,60 @@ public class RotorMountHubBlockEntity extends SwivelBearingPlateBlockEntity {
         for (final BladeHinge hinge : this.hinges) {
             list.add(hinge.save());
         }
+        UUID body = null;
+        if (!clientPacket && !this.saved.isEmpty()) {
+            // not all blades are found yet: the next time all of them are looked for again
+            this.saved.forEach(hinge -> list.add(hinge.copy()));
+            body = this.savedOn;
+        } else if (this.getLevel() != null && Sable.HELPER.getContaining(this) instanceof final SubLevel rotor) {
+            body = rotor.getUniqueId();
+        }
         tag.put("BladeHinges", list);
+        if (body != null && !list.isEmpty()) {
+            tag.putUUID("Rotor", body);
+        }
+        final CopyMap blueprint = clientPacket ? null : Blueprints.saving();
+        if (blueprint != null) {
+            copied(tag, blueprint);
+        }
+    }
+
+    /**
+     * Gives the data of a hub that is copied the blades of the copy. The ones that are not copied along are left out.
+     *
+     * @return the same data
+     */
+    public static CompoundTag copied(final CompoundTag tag, final CopyMap copy) {
+        final UUID rotor = tag.hasUUID("Rotor") ? copy.body(tag.getUUID("Rotor")) : null;
+        if (rotor != null) {
+            tag.putUUID("Rotor", rotor);
+            tag.getList("BladeHinges", Tag.TAG_COMPOUND).removeIf(hinge -> !BladeHinge.copied((CompoundTag) hinge, copy));
+        }
+        // (else an older version saved it: the hub finds its blades by itself)
+        return tag;
     }
 
     @Override
-    protected void read(final CompoundTag tag, final HolderLookup.Provider registries, final boolean clientPacket) {
+    protected void read(final CompoundTag from, final HolderLookup.Provider registries, final boolean clientPacket) {
+        final CopyMap copy = clientPacket ? null : Blueprints.placing();
+        final CompoundTag tag = copy != null ? copied(from.copy(), copy) : from;
         super.read(tag, registries, clientPacket);
-        if (!clientPacket || tag.contains("BladeHinges")) {
-            this.removeHandles();
-            this.hinges.clear();
-            for (final Tag element : tag.getList("BladeHinges", Tag.TAG_COMPOUND)) {
-                final BladeHinge hinge = BladeHinge.load((CompoundTag) element);
-                if (hinge != null) {
-                    this.hinges.add(hinge);
-                }
+        if (clientPacket && !tag.contains("BladeHinges")) {
+            return;
+        }
+        this.removeHandles();
+        this.hinges.clear();
+        this.saved.clear();
+        this.bladeSearches = 0;
+        this.driversKnown = false;
+        this.driverSearches = 0;
+        this.savedOn = tag.hasUUID("Rotor") ? tag.getUUID("Rotor") : null;
+        for (final Tag element : tag.getList("BladeHinges", Tag.TAG_COMPOUND)) {
+            final CompoundTag hinge = (CompoundTag) element;
+            if (!clientPacket) {
+                this.saved.add(hinge.copy());
+            } else if (BladeHinge.load(hinge, this.getBlockPos()) instanceof final BladeHinge loaded) {
+                this.hinges.add(loaded);
             }
         }
     }

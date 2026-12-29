@@ -1,5 +1,7 @@
 package io.github.iksanbro.aeroswashplate.content.swashplate;
 
+import com.simibubi.create.api.contraption.transformable.TransformableBlockEntity;
+import com.simibubi.create.content.contraptions.StructureTransform;
 import com.simibubi.create.foundation.blockEntity.behaviour.BehaviourType;
 import com.simibubi.create.foundation.blockEntity.behaviour.BlockEntityBehaviour;
 import com.simibubi.create.foundation.blockEntity.behaviour.scrollValue.INamedIconOptions;
@@ -43,11 +45,14 @@ import org.joml.Vector3d;
 import org.joml.Vector3dc;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collection;
 import java.util.EnumMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.function.UnaryOperator;
 
 /**
  * The lower ring of the swashplate. Reads redstone on the four faces around its axis and turns it into a
@@ -68,7 +73,7 @@ import java.util.Map;
  * In its {@link MixingMode#HOLD_ANGLE angle hold} mode the signals are not cyclic pitch but the angle the craft should
  * have: an {@link AngleHold autopilot} finds the cyclic pitch that brings it there and keeps it there.
  */
-public class SwashplateBlockEntity extends RingBlockEntity implements PercentInputs {
+public class SwashplateBlockEntity extends RingBlockEntity implements PercentInputs, TransformableBlockEntity {
     private static final BehaviourType<?> MIXING_TYPE = new BehaviourType<>("aeroswashplate_mixing");
     private static final BehaviourType<?> RANGE_TYPE = new BehaviourType<>("aeroswashplate_pitch_range");
     private static final Map<Direction, BehaviourType<?>> LINK_TYPES = new EnumMap<>(Direction.class);
@@ -830,10 +835,72 @@ public class SwashplateBlockEntity extends RingBlockEntity implements PercentInp
             // the pitch the craft was saved with
             this.holdSense = tag.getInt("HoldSense") < 0 ? -1 : 1;
             this.heldCyclic.set(cyclic);
-            final Vector3d turn = new Vector3d(cyclic).mul(this.holdSense * Math.PI / 180.0)
-                    .cross(new Vector3d(0.0, AbstractRingBlock.rotorSide(this.getBlockState()).getStepY(), 0.0));
-            this.hold.restore(turn.x, turn.z);
+            this.takeUpHold();
         }
+    }
+
+    /**
+     * The angle hold goes on from the cyclic pitch the ring gives.
+     */
+    private void takeUpHold() {
+        final Vector3d turn = new Vector3d(this.heldCyclic).mul(this.holdSense * Math.PI / 180.0)
+                .cross(new Vector3d(0.0, AbstractRingBlock.rotorSide(this.getBlockState()).getStepY(), 0.0));
+        this.hold.restore(turn.x, turn.z);
+    }
+
+    @Override
+    public void transform(final BlockEntity blockEntity, final StructureTransform transform) {
+        this.turn(side -> transform.rotateFacing(transform.mirrorFacing(side)));
+    }
+
+    /**
+     * The structure this ring is part of was turned or mirrored: a schematic, or a craft that landed facing another way and is put back
+     * into the world. The front of the craft stays its front: the frequencies, the signals and the tilt go along with the side faces.
+     *
+     * @param to where every direction went. The state of the block has been turned already.
+     */
+    public void turn(final UnaryOperator<Direction> to) {
+        if (this.level == null || Arrays.stream(Direction.values()).allMatch(side -> to.apply(side) == side)) {
+            return;
+        }
+        final CompoundTag frequencies = new CompoundTag();
+        this.links.values().forEach(link -> link.write(frequencies, this.level.registryAccess(), false));
+        this.links.forEach((side, link) -> this.links.get(to.apply(side)).takeOver(link, frequencies, this.level.registryAccess()));
+
+        // (as long as the redstone links are not back)
+        final int[] before = this.signals.clone();
+        final List<Direction> sides = this.sides();
+        int i = 0;
+        for (final Direction side : Direction.values()) {
+            final int index = sides.indexOf(to.apply(side));
+            if (index >= 0) {
+                this.signals[index] = before[i++];
+            }
+        }
+        final Map<String, ControllerLevels.Given> given = new LinkedHashMap<>();
+        this.controllers.sources().forEach((source, value) -> given.put(source, new ControllerLevels.Given(
+                to.apply(Direction.from3DDataValue(value.input())).get3DDataValue(), value.level(), value.redstone())));
+        this.controllers.remember(given);
+
+        turned(this.tilt, to);
+        turned(this.heldCyclic, to);
+        if (this.state != null) {
+            this.state = new SwashplateState(this.height, new Vector3d(this.tilt));
+        }
+        if (this.isHoldingAngle()) {
+            this.takeUpHold();
+        }
+        this.notifyUpdate();
+    }
+
+    private static void turned(final Vector3d vector, final UnaryOperator<Direction> to) {
+        final Direction x = to.apply(Direction.EAST);
+        final Direction y = to.apply(Direction.UP);
+        final Direction z = to.apply(Direction.SOUTH);
+        vector.set(
+                vector.x * x.getStepX() + vector.y * y.getStepX() + vector.z * z.getStepX(),
+                vector.x * x.getStepY() + vector.y * y.getStepY() + vector.z * z.getStepY(),
+                vector.x * x.getStepZ() + vector.y * y.getStepZ() + vector.z * z.getStepZ());
     }
 
     private static String format(final double degrees) {

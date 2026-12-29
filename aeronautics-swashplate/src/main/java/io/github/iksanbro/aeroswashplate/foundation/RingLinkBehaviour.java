@@ -103,6 +103,15 @@ public class RingLinkBehaviour extends LinkBehaviour {
         super.read(tag.getCompound(this.key), registries, clientPacket);
     }
 
+    /**
+     * Takes over the frequency another receiver of the block was saved with.
+     *
+     * @param saved what that one wrote
+     */
+    public void takeOver(final RingLinkBehaviour other, final CompoundTag saved, final HolderLookup.Provider registries) {
+        super.read(saved.getCompound(other.key), registries, false);
+    }
+
     @Override
     public String getClipboardKey() {
         return "Frequencies" + this.key;

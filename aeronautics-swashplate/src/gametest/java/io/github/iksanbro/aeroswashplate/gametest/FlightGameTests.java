@@ -17,6 +17,7 @@ import net.minecraft.core.SectionPos;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
@@ -268,8 +269,8 @@ public final class FlightGameTests {
     }
 
     /**
-     * Takes the walls and the roof around the test away, and everything other tests have left in the world, crafts and
-     * buildings: a flight is alone in its batch, and it goes far beyond its own field.
+     * Takes the walls and the roof around the test away, and everything other tests have left in the world, crafts,
+     * buildings and items: a flight is alone in its batch, and it goes far beyond its own field.
      */
     static void open(final GameTestHelper helper) {
         final ServerLevel level = helper.getLevel();
@@ -315,6 +316,8 @@ public final class FlightGameTests {
                 }
             }
         }
+        // (the links of connectors that went just now, too)
+        Dropped.begin(level);
     }
 
     static final class Flight {
@@ -1186,6 +1189,14 @@ public final class FlightGameTests {
     }
 
     private static void same(final GameTestHelper helper, final String what, final Map<String, Integer> before, final Map<String, Integer> after) {
-        helper.assertTrue(before.equals(after), what + " should change nothing: before " + before + ", after " + after);
+        if (before.equals(after)) {
+            return;
+        }
+        final List<String> items = new ArrayList<>();
+        for (final ItemEntity item : Dropped.items(helper.getLevel())) {
+            items.add(item.getItem() + " at " + item.position() + " for " + item.getAge() + " ticks");
+        }
+        AeroSwashplate.LOGGER.info("[gametest] flight, {}: before {}, after {}, these items lie about: {}", what, before, after, items);
+        helper.fail(what + " should change nothing, " + items.size() + " items lie about: " + items);
     }
 }

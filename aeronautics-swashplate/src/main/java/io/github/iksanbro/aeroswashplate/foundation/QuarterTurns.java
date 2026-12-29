@@ -62,4 +62,16 @@ public final class QuarterTurns {
         }
         return 3;
     }
+
+    /**
+     * @return the direction Sable's physics engine measures the angle of a joint from, on a block facing that way (it
+     * completes the axis of the joint to a frame of three axes: this is the second one)
+     */
+    public static Direction jointZero(final Direction facing) {
+        return switch (facing) {
+            case EAST -> Direction.NORTH;
+            case WEST -> Direction.SOUTH;
+            default -> Direction.EAST;
+        };
+    }
 }

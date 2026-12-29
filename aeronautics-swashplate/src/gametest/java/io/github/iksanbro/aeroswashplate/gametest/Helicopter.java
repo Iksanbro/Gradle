@@ -284,10 +284,9 @@ final class Helicopter {
         this.thrustRing.getPlus().setFrequency(false, new ItemStack(Items.STONE));
         this.thrustRing.getMinus().setFrequency(true, first);
         this.thrustRing.getMinus().setFrequency(false, new ItemStack(Items.LAPIS_LAZULI));
-        final Item4 marks = new Item4();
         for (final Direction side : Direction.Plane.HORIZONTAL) {
             this.tiltRing.getLink(side).setFrequency(true, first);
-            this.tiltRing.getLink(side).setFrequency(false, marks.of(side));
+            this.tiltRing.getLink(side).setFrequency(false, mark(side));
         }
         this.repeater.getPlus().setFrequency(true, first);
         this.repeater.getPlus().setFrequency(false, new ItemStack(Items.EMERALD));
@@ -296,15 +295,16 @@ final class Helicopter {
         return this;
     }
 
-    private static final class Item4 {
-        private ItemStack of(final Direction side) {
-            return new ItemStack(switch (side) {
-                case NORTH -> Items.APPLE;
-                case EAST -> Items.STICK;
-                case SOUTH -> Items.COAL;
-                default -> Items.BONE;
-            });
-        }
+    /**
+     * @return what tells the frequency of a side of the tilt ring from those of the others
+     */
+    static ItemStack mark(final Direction side) {
+        return new ItemStack(switch (side) {
+            case NORTH -> Items.APPLE;
+            case EAST -> Items.STICK;
+            case SOUTH -> Items.COAL;
+            default -> Items.BONE;
+        });
     }
 
     /**

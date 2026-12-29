@@ -1,13 +1,14 @@
 package io.github.iksanbro.aeroswashplate.content.mount;
 
 import dev.ryanhcode.sable.api.physics.constraint.PhysicsConstraintHandle;
-import dev.ryanhcode.sable.api.physics.constraint.PhysicsConstraintHandle;
 import io.github.iksanbro.aeroswashplate.content.linkage.Link;
 import io.github.iksanbro.aeroswashplate.content.linkage.LinkConnectorBlockEntity;
+import io.github.iksanbro.aeroswashplate.foundation.CopyMap;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.NbtUtils;
+import net.minecraft.world.level.block.entity.BlockEntity;
 import org.jetbrains.annotations.Nullable;
 import org.joml.Vector3d;
 
@@ -44,6 +45,10 @@ public final class BladeHinge {
     double angle;
     @Nullable LinkConnectorBlockEntity driver;
     @Nullable Link driverLink;
+    /**
+     * What the link ends on
+     */
+    @Nullable BlockEntity driverEnd;
     boolean driven;
     /**
      * Angle the blade was carried at in the last physics step [rad], NaN when not carried by its link
@@ -55,12 +60,24 @@ public final class BladeHinge {
      */
     byte edge;
 
-    BladeHinge(final Direction side, final UUID blade, final Vector3d rotorAnchor, final Vector3d bladeAnchor, final BlockPos bladeHome) {
+    /**
+     * @param hub       where the hub is, in the plot of the rotor
+     * @param bladeHome the block of the blade next to it, in the plot of the blade
+     */
+    BladeHinge(final Direction side, final UUID blade, final BlockPos hub, final BlockPos bladeHome) {
         this.side = side;
         this.blade = blade;
-        this.rotorAnchor = rotorAnchor;
-        this.bladeAnchor = bladeAnchor;
+        this.rotorAnchor = faceOf(hub, side);
+        this.bladeAnchor = faceOf(bladeHome, side.getOpposite());
         this.bladeHome = bladeHome;
+    }
+
+    /**
+     * @return the middle of a face of a block
+     */
+    private static Vector3d faceOf(final BlockPos pos, final Direction side) {
+        return new Vector3d(pos.getX() + 0.5 + 0.5 * side.getStepX(), pos.getY() + 0.5 + 0.5 * side.getStepY(),
+                pos.getZ() + 0.5 + 0.5 * side.getStepZ());
     }
 
     /**
@@ -140,18 +157,57 @@ public final class BladeHinge {
         return tag;
     }
 
-    static @Nullable BladeHinge load(final CompoundTag tag) {
+    /**
+     * @param hub where the hub is
+     */
+    static @Nullable BladeHinge load(final CompoundTag tag, final BlockPos hub) {
         final Direction side = Direction.byName(tag.getString("Side"));
         if (side == null || !tag.hasUUID("Blade")) {
             return null;
         }
-        final BladeHinge hinge = new BladeHinge(side, tag.getUUID("Blade"),
-                new Vector3d(tag.getDouble("RX"), tag.getDouble("RY"), tag.getDouble("RZ")),
-                new Vector3d(tag.getDouble("BX"), tag.getDouble("BY"), tag.getDouble("BZ")),
-                NbtUtils.readBlockPos(tag, "Home").orElse(BlockPos.ZERO));
+        final BladeHinge hinge = new BladeHinge(side, tag.getUUID("Blade"), hub, NbtUtils.readBlockPos(tag, "Home").orElse(BlockPos.ZERO));
         hinge.angle = tag.getDouble("Angle");
         hinge.driven = tag.getBoolean("Driven");
         hinge.edge = tag.getByte("Edge");
         return hinge;
+    }
+
+    /**
+     * @return whether saved data are of a hinge of the hub there, and not of another hub it is a copy of
+     */
+    static boolean isOf(final CompoundTag tag, final BlockPos hub) {
+        final Direction side = Direction.byName(tag.getString("Side"));
+        return side != null && faceOf(hub, side).distanceSquared(tag.getDouble("RX"), tag.getDouble("RY"), tag.getDouble("RZ")) < 1.0e-4;
+    }
+
+    /**
+     * @return this hinge with another blade on it
+     */
+    BladeHinge withBlade(final UUID newBlade, final BlockPos hub, final BlockPos home) {
+        final BladeHinge hinge = new BladeHinge(this.side, newBlade, hub, home);
+        hinge.angle = this.angle;
+        hinge.driven = this.driven;
+        hinge.edge = this.edge;
+        return hinge;
+    }
+
+    /**
+     * Gives the data of a hinge that is copied the blade of the copy.
+     *
+     * @return whether the blade is in the copy
+     */
+    static boolean copied(final CompoundTag tag, final CopyMap copy) {
+        if (!tag.hasUUID("Blade")) {
+            return false;
+        }
+        final UUID original = tag.getUUID("Blade");
+        final UUID blade = copy.body(original);
+        final BlockPos home = NbtUtils.readBlockPos(tag, "Home").map(pos -> copy.block(original, pos)).orElse(null);
+        if (blade == null || home == null) {
+            return false;
+        }
+        tag.putUUID("Blade", blade);
+        tag.put("Home", NbtUtils.writeBlockPos(home));
+        return true;
     }
 }

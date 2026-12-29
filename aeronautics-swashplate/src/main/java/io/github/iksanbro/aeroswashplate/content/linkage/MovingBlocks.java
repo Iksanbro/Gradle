@@ -3,6 +3,7 @@ package io.github.iksanbro.aeroswashplate.content.linkage;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.LevelAccessor;
+import net.minecraft.world.level.block.Rotation;
 
 import java.util.Collections;
 import java.util.HashMap;
@@ -22,8 +23,24 @@ public final class MovingBlocks {
      */
     private static final long MAX_AGE = 2;
     private static final Map<Level, Map<BlockPos, Long>> MOVING = Collections.synchronizedMap(new WeakHashMap<>());
+    private static Rotation turn = Rotation.NONE;
 
     private MovingBlocks() {
+    }
+
+    /**
+     * Set by {@code SubLevelAssemblyHelperMixin} while Sable moves blocks.
+     */
+    public static void turning(final Rotation rotation) {
+        turn = rotation;
+    }
+
+    /**
+     * @return how the blocks that are moved right now are turned: a craft that landed facing another way is put back into the world
+     * that way
+     */
+    public static Rotation turn() {
+        return turn;
     }
 
     public static void start(final Level level, final BlockPos pos) {

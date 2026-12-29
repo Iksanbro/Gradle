@@ -27,7 +27,6 @@ import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.InteractionHand;
-import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
@@ -333,10 +332,7 @@ public final class DupeGameTests {
         Census(final GameTestHelper helper) {
             this.helper = helper;
             final ServerLevel level = helper.getLevel();
-            // items left lying about by earlier tests go: a new item would merge into one of them, out of the count
-            for (final ItemEntity item : level.getEntities(EntityType.ITEM, e -> true)) {
-                item.discard();
-            }
+            Dropped.begin(level);
             for (final SubLevel subLevel : SubLevelContainer.getContainer(level).getAllSubLevels()) {
                 this.oldSubLevels.add(subLevel.getUniqueId());
             }
@@ -379,7 +375,7 @@ public final class DupeGameTests {
                 }
             }
             int loose = 0;
-            for (final ItemEntity item : level.getEntities(EntityType.ITEM, ItemEntity::isAlive)) {
+            for (final ItemEntity item : Dropped.items(level)) {
                 countItem(item.getItem(), count);
                 loose += item.getItem().getCount();
             }

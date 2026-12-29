@@ -1,5 +1,6 @@
 package io.github.iksanbro.aeroswashplate.content.linkage;
 
+import io.github.iksanbro.aeroswashplate.content.swashplate.RingBlockEntity;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.level.Level;
 import org.jetbrains.annotations.Nullable;
@@ -39,6 +40,19 @@ public final class LinkRegistry {
     public static @Nullable BlockPos get(final Level level, final UUID id) {
         final Map<UUID, BlockPos> points = POINTS.get(level);
         return points == null ? null : points.get(id);
+    }
+
+    /**
+     * @return the loaded rings of the level
+     */
+    public static List<RingBlockEntity> rings(final Level level) {
+        final List<RingBlockEntity> rings = new ArrayList<>();
+        for (final BlockPos pos : List.copyOf(POINTS.getOrDefault(level, Map.of()).values())) {
+            if (level.isLoaded(pos) && level.getBlockEntity(pos) instanceof final RingBlockEntity ring) {
+                rings.add(ring);
+            }
+        }
+        return rings;
     }
 
     public static void addConnector(final LinkConnectorBlockEntity connector) {

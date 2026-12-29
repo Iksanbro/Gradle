@@ -17,7 +17,6 @@ import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.InteractionHand;
-import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
@@ -333,7 +332,7 @@ public final class AnalogBearingUseGameTests {
                         helper.assertTrue(after.equals(before[0]), "nothing should get lost, before " + before[0] + ", after " + after);
                     }
                     // (the plate is that of a swivel bearing)
-                    for (final ItemEntity item : level.getEntities(EntityType.ITEM, ItemEntity::isAlive)) {
+                    for (final ItemEntity item : Dropped.items(level)) {
                         helper.assertTrue(!item.getItem().is(SimBlocks.SWIVEL_BEARING.asItem()), "no swivel bearing should drop");
                     }
                     int left = 0;

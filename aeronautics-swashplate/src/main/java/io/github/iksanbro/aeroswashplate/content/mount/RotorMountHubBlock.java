@@ -1,5 +1,7 @@
 package io.github.iksanbro.aeroswashplate.content.mount;
 
+import com.simibubi.create.api.schematic.requirement.SpecialBlockItemRequirement;
+import com.simibubi.create.content.schematics.requirement.ItemRequirement;
 import dev.ryanhcode.sable.api.block.BlockSubLevelCollisionShape;
 import dev.simulated_team.simulated.content.blocks.swivel_bearing.link_block.SwivelBearingPlateBlock;
 import dev.simulated_team.simulated.content.blocks.swivel_bearing.link_block.SwivelBearingPlateBlockEntity;
@@ -10,18 +12,20 @@ import net.minecraft.core.Direction;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.BlockGetter;
 import net.minecraft.world.level.LevelReader;
+import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.entity.BlockEntityType;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.shapes.CollisionContext;
 import net.minecraft.world.phys.shapes.Shapes;
 import net.minecraft.world.phys.shapes.VoxelShape;
+import org.jetbrains.annotations.Nullable;
 
 /**
  * The turning hub of an assembled rotor mount (only exists inside rotors, no item). It is the link plate of the swivel bearing
  * the mount is, and sits in the rotor at the place of the mount itself. Its sides are free bearings that hold the blades, see
  * {@link RotorMountHubBlockEntity}.
  */
-public class RotorMountHubBlock extends SwivelBearingPlateBlock implements BlockSubLevelCollisionShape {
+public class RotorMountHubBlock extends SwivelBearingPlateBlock implements BlockSubLevelCollisionShape, SpecialBlockItemRequirement {
     /**
      * The hub is all the rotor body has, so it needs a body of its own (Sable removes bodies without mass): the four
      * corner posts. Turning, they stay clear of the casing core that stays in the mount.
@@ -62,6 +66,15 @@ public class RotorMountHubBlock extends SwivelBearingPlateBlock implements Block
     @Override
     public BlockEntityType<? extends SwivelBearingPlateBlockEntity> getBlockEntityType() {
         return AeroRegistry.ROTOR_MOUNT_HUB_BE.get();
+    }
+
+    /**
+     * Whoever prints a craft with its rotors pays for the mount, the hub is a part of it. (A block without an item can not be printed at
+     * all, unless it says so.)
+     */
+    @Override
+    public ItemRequirement getRequiredItems(final BlockState state, @Nullable final BlockEntity blockEntity) {
+        return ItemRequirement.NONE;
     }
 
     @Override

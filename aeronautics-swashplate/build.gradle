@@ -62,7 +62,7 @@ neoForge {
             systemProperty 'aeroswashplate.visualCheck', 'true'
             // -PvisualPart=flight shows only the helicopter in flight, =goggles only the goggles, =signals only what shows a
             // signal, =computer only the helicopter on the flight control computer (needs that mod and GeckoLib in
-            // runs/visual/mods), =ponder only the Ponder scenes
+            // runs/visual/mods), =copies only a craft and its copy, =ponder only the Ponder scenes
             systemProperty 'aeroswashplate.visualCheck.part', project.findProperty('visualPart') ?: ''
             programArguments.addAll('--quickPlaySingleplayer', 'visual')
         }
