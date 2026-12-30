@@ -5,7 +5,8 @@ import io.github.iksanbro.aeroswashplate.content.rotor.BladeElementModel;
 import net.neoforged.neoforge.common.ModConfigSpec;
 
 /**
- * Server config ({@code serverconfig/aeroswashplate-server.toml}).
+ * Server config: {@code config/aeroswashplate-server.toml} of the game, or a copy of it in the {@code serverconfig} folder of a
+ * world, which goes first there.
  */
 public final class AeroConfig {
     public static final ModConfigSpec SPEC;
@@ -65,10 +66,10 @@ public final class AeroConfig {
                 .defineInRange("gyroscope", 9.0, 0.0, 100.0);
         WINDMILL = builder
                 .comment("How hard the air from below pushes on the turning blades of a falling craft, whatever their pitch. Without a",
-                        "signal on the thrust ring a craft drops first, then comes down steadily with about 12 m/s, like a real",
+                        "signal on the thrust ring a craft drops first, then comes down steadily with about 10 to 15 m/s, like a real",
                         "helicopter with its collective all the way down; a heavy one faster, a light one slower.",
                         "Four times as much halves that speed. 0: it falls like a stone.")
-                .defineInRange("windmill", 1.0, 0.0, 100.0);
+                .defineInRange("windmill", 1.0, 0.0, 10.0);
         MAX_BLADE_ELEMENTS = builder
                 .comment("Maximum number of sails evaluated per rotor (performance limit).")
                 .defineInRange("max_blade_elements", 1024, 1, 65536);

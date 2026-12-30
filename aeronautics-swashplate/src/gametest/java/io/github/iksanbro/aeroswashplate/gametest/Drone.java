@@ -296,6 +296,18 @@ final class Drone {
         }
     }
 
+    /**
+     * Something throws it up, or down [m/s].
+     */
+    void toss(final double speed) {
+        RigidBodyHandle.of(this.craft).addLinearAndAngularVelocity(new Vector3d(0.0, speed, 0.0), new Vector3d());
+        for (final Head head : this.heads) {
+            if (SubLevelContainer.getContainer(this.level).getSubLevel(this.mount(head).getSubLevelID()) instanceof final ServerSubLevel rotor) {
+                RigidBodyHandle.of(rotor).addLinearAndAngularVelocity(new Vector3d(0.0, speed, 0.0), new Vector3d());
+            }
+        }
+    }
+
     void blow(final double x, final double y, final double z) {
         final Vector3d rate = this.craft.logicalPose().transformNormal(new Vector3d(x, y, z));
         RigidBodyHandle.of(this.craft).addLinearAndAngularVelocity(new Vector3d(), rate);

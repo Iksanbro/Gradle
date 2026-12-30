@@ -403,6 +403,18 @@ public final class FlightGameTests {
         }
 
         /**
+         * Something throws the craft up, or down.
+         *
+         * @param speed how much faster it goes up all of a sudden [m/s]
+         */
+        void toss(final double speed) {
+            for (final ServerSubLevel body : this.heli.bodies()) {
+                RigidBodyHandle.of(body).addLinearAndAngularVelocity(new Vector3d(0.0, speed, 0.0), new Vector3d());
+            }
+            this.touched();
+        }
+
+        /**
          * Something else than the air has changed how the craft moves.
          */
         private void touched() {
@@ -972,7 +984,7 @@ public final class FlightGameTests {
             final Plan plan = new Plan(straight ? "straight down" : "leaning down", straight ? 14 : 15).takeOff(256);
             plan.pad = new BlockPos(12, 0, straight ? 20 : 4);
             plan.add(leg("on the way", 60).tilt(straight ? 0 : 10, 0, 0, 0).touching(),
-                    leg("motor off", 100).thrust(0).rpm(0).touching(), leg("lying", 40).thrust(0).touching());
+                    leg("motor off", 100).thrust(0).rpm(0).touching(), leg("lying", 80).thrust(0).touching());
             plans.add(straight ? plan.add(leg("motor on", 80).thrust(0).rpm(256).touching(), leg("take off", 80).climb(3.0).touching(), leg("hover again", 80)) : plan);
         }
         flyTogether(helper, plans, flights -> {

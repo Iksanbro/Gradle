@@ -231,24 +231,24 @@ class BladeElementModelTest {
 
     /**
      * A helicopter that hovers with 1.5 degrees lets its lever all the way down: hardly anything holds it at first, then it
-     * comes down with about 12 m/s, a little faster with a slow rotor. Twice as heavy, half as fast again.
+     * comes down with about 15 m/s, a little faster with a slow rotor. Twice as heavy, half as fast again.
      */
     @Test
     void flatBladesComeDownLikeARealHelicopter() {
         final double weight = Math.toRadians(1.5) / BladeElementModel.REFERENCE_PITCH * 67.0;
-        for (final double turning : new double[]{67.0, 33.5}) {
-            for (final double heavier : new double[]{1.0, 2.0}) {
-                double speed = 0.0;
-                double after = 0.0;
-                for (int i = 0; i < 400; i++) {
-                    speed -= 11.0 * 0.025 * (1.0 - turning * BladeElementModel.thrust(0.0, 0.0, speed, turning, 1.0) / weight / heavier);
-                    if (i == 19) {
-                        after = speed;
-                    }
+        // speed of the blades, how many times as heavy, how fast it comes down
+        for (final double[] craft : new double[][]{{67.0, 1.0, 15.2}, {67.0, 2.0, 22.0}, {33.5, 1.0, 16.5}, {33.5, 2.0, 26.8}}) {
+            final double turning = craft[0];
+            double speed = 0.0;
+            double after = 0.0;
+            for (int i = 0; i < 400; i++) {
+                speed -= 11.0 * 0.025 * (1.0 - turning * BladeElementModel.thrust(0.0, 0.0, speed, turning, 1.0) / weight / craft[1]);
+                if (i == 19) {
+                    after = speed;
                 }
-                assertEquals(-12.0 * Math.sqrt(heavier), speed, 1.5 * heavier, "turning " + turning + " weight " + heavier);
-                assertTrue(after < -4.5, "it drops at first, " + after);
             }
+            assertEquals(-craft[2], speed, 0.3, "turning " + turning + " weight " + craft[1]);
+            assertTrue(after < -5.0, "it drops at first, " + after);
         }
         // what moves slowly, or climbs after its thrust, does not feel it
         assertTrue(67.0 * BladeElementModel.thrust(0.0, 0.0, -1.0, 67.0, 1.0) / weight < 0.01);

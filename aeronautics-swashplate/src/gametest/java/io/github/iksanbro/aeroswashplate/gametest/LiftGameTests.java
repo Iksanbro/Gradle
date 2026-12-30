@@ -617,7 +617,9 @@ public final class LiftGameTests {
                     helper.assertTrue(fall.speed < -20.0 && Math.abs(fall.speed - fall.stoneSpeed) < 0.2 && Math.abs(fall.way - fall.stoneWay) < 0.2,
                             "without its motor the craft should fall like a stone, " + fall);
                 } else {
-                    helper.assertTrue(fall.speed < -9.0 && fall.speed > -16.0 && fall.stoneSpeed < fall.speed - 10.0, "the craft should come down fast, but not like a stone, " + fall);
+                    // (rotors that hardly are faster than the wind hold it less)
+                    helper.assertTrue(fall.speed < -12.0 && fall.speed > (fall.name.equals("64 rpm") ? -24.0 : -20.0) && fall.stoneSpeed < fall.speed - 20.0,
+                            "the craft should come down fast, but not like a stone, " + fall);
                     helper.assertTrue(Math.abs(fall.speed - fall.before) < 0.6, "it should have found its speed, " + fall);
                 }
             }

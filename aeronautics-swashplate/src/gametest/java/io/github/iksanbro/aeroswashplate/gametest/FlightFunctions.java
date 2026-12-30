@@ -163,7 +163,7 @@ final class FlightFunctions {
     static void computerSwitches(final GameTestHelper helper) {
         final FlightProgram program = new FlightProgram("computer", 66, 256);
         // (after a second, with flat blades that turn)
-        final double falls = -6.0;
+        final double falls = -6.5;
         program.then("hover", 260, rig -> {
                     rig.hold(35.0);
                     rig.level(true, true);

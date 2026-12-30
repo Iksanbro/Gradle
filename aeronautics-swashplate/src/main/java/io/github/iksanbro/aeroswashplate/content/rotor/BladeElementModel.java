@@ -60,9 +60,10 @@ public final class BladeElementModel {
     private static final double SQUARE_PUSH = 2.0;
     /**
      * Lift coefficient the air streaming through a fast rotor gives its blades by itself, for the square of the speed of the
-     * stream over that of the blades [s/m]: a helicopter that hovers with 1.5 degrees at 256 RPM comes down with 12 m/s
+     * stream over that of the blades [s/m]: a light raft with two rotors of 16 sails comes down with 10 m/s, a helicopter of
+     * twice its mass with 15 m/s
      */
-    private static final double WINDMILL = 0.025;
+    private static final double WINDMILL = 0.016;
 
     private BladeElementModel() {
     }

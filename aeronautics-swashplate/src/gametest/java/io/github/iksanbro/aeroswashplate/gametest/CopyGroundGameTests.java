@@ -487,11 +487,18 @@ public final class CopyGroundGameTests {
             final Quaterniond orientation = new Quaterniond(by).mul(part.logicalPose().orientation());
             part.logicalPose().position().set(position);
             part.logicalPose().orientation().set(orientation);
-            final RigidBodyHandle body = RigidBodyHandle.of(part);
-            body.teleport(position, orientation);
-            body.addLinearAndAngularVelocity(body.getLinearVelocity(new Vector3d()).negate(), body.getAngularVelocity(new Vector3d()).negate());
+            still(part, position, orientation);
         }
         SimAssemblyHelper.disassembleSubLevel(level, craft, at, goal, placing.rotation(), false);
+    }
+
+    /**
+     * Puts a body somewhere, and there it does not move.
+     */
+    private static void still(final ServerSubLevel part, final Vector3d position, final Quaterniond orientation) {
+        final RigidBodyHandle body = RigidBodyHandle.of(part);
+        body.teleport(position, orientation);
+        body.addLinearAndAngularVelocity(body.getLinearVelocity(new Vector3d()).negate(), body.getAngularVelocity(new Vector3d()).negate());
     }
 
     private static ServerSubLevel craftOf(final GameTestHelper helper, final List<ServerSubLevel> parts) {
@@ -613,8 +620,9 @@ public final class CopyGroundGameTests {
     }
 
     /**
-     * It takes off, lands facing another way, is put back into the world and assembled again. Its rotors stay assembled all the time. By
-     * the same signals it does the same again, seen from the craft.
+     * It flies, lands facing another way, is put back into the world and assembled again. Its rotors stay assembled all the time. By the
+     * same signals it does the same again, seen from the craft. Both flights begin in the air: a craft that is assembled drops onto the
+     * ground, and jumps off again another way each time.
      */
     private static void fliesAgain(final GameTestHelper helper, final int turns) {
         FlightGameTests.open(helper);
@@ -636,9 +644,14 @@ public final class CopyGroundGameTests {
         for (int flight = 0; flight < 2; flight++) {
             final int now = flight;
             final Standing craft = flight == 0 ? original : back;
-            helper.runAtTickTime(50 + 90 * flight, () -> ((PhysicsAssemblerBlockEntity) level.getBlockEntity(craft.placing.apply(assembler[0].getBlockPos(), middle))).assembleOrDisassemble());
-            helper.runAtTickTime(56 + 90 * flight, () -> craft.find(helper, 2, Copies.on(craftOf(helper, Copies.since(level, before)))).control(12, 5));
-            helper.runAtTickTime(86 + 90 * flight, () -> {
+            helper.runAtTickTime(50 + 120 * flight, () -> ((PhysicsAssemblerBlockEntity) level.getBlockEntity(craft.placing.apply(assembler[0].getBlockPos(), middle))).assembleOrDisassemble());
+            helper.runAtTickTime(56 + 120 * flight, () -> {
+                craft.find(helper, 2, Copies.on(craftOf(helper, Copies.since(level, before)))).control(12, 5);
+                for (final ServerSubLevel part : Copies.since(level, before)) {
+                    still(part, new Vector3d(part.logicalPose().position()).add(0.0, 20.0, 0.0), new Quaterniond(part.logicalPose().orientation()));
+                }
+            });
+            helper.runAtTickTime(116 + 120 * flight, () -> {
                 final List<ServerSubLevel> parts = Copies.since(level, before);
                 final ServerSubLevel body = craftOf(helper, parts);
                 moved[now] = moving(body, craft.placing);
@@ -651,10 +664,10 @@ public final class CopyGroundGameTests {
                 }
             });
         }
-        helper.runAtTickTime(180, () -> {
+        helper.runAtTickTime(240, () -> {
             final double speed = moved[0][0].distance(moved[1][0]);
             final double turning = moved[0][1].distance(moved[1][1]);
-            helper.assertTrue(speed < 0.05 * moved[0][0].length() && turning < 0.05 * moved[0][1].length() + 0.01,
+            helper.assertTrue(speed < 0.03 && turning < 0.002,
                     String.format(Locale.ROOT, "it should do the same again, but its speed is off by %.3f m/s, its turning by %.4f rad/s", speed, turning));
             Copies.since(level, before).forEach(ServerSubLevel::markRemoved);
             helper.succeed();

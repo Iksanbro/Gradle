@@ -325,7 +325,7 @@ final class OtherFunctions {
                     redstone(program, ProxyFace.TOP, false);
                     redstone(program, ProxyFace.LEFT, false);
                 }).flies(0.0, 0.0, 0.0).turns(0.0).height(35.0, 0.3).leans(0.5)
-                .then("the computer goes off", 20, rig -> redstone(program, ProxyFace.BACK, true)).is("up", () -> program.goes().y, -6.0, 1.0)
+                .then("the computer goes off", 20, rig -> redstone(program, ProxyFace.BACK, true)).is("up", () -> program.goes().y, -6.5, 1.0)
                 .then("and on again", 240, rig -> redstone(program, ProxyFace.BACK, false)).height(35.0, 0.3).flies(0.0, 0.0, 0.0).leans(0.5);
         program.fly(helper);
     }
