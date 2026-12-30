@@ -16,6 +16,7 @@ public final class AeroConfig {
     public static final ModConfigSpec.DoubleValue IN_PLANE_FACTOR;
     public static final ModConfigSpec.DoubleValue FLAPPING;
     public static final ModConfigSpec.DoubleValue GYROSCOPE;
+    public static final ModConfigSpec.DoubleValue WINDMILL;
     public static final ModConfigSpec.IntValue MAX_BLADE_ELEMENTS;
     public static final ModConfigSpec.DoubleValue THRUST_STROKE;
 
@@ -62,6 +63,12 @@ public final class AeroConfig {
                         "default gives a rotor of 16 sails at 128 RPM the proportions of a real helicopter's (Lock number about 5).",
                         "0: no gyroscope.")
                 .defineInRange("gyroscope", 9.0, 0.0, 100.0);
+        WINDMILL = builder
+                .comment("How hard the air from below pushes on the turning blades of a falling craft, whatever their pitch. Without a",
+                        "signal on the thrust ring a craft drops first, then comes down steadily with about 12 m/s, like a real",
+                        "helicopter with its collective all the way down; a heavy one faster, a light one slower.",
+                        "Four times as much halves that speed. 0: it falls like a stone.")
+                .defineInRange("windmill", 1.0, 0.0, 100.0);
         MAX_BLADE_ELEMENTS = builder
                 .comment("Maximum number of sails evaluated per rotor (performance limit).")
                 .defineInRange("max_blade_elements", 1024, 1, 65536);
@@ -118,6 +125,13 @@ public final class AeroConfig {
 
     public static double gyroscope() {
         return SPEC.isLoaded() ? GYROSCOPE.get() : 9.0;
+    }
+
+    /**
+     * @return how hard air that streams through a rotor pushes by itself, see {@link BladeElementModel#throughFlow}
+     */
+    public static double windmill() {
+        return SPEC.isLoaded() ? WINDMILL.get() : 1.0;
     }
 
     /**

@@ -201,27 +201,60 @@ class BladeElementModelTest {
      * The thrust of one blade of a rotor that moves along its axis.
      */
     private static BladeElementModel.Result inStream(final double pitchDeg, final double along) {
+        return inStream(pitchDeg, along, 0.0);
+    }
+
+    private static BladeElementModel.Result inStream(final double pitchDeg, final double along, final double windmill) {
         final BladeElementModel.Result result = new BladeElementModel.Result();
         BladeElementModel.compute(new Vector3d(2, 0, 0), pitchedNormal(pitchDeg), HUB, UP, spinVelocity(10, 2), 0.0,
-                BladeElementModel.throughFlow(Math.toRadians(pitchDeg), along, 20.0), 1.0, PARAMS, result);
+                BladeElementModel.throughFlow(Math.toRadians(pitchDeg), along, 20.0, windmill), 1.0, PARAMS, result);
         return result;
     }
 
     /**
-     * A craft without collective pitch falls like a stone: air from below does not make flat blades push.
+     * With that switched off in the settings a craft without collective pitch falls like a stone: air from below does not make
+     * flat blades push.
      */
     @Test
     void flatBladesDoNotPushHoweverTheCraftMoves() {
         final BladeElementModel.Result still = inStream(0, 0);
         for (double along = -80.0; along <= 80.0; along += 0.5) {
             for (final double turning : new double[]{0.0, 0.1, 5.0, 40.0, 120.0}) {
-                assertEquals(0.0, BladeElementModel.throughFlow(0.0, along, turning), 0.0);
-                assertEquals(0.0, BladeElementModel.throughFlowDamping(0.0, along, turning), 0.0);
+                assertEquals(0.0, BladeElementModel.throughFlow(0.0, along, turning, 0.0), 0.0);
+                assertEquals(0.0, BladeElementModel.throughFlowDamping(0.0, along, turning, 0.0), 0.0);
             }
             final BladeElementModel.Result result = inStream(0, along);
             assertEquals(0.0, result.thrust, 1e-9);
             assertEquals(0.0, result.force.distance(still.force), 1e-9, "nor does it turn the rotor, along " + along);
         }
+    }
+
+    /**
+     * A helicopter that hovers with 1.5 degrees lets its lever all the way down: hardly anything holds it at first, then it
+     * comes down with about 12 m/s, a little faster with a slow rotor. Twice as heavy, half as fast again.
+     */
+    @Test
+    void flatBladesComeDownLikeARealHelicopter() {
+        final double weight = Math.toRadians(1.5) / BladeElementModel.REFERENCE_PITCH * 67.0;
+        for (final double turning : new double[]{67.0, 33.5}) {
+            for (final double heavier : new double[]{1.0, 2.0}) {
+                double speed = 0.0;
+                double after = 0.0;
+                for (int i = 0; i < 400; i++) {
+                    speed -= 11.0 * 0.025 * (1.0 - turning * BladeElementModel.thrust(0.0, 0.0, speed, turning, 1.0) / weight / heavier);
+                    if (i == 19) {
+                        after = speed;
+                    }
+                }
+                assertEquals(-12.0 * Math.sqrt(heavier), speed, 1.5 * heavier, "turning " + turning + " weight " + heavier);
+                assertTrue(after < -4.5, "it drops at first, " + after);
+            }
+        }
+        // what moves slowly, or climbs after its thrust, does not feel it
+        assertTrue(67.0 * BladeElementModel.thrust(0.0, 0.0, -1.0, 67.0, 1.0) / weight < 0.01);
+        assertEquals(BladeElementModel.thrust(0.1, 0.1, 5.0, 67.0, 0.0), BladeElementModel.thrust(0.1, 0.1, 5.0, 67.0, 1.0), 0.0);
+        // and a rotor that stands does not hold anything
+        assertEquals(0.0, BladeElementModel.throughFlow(0.0, -30.0, 0.0, 1.0), 0.0);
     }
 
     /**
@@ -266,11 +299,11 @@ class BladeElementModelTest {
                 assertEquals(elements, inStream(pitch, along).thrust - still, 0.08 * Math.abs(elements), "pitch " + pitch);
             }
             // and by how much per speed, at any speed
-            for (final double along : new double[]{-30, -3, -0.2, 0, 0.2, 3, 30}) {
+            for (final double along : new double[]{-30, -3, -0.2, 0, 0.2, 3, 30}) for (final double windmill : new double[]{0.0, 1.0, 3.0}) {
                 final double step = 1.0e-5;
-                final double slope = (BladeElementModel.throughFlow(Math.toRadians(pitch), along - step, 20.0)
-                        - BladeElementModel.throughFlow(Math.toRadians(pitch), along + step, 20.0)) / (2.0 * step);
-                assertEquals(slope, BladeElementModel.throughFlowDamping(Math.toRadians(pitch), along, 20.0), 1.0e-4 * slope + 1.0e-7, "pitch " + pitch + " along " + along);
+                final double slope = (BladeElementModel.throughFlow(Math.toRadians(pitch), along - step, 20.0, windmill)
+                        - BladeElementModel.throughFlow(Math.toRadians(pitch), along + step, 20.0, windmill)) / (2.0 * step);
+                assertEquals(slope, BladeElementModel.throughFlowDamping(Math.toRadians(pitch), along, 20.0, windmill), 1.0e-4 * slope + 1.0e-7, "pitch " + pitch + " along " + along);
             }
         }
     }
@@ -280,10 +313,10 @@ class BladeElementModelTest {
      */
     @Test
     void thrustGrowsEvenlyWithThePitchInAnyStream() {
-        for (double along = -60.0; along <= 60.0; along += 2.5) {
-            double last = inStream(-45, along).thrust;
+        for (double along = -60.0; along <= 60.0; along += 2.5) for (final double windmill : new double[]{0.0, 1.0, 3.0}) {
+            double last = inStream(-45, along, windmill).thrust;
             for (double pitch = -44.9; pitch <= 45.0; pitch += 0.1) {
-                final double thrust = inStream(pitch, along).thrust;
+                final double thrust = inStream(pitch, along, windmill).thrust;
                 // at most twice of what it grows at rest
                 assertTrue(thrust >= last - 1e-9 && thrust - last <= 2.0 * K * 20.0 * 0.01 + 1e-6, "pitch " + pitch + " along " + along + ": " + last + " to " + thrust);
                 last = thrust;
@@ -299,20 +332,20 @@ class BladeElementModelTest {
     void thePitchForAThrustGivesThatThrust() {
         final double turning = 20.0;
         int checked = 0;
-        for (final double part : new double[]{1.0, 0.7, 0.3}) {
+        for (final double windmill : new double[]{0.0, 1.0, 10.0}) for (final double part : new double[]{1.0, 0.7, 0.3}) {
             for (final double others : new double[]{-6.0, 0.0, 3.0}) {
                 for (double along = -40.0; along <= 40.0; along += 1.25) {
                     for (double wanted = -3.0; wanted <= 3.0; wanted += 0.125) {
                         final double other = part < 1.0 ? Math.toRadians(others) : 0.0;
                         final double mean = part * wanted * BladeElementModel.REFERENCE_PITCH + (1.0 - part) * other;
-                        final double shared = BladeElementModel.sharedPitchFor(mean, part, along, turning);
-                        final double pitch = BladeElementModel.pitchFor(wanted, shared, along, turning);
-                        final String where = "part " + part + " others " + others + " along " + along + " thrust " + wanted;
+                        final double shared = BladeElementModel.sharedPitchFor(mean, part, along, turning, windmill);
+                        final double pitch = BladeElementModel.pitchFor(wanted, shared, along, turning, windmill);
+                        final String where = "part " + part + " others " + others + " along " + along + " thrust " + wanted + " windmill " + windmill;
                         assertTrue(Double.isFinite(shared) && Double.isFinite(pitch), where);
                         // (the flow follows blades up to there, and no ring goes further)
                         if (Math.abs(shared) < Math.toRadians(45.0) && Math.abs(pitch) < Math.toRadians(45.0)) {
                             assertEquals(part * pitch + (1.0 - part) * other, shared, 1e-9, where + ": the pitch they share");
-                            assertEquals(wanted, BladeElementModel.thrust(pitch, shared, along, turning), 1e-9, where);
+                            assertEquals(wanted, BladeElementModel.thrust(pitch, shared, along, turning, windmill), 1e-9, where);
                             checked++;
                         }
                     }
@@ -321,8 +354,8 @@ class BladeElementModelTest {
         }
         assertTrue(checked > 5000, "only " + checked);
         // a rotor that stands does nothing, whatever is asked
-        assertEquals(0.1, BladeElementModel.sharedPitchFor(0.1, 1.0, 5.0, 0.0), 0.0);
-        assertEquals(0.0, BladeElementModel.pitchFor(0.0, 0.0, -10.0, turning), 0.0);
+        assertEquals(0.1, BladeElementModel.sharedPitchFor(0.1, 1.0, 5.0, 0.0, 1.0), 0.0);
+        assertEquals(0.0, BladeElementModel.pitchFor(0.0, 0.0, -10.0, turning, 0.0), 0.0);
     }
 
     /**
@@ -411,7 +444,7 @@ class BladeElementModelTest {
         final BladeElementModel.Result still = inStream(85, 0);
         final BladeElementModel.Result streamed = new BladeElementModel.Result();
         BladeElementModel.compute(new Vector3d(2, 0, 0), pitchedNormal(85), HUB, UP, spinVelocity(10, 2), 0.0,
-                BladeElementModel.throughFlow(Math.toRadians(20), -10.0, 20.0), 1.0, PARAMS, streamed);
+                BladeElementModel.throughFlow(Math.toRadians(20), -10.0, 20.0, 1.0), 1.0, PARAMS, streamed);
         assertEquals(0.0, still.force.distance(streamed.force), 1e-9);
     }
 

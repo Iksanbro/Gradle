@@ -1160,8 +1160,8 @@ public abstract class RotorBlockEntity extends SwivelBearingBlockEntity {
      */
     private void updateThroughFlow() {
         final double mean = this.meanSpeed();
-        this.throughFlow = BladeElementModel.throughFlow(this.craftPitch, this.climbing, mean);
-        this.throughFlowDamping = BladeElementModel.throughFlowDamping(this.craftPitch, this.climbing, mean);
+        this.throughFlow = BladeElementModel.throughFlow(this.craftPitch, this.climbing, mean, AeroConfig.windmill());
+        this.throughFlowDamping = BladeElementModel.throughFlowDamping(this.craftPitch, this.climbing, mean, AeroConfig.windmill());
     }
 
     /**

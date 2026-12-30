@@ -162,18 +162,19 @@ final class FlightFunctions {
      */
     static void computerSwitches(final GameTestHelper helper) {
         final FlightProgram program = new FlightProgram("computer", 66, 256);
-        final double falls = -9.0;
+        // (after a second, with flat blades that turn)
+        final double falls = -6.0;
         program.then("hover", 260, rig -> {
                     rig.hold(35.0);
                     rig.level(true, true);
                 }).height(35.0, 0.3).flies(0.0, 0.0, 0.0).leans(0.5).points(0.0)
-                .then("signal on its switch", 20, rig -> signal(rig.computer, "master_switch", 15)).is("up", () -> program.goes().y, falls, 2.0)
+                .then("signal on its switch", 20, rig -> signal(rig.computer, "master_switch", 15)).is("up", () -> program.goes().y, falls, 1.0)
                 .then("signal gone", 200, rig -> signal(rig.computer, "master_switch", 0)).height(35.0, 0.3).flies(0.0, 0.0, 0.0).leans(0.5)
-                .then("switched off", 20, rig -> rig.on(false)).is("up", () -> program.goes().y, falls, 2.0)
+                .then("switched off", 20, rig -> rig.on(false)).is("up", () -> program.goes().y, falls, 1.0)
                 .then("switched on", 200, rig -> rig.on(true)).height(35.0, 0.3).flies(0.0, 0.0, 0.0).leans(0.5)
-                .then("preview", 20, rig -> rig.computer.workDryRun = true).is("up", () -> program.goes().y, falls, 2.0)
+                .then("preview", 20, rig -> rig.computer.workDryRun = true).is("up", () -> program.goes().y, falls, 1.0)
                 .then("preview over", 200, rig -> rig.computer.workDryRun = false).height(35.0, 0.3).flies(0.0, 0.0, 0.0).leans(0.5)
-                .then("tests", 20, rig -> rig.computer.setMode(1)).is("up", () -> program.goes().y, falls, 2.0)
+                .then("tests", 20, rig -> rig.computer.setMode(1)).is("up", () -> program.goes().y, falls, 1.0)
                 .then("tests over", 200, rig -> rig.computer.setMode(0)).height(35.0, 0.3).flies(0.0, 0.0, 0.0).leans(0.5);
         program.fly(helper);
     }

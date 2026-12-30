@@ -316,7 +316,7 @@ final class RotorHead {
         }
         final double way = this.way();
         final double shared = (this.power * way * MOST_PITCH + this.otherPitch) / this.allPower;
-        return Math.max(0.0, way * this.still * BladeElementModel.thrust(way * MOST_PITCH, shared, 0.0, this.turning));
+        return Math.max(0.0, way * this.still * BladeElementModel.thrust(way * MOST_PITCH, shared, 0.0, this.turning, AeroConfig.windmill()));
     }
 
     /**
@@ -604,7 +604,7 @@ final class RotorHead {
         }
         final double mean = pitch + this.uneven;
         final double shared = (this.power * mean + this.otherPitch) / this.allPower;
-        return this.power * BladeElementModel.thrust(mean, shared, this.climbing, this.turning) + this.rests;
+        return this.power * BladeElementModel.thrust(mean, shared, this.climbing, this.turning, AeroConfig.windmill()) + this.rests;
     }
 
     /**
@@ -614,8 +614,8 @@ final class RotorHead {
     private double pitchFor(final double wanted) {
         final double relative = (wanted - this.rests) / this.power;
         final double still = (this.power * relative * BladeElementModel.REFERENCE_PITCH + this.otherPitch) / this.allPower;
-        final double shared = BladeElementModel.sharedPitchFor(still, this.power / this.allPower, this.climbing, this.turning);
-        return BladeElementModel.pitchFor(relative, shared, this.climbing, this.turning) - this.uneven;
+        final double shared = BladeElementModel.sharedPitchFor(still, this.power / this.allPower, this.climbing, this.turning, AeroConfig.windmill());
+        return BladeElementModel.pitchFor(relative, shared, this.climbing, this.turning, AeroConfig.windmill()) - this.uneven;
     }
 
     /**

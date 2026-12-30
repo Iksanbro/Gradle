@@ -522,6 +522,8 @@ public final class LiftGameTests {
         private double craftFrom;
         private double stoneFrom;
         double speed;
+        /** half a second before that */
+        double before;
         double stoneSpeed;
         double way;
         double stoneWay;
@@ -574,6 +576,9 @@ public final class LiftGameTests {
             }
             this.thrust = Math.max(this.thrust, Math.abs(push));
             this.speed = heli.velocity().y;
+            if (now == ticks - 11) {
+                this.before = this.speed;
+            }
             this.stoneSpeed = RigidBodyHandle.of(this.stone).getLinearVelocity(new Vector3d()).y;
             this.way = this.craftFrom - heli.position().y;
             this.stoneWay = this.stoneFrom - this.stone.logicalPose().position().y();
@@ -590,28 +595,31 @@ public final class LiftGameTests {
     }
 
     /**
-     * Flat blades do not lift, however fast they turn and however fast the craft comes down: without a signal on the thrust
-     * ring it drops like a stone, also while it leans or turns and with its motor off, and the rotors catch it again as soon
-     * as they get pitch.
+     * Without a signal on the thrust ring a craft drops, and then comes down steadily, much faster than anything that hangs in
+     * the air and much slower than a stone: like a real helicopter with its lever all the way down. So at any speed of the
+     * rotors, leaning and turning. With its motor off nothing holds it. The rotors catch it as soon as they get pitch.
      */
     @GameTest(template = FIELD, batch = "lift_fall", timeoutTicks = 3000)
-    public static void flatBladesDoNotHoldTheCraft(final GameTestHelper helper) {
-        final FlightGameTests.Plan plan = new FlightGameTests.Plan("like a stone", 23).takeOff(256);
+    public static void flatBladesComeDownFast(final GameTestHelper helper) {
+        final FlightGameTests.Plan plan = new FlightGameTests.Plan("flat blades", 23).takeOff(256);
         final FlightGameTests.Flight[] flight = new FlightGameTests.Flight[1];
         final List<Fall> falls = new ArrayList<>();
-        fall(plan, flight, falls, "256 rpm", 256, 4, 20, FlightGameTests.leg("falls at 256 rpm", 70));
-        fall(plan, flight, falls, "128 rpm", 128, 7, 20, FlightGameTests.leg("falls at 128 rpm", 70));
-        fall(plan, flight, falls, "64 rpm", 64, 14, 20, FlightGameTests.leg("falls at 64 rpm", 70));
-        fall(plan, flight, falls, "leaning", 256, 4, 20, FlightGameTests.leg("falls leaning", 70).tilt(15, 0, 0, 0));
+        fall(plan, flight, falls, "256 rpm", 256, 4, 20, FlightGameTests.leg("falls at 256 rpm", 110));
+        fall(plan, flight, falls, "128 rpm", 128, 7, 20, FlightGameTests.leg("falls at 128 rpm", 110));
+        fall(plan, flight, falls, "64 rpm", 64, 14, 20, FlightGameTests.leg("falls at 64 rpm", 110));
+        fall(plan, flight, falls, "leaning", 256, 4, 20, FlightGameTests.leg("falls leaning", 110).tilt(15, 0, 0, 0));
         fall(plan, flight, falls, "motor off", 128, 7, 40, FlightGameTests.leg("falls with the motor off", 80).rpm(0));
-        fall(plan, flight, falls, "turning", 256, 4, 20, FlightGameTests.leg("falls turning", 70).differential(8));
+        fall(plan, flight, falls, "turning", 256, 4, 20, FlightGameTests.leg("falls turning", 110).differential(8));
         FlightGameTests.fly(helper, plan, f -> {
-            AeroSwashplate.LOGGER.info("[gametest] like a stone | {}", String.join(" | ", falls.stream().map(Fall::toString).toList()));
+            AeroSwashplate.LOGGER.info("[gametest] flat blades | {}", String.join(" | ", falls.stream().map(Fall::toString).toList()));
             for (final Fall fall : falls) {
-                helper.assertTrue(fall.thrust < 1.0e-3, "flat blades should not push, " + fall);
-                // (blades that lean go through the air edge on as well, which holds them a very little)
-                helper.assertTrue(fall.speed < -20.0 && Math.abs(fall.speed - fall.stoneSpeed) < 0.2 && Math.abs(fall.way - fall.stoneWay) < 0.2,
-                        "the craft should fall like a stone, " + fall);
+                if (fall.name.equals("motor off")) {
+                    helper.assertTrue(fall.speed < -20.0 && Math.abs(fall.speed - fall.stoneSpeed) < 0.2 && Math.abs(fall.way - fall.stoneWay) < 0.2,
+                            "without its motor the craft should fall like a stone, " + fall);
+                } else {
+                    helper.assertTrue(fall.speed < -9.0 && fall.speed > -16.0 && fall.stoneSpeed < fall.speed - 10.0, "the craft should come down fast, but not like a stone, " + fall);
+                    helper.assertTrue(Math.abs(fall.speed - fall.before) < 0.6, "it should have found its speed, " + fall);
+                }
             }
             for (final FlightGameTests.Flown leg : f.flown) {
                 helper.assertTrue(!leg.leg.name.startsWith("caught") || Math.abs(leg.climb) < 1.5 && leg.height > 20.0, "the rotors should have caught it, " + leg);
@@ -657,7 +665,7 @@ public final class LiftGameTests {
             for (final FlightGameTests.Flown leg : flown) {
                 helper.assertTrue(leg.leg.thrust < 3 || leg.leg.thrust > 7 || Math.abs(leg.climb) < 2.0, "next to hovering it should climb or sink gently, " + leg);
             }
-            helper.assertTrue(sorted.get(0).climb < -10.0, "with little pitch it should fall, " + sorted.get(0));
+            helper.assertTrue(sorted.get(0).climb < -7.0 && sorted.get(0).climb > -14.0, "with little pitch it should come down fast, " + sorted.get(0));
             final double low = (climb(flown, 9) - climb(flown, 6)) / 3.0;
             final double high = (climb(flown, 15) - climb(flown, 9)) / 6.0;
             helper.assertTrue(low > 0.1 && high > 0.8 * low && high < 1.2 * low, "every step up should add the same climb speed: " + low + " m/s below signal 9, " + high + " above");

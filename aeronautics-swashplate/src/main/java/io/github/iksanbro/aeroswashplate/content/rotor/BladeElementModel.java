@@ -19,9 +19,9 @@ import org.joml.Vector3dc;
  * A symmetric profile makes no lift at zero angle of attack and pushes the other way at a negative one: negative
  * collective pitch reverses the thrust, like the rotor of an aerobatic helicopter.
  * <p>
- * <b>A rotor with flat blades does not push</b>, however fast the craft moves: air that streams through the whole disk
- * changes how hard pitched blades push, and nothing else ({@link #throughFlow}). A craft without collective pitch falls
- * like a stone.
+ * <b>A rotor with flat blades does not push</b> while the craft stands still or moves slowly: a craft without collective pitch
+ * drops. The faster it comes down, the harder the air from below pushes on the turning blades, until they carry it at a dozen
+ * metres per second ({@link #throughFlow}).
  * <p>
  * <b>Lift is proportional to the angle of attack</b>, like that of a real blade, as far as the rings can turn one (45
  * degrees): twice the pitch, twice the thrust. An element at {@link #REFERENCE_PITCH} makes exactly
@@ -58,6 +58,11 @@ public final class BladeElementModel {
      * Drag multiplier of sin^2 of the angle of attack with which lift and drag together are square to the sail
      */
     private static final double SQUARE_PUSH = 2.0;
+    /**
+     * Lift coefficient the air streaming through a fast rotor gives its blades by itself, for the square of the speed of the
+     * stream over that of the blades [s/m]: a helicopter that hovers with 1.5 degrees at 256 RPM comes down with 12 m/s
+     */
+    private static final double WINDMILL = 0.025;
 
     private BladeElementModel() {
     }
@@ -212,43 +217,75 @@ public final class BladeElementModel {
      * less, and no more at all once it is as fast as that screw: every pitch has its own climb speed. One that is pushed back
      * bites more. This is what the blade elements give, but by them alone flat blades would hold a falling craft too, the air
      * from below meets them at an angle. Real rotors do that when they turn without a motor; these ones need little more than
-     * a degree of pitch to hover, and without any pitch a craft came down with 1.8 m/s, as on a parachute. So the stream
-     * works through the pitch only: the thrust stays between none and twice what it is at rest,
+     * a degree of pitch to hover, and without any pitch a craft came down with 1.8 m/s, as on a parachute. So a slow stream
+     * works through the pitch only: that keeps the thrust between none and twice what it is at rest,
      * <pre>
      * s = along / (pitch * turning)
      * goes after its thrust: thrust at rest * (1 - s), none from s = 1 on
      * is pushed back:        thrust at rest * (1 + |s| / (1 + |s|))
      * </pre>
-     * and blades without pitch never push. The torque of the rotor does not change with it.
+     * To that comes what a stream does that is faster than the screw, {@link #windmill}: it holds a falling craft with flat blades
+     * at the speed of a real one that comes down with its lever all the way down. The torque of the rotor does not change
+     * with either.
      *
      * @param collective pitch the blades share [rad]
      * @param along      speed of the rotor through the air along its axis [m/s]
      * @param turning    mean speed the rotor gives its sails [m/s]
+     * @param windmill   how strong {@link #windmill} is: 1 as it is meant to be, 0 for flat blades that never push
      * @return change of the lift coefficient, the same for every blade
      */
-    public static double throughFlow(final double collective, final double along, final double turning) {
+    public static double throughFlow(final double collective, final double along, final double turning, final double windmill) {
         final double screw = Math.abs(collective) * turning;
         final double speed = Math.abs(along);
         if (speed < 1.0e-9) {
             return 0.0;
         }
         final double share = along * collective > 0.0 ? Math.min(1.0, speed / screw) : speed / (screw + speed);
-        return -Math.signum(along) * Math.abs(lift(collective)) * share;
+        return -Math.signum(along) * (Math.abs(lift(collective)) * share + windmill * windmill(excess(collective, along, turning), turning));
+    }
+
+    /**
+     * @return how much faster the air streams through the disk than the blades screw through it: all of its speed if it pushes
+     * the rotor back [m/s]
+     */
+    private static double excess(final double collective, final double along, final double turning) {
+        final double speed = Math.abs(along);
+        return along * collective > 0.0 ? Math.max(0.0, speed - Math.abs(collective) * turning) : speed;
+    }
+
+    /**
+     * What a fast stream does by itself, like wind to a windmill. The force grows with the square of its speed, as the drag of
+     * everything does, and hardly depends on how fast the rotor turns, as long as that is faster than the stream. A slow one
+     * cannot hold it, and one that stands still does nothing.
+     *
+     * @return lift coefficient
+     */
+    private static double windmill(final double excess, final double turning) {
+        return excess > 0.0 ? WINDMILL * excess * excess * turning / (turning * turning + excess * excess) : 0.0;
+    }
+
+    /**
+     * @return how fast {@link #windmill} grows with the stream [1 / (m/s)]
+     */
+    private static double windmillSlope(final double excess, final double turning) {
+        final double squares = turning * turning + excess * excess;
+        return excess > 0.0 ? 2.0 * WINDMILL * excess * turning * turning * turning / (squares * squares) : 0.0;
     }
 
     /**
      * @return lift coefficient that {@link #throughFlow} takes away per speed along the rotor axis [1 / (m/s)]
      */
-    public static double throughFlowDamping(final double collective, final double along, final double turning) {
+    public static double throughFlowDamping(final double collective, final double along, final double turning, final double windmill) {
         final double screw = Math.abs(collective) * turning;
         final double speed = Math.abs(along);
+        final double byItself = windmill * windmillSlope(excess(collective, along, turning), turning);
         if (screw < 1.0e-9) {
-            return 0.0;
+            return byItself;
         }
         if (along * collective > 0.0) {
-            return speed < screw ? Math.abs(lift(collective)) / screw : 0.0;
+            return (speed < screw ? Math.abs(lift(collective)) / screw : 0.0) + byItself;
         }
-        return Math.abs(lift(collective)) * screw / ((screw + speed) * (screw + speed));
+        return Math.abs(lift(collective)) * screw / ((screw + speed) * (screw + speed)) + byItself;
     }
 
     /**
@@ -258,10 +295,11 @@ public final class BladeElementModel {
      * @param shared     pitch the rotors of the craft share that push along the same line, this one among them [rad]
      * @param along      speed of the rotor through the air along its axis [m/s]
      * @param turning    mean speed the rotor gives its sails [m/s]
+     * @param windmill   how strong {@link #windmill} is: 1 as it is meant to be, 0 for flat blades that never push
      * @return thrust, relative to that at {@link #REFERENCE_PITCH} in air that stands still
      */
-    public static double thrust(final double collective, final double shared, final double along, final double turning) {
-        return (lift(collective) + throughFlow(shared, along, turning)) / lift(REFERENCE_PITCH);
+    public static double thrust(final double collective, final double shared, final double along, final double turning, final double windmill) {
+        return (lift(collective) + throughFlow(shared, along, turning, windmill)) / lift(REFERENCE_PITCH);
     }
 
     /**
@@ -273,25 +311,41 @@ public final class BladeElementModel {
      * @param part    how much of the strength of all these rotors is that of the ones with a thrust to give, 0..1
      * @param along   speed of the rotors through the air along their axis [m/s]
      * @param turning mean speed the rotors give their sails [m/s]
+     * @param windmill see {@link #throughFlow}
      * @return the pitch they share [rad]
      */
-    public static double sharedPitchFor(final double mean, final double part, final double along, final double turning) {
+    public static double sharedPitchFor(final double mean, final double part, final double along, final double turning, final double windmill) {
         // the pitch at which the blades screw through the air as fast as it streams
         final double stream = turning > 1.0e-9 ? Math.abs(along) / turning : 0.0;
-        if (mean == 0.0 || stream == 0.0) {
+        if (stream == 0.0) {
             return mean;
         }
-        final double given = Math.abs(mean);
-        final double pitch;
-        if (along * mean > 0.0) {
-            // they go after their thrust: pitch - part * min(pitch, stream) = given
-            pitch = given >= (1.0 - part) * stream ? given + part * stream : given / (1.0 - part);
-        } else {
+        // positive: the way the stream pushes
+        final double way = -Math.signum(along);
+        final double given = way * mean - 0.5 * part * windmill * windmill(Math.abs(along), turning);
+        if (given >= 0.0) {
             // they are pushed back: pitch * (1 + part * stream / (pitch + stream)) = given
             final double half = 0.5 * (given - (1.0 + part) * stream);
-            pitch = half + Math.sqrt(half * half + given * stream);
+            return way * (half + Math.sqrt(half * half + given * stream));
         }
-        return Math.copySign(pitch, mean);
+        // they go after their thrust: pitch - part * (min(pitch, stream) + windmill / 2) = against
+        final double against = -way * mean;
+        if (against >= (1.0 - part) * stream) {
+            return -way * (against + part * stream);
+        }
+        // (slower than the stream, both parts of it change with the pitch; the left side only grows)
+        double low = 0.0;
+        double high = stream;
+        for (int i = 0; i < 50; i++) {
+            final double pitch = 0.5 * (low + high);
+            final double excess = Math.abs(along) - pitch * turning;
+            if ((1.0 - part) * pitch - 0.5 * part * windmill * windmill(excess, turning) < against) {
+                low = pitch;
+            } else {
+                high = pitch;
+            }
+        }
+        return -way * 0.5 * (low + high);
     }
 
     /**
@@ -299,10 +353,11 @@ public final class BladeElementModel {
      * @param shared  pitch the rotors of the craft share then ({@link #sharedPitchFor})
      * @param along   speed of the rotor through the air along its axis [m/s]
      * @param turning mean speed the rotor gives its sails [m/s]
+     * @param windmill see {@link #throughFlow}
      * @return the pitch of its blades for that, while the flow follows them (up to 45 degrees) [rad]
      */
-    public static double pitchFor(final double thrust, final double shared, final double along, final double turning) {
-        return 0.5 * (thrust * lift(REFERENCE_PITCH) - throughFlow(shared, along, turning));
+    public static double pitchFor(final double thrust, final double shared, final double along, final double turning, final double windmill) {
+        return 0.5 * (thrust * lift(REFERENCE_PITCH) - throughFlow(shared, along, turning, windmill));
     }
 
     /**
@@ -471,7 +526,7 @@ public final class BladeElementModel {
      *
      * @param normal      world normal of the plate (unit length, sign does not matter)
      * @param velocity    velocity of the element relative to the air, as for {@link #compute} without the speed of the whole
-     *                    rotor along its axis: a craft falls like a stone with its rotors stopped, too [m/s]
+     *                    rotor along its axis: a craft falls like a stone with its rotors stopped [m/s]
      * @param share       how much of a blade it is, see {@link #bladeShare}
      * @param drag        drag of the sail at rest [pN / (m/s)]
      * @param airPressure air pressure multiplier (1 at sea level)

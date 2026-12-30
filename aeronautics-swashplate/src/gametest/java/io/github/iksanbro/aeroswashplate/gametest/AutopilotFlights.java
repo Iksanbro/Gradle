@@ -76,7 +76,8 @@ final class AutopilotFlights {
 
         /** no later than that [s] */
         double within = Double.NaN;
-        double besideMost = 3.0;
+        // (how it touches the ground while its rotors start makes half a block of difference)
+        double besideMost = 3.5;
         double aboveMost = 2.0;
         double straysMost = 1.0;
         double turnsMost = 0.02;
@@ -725,8 +726,8 @@ final class AutopilotFlights {
         };
         new Trip("up in a curve", 96).start(256)
                 .route("off the ground", 400, 16.0, NavigationProfileDraft.EndBehavior.HOLD_LAST_TARGET, by(smooth, 10, 14, -40)).touching().but(wide).but(way -> {
-                    // (it rises over the edge it leans on before it is in the air)
-                    way.straysMost = 1.4;
+                    // (it rises over the edge it leans on before it is in the air, or from where it stands after its start)
+                    way.straysMost = 1.9;
                 })
                 .route("down again", 300, Double.NaN, NavigationProfileDraft.EndBehavior.HOLD_LAST_TARGET, to(10, 0, -40)).touching().but(way -> way.lands = true)
                 .route("to a height first", 500, 21.0, NavigationProfileDraft.EndBehavior.HOLD_LAST_TARGET, by(high, 10, 12, -100)).touching().but(wide)

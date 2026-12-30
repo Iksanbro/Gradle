@@ -171,7 +171,8 @@ final class OtherFunctions {
     static void creativeComputer(final GameTestHelper helper) {
         final FlightProgram program = new FlightProgram("creative computer", 82, 256).with(heli -> heli.put(-2, 1, 1, FlightControlRig.block("creative_flight_control_computer"))).pushed();
         final Supplier<CreativeFlightControlComputerBlockEntity> creative = () -> program.rig().other(CreativeFlightControlComputerBlockEntity.class);
-        // (it does not know the weight of the hubs, and only gives way to what the air does with the rotors)
+        // (it does not know the weight of the hubs, and only gives way to what the air does with the rotors: they stand flat
+        // in the wind while it climbs, and it takes it a while to be all level after that)
         program.then("up", 200, rig -> {
                     rig.on(false);
                     creative.get().altitudeMode = 1;
@@ -181,7 +182,7 @@ final class OtherFunctions {
                     creative.get().attitudeMode = AttitudeHoldMode.LEVEL;
                     creative.get().attitudeDefaultEnabled = true;
                     creative.get().setComputerDefaultEnabled(true);
-                }).height(15.0, 0.1).leans(0.5).points(0.0).flies(0.0, 0.0, 0.0)
+                }).height(15.0, 0.1).leans(1.0).points(0.0).flies(0.0, 0.0, 0.0)
                 .then("a hit", 200, rig -> program.blow(0.8, 0.5, -0.6)).height(15.0, 0.1).leans(1.0).points(0.0)
                 .then("forwards", 160, rig -> signal(creative.get(), "velocity.body_vz_neg", 15)).is("forwards", () -> program.goes().z, 4.7, 0.4).height(15.0, 0.1).leans(4.0).points(0.0)
                 .then("stop", 160, rig -> signal(creative.get(), "velocity.body_vz_neg", 0)).flies(0.0, 0.0, 0.0).height(15.0, 0.1).leans(1.5)
@@ -324,7 +325,7 @@ final class OtherFunctions {
                     redstone(program, ProxyFace.TOP, false);
                     redstone(program, ProxyFace.LEFT, false);
                 }).flies(0.0, 0.0, 0.0).turns(0.0).height(35.0, 0.3).leans(0.5)
-                .then("the computer goes off", 20, rig -> redstone(program, ProxyFace.BACK, true)).is("up", () -> program.goes().y, -9.0, 2.0)
+                .then("the computer goes off", 20, rig -> redstone(program, ProxyFace.BACK, true)).is("up", () -> program.goes().y, -6.0, 1.0)
                 .then("and on again", 240, rig -> redstone(program, ProxyFace.BACK, false)).height(35.0, 0.3).flies(0.0, 0.0, 0.0).leans(0.5);
         program.fly(helper);
     }
