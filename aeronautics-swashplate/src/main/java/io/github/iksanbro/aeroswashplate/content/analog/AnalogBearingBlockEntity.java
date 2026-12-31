@@ -16,6 +16,7 @@ import dev.simulated_team.simulated.content.blocks.swivel_bearing.link_block.Swi
 import io.github.iksanbro.aeroswashplate.AeroSwashplate;
 import io.github.iksanbro.aeroswashplate.foundation.ControllerLevels;
 import io.github.iksanbro.aeroswashplate.foundation.EarlyTicks;
+import io.github.iksanbro.aeroswashplate.foundation.Figures;
 import io.github.iksanbro.aeroswashplate.foundation.FrequencyInputs;
 import io.github.iksanbro.aeroswashplate.foundation.HullTurning;
 import io.github.iksanbro.aeroswashplate.foundation.KeyedScrollValueBehaviour;
@@ -23,6 +24,7 @@ import io.github.iksanbro.aeroswashplate.foundation.PercentInputs;
 import io.github.iksanbro.aeroswashplate.foundation.PlateLinks;
 import io.github.iksanbro.aeroswashplate.foundation.QuarterTurns;
 import io.github.iksanbro.aeroswashplate.foundation.RingLinkBehaviour;
+import io.github.iksanbro.aeroswashplate.foundation.Saved;
 import io.github.iksanbro.aeroswashplate.mixin.SwivelBearingBlockEntityAccessor;
 import net.minecraft.ChatFormatting;
 import net.minecraft.core.BlockPos;
@@ -43,7 +45,6 @@ import org.joml.Quaterniondc;
 import org.joml.Vector3d;
 
 import java.util.List;
-import java.util.Locale;
 import java.util.Objects;
 import java.util.UUID;
 
@@ -550,11 +551,11 @@ public class AnalogBearingBlockEntity extends SwivelBearingBlockEntity implement
         if (wanted == 0.0) {
             line(tooltip, text("level"), ChatFormatting.GRAY);
         } else {
-            line(tooltip, text("wanted", degrees(Math.abs(wanted)), sideName(this.inputSide(wanted > 0.0 ? 0 : 1))), ChatFormatting.GRAY);
+            line(tooltip, text("wanted", Figures.degrees(Math.abs(wanted)), sideName(this.inputSide(wanted > 0.0 ? 0 : 1))), ChatFormatting.GRAY);
         }
         final double stands = this.standingAngle();
         if (this.isAssembled() && !Double.isNaN(stands)) {
-            line(tooltip, text("stands", degrees(Math.abs(stands))), ChatFormatting.GRAY);
+            line(tooltip, text("stands", Figures.degrees(Math.abs(stands))), ChatFormatting.GRAY);
         } else if (!this.isAssembled()) {
             line(tooltip, text("not_assembled"), ChatFormatting.GOLD);
         }
@@ -571,10 +572,6 @@ public class AnalogBearingBlockEntity extends SwivelBearingBlockEntity implement
 
     private static Component sideName(final Direction side) {
         return Component.translatable(AeroSwashplate.MOD_ID + ".direction." + side.getName());
-    }
-
-    private static String degrees(final double angle) {
-        return String.format(Locale.ROOT, "%.1f°", angle);
     }
 
     /**
@@ -606,12 +603,14 @@ public class AnalogBearingBlockEntity extends SwivelBearingBlockEntity implement
     @Override
     protected void read(final CompoundTag tag, final HolderLookup.Provider registries, final boolean clientPacket) {
         super.read(tag, registries, clientPacket);
+        final SwivelBearingBlockEntityAccessor self = (SwivelBearingBlockEntityAccessor) this;
+        self.aeroswashplate$setTargetAngle(Saved.sound(self.aeroswashplate$getTargetAngle(), 360.0));
         final int[] read = tag.getIntArray("AnalogSignals");
         System.arraycopy(read, 0, this.signals, 0, Math.min(read.length, this.signals.length));
         PercentInputs.read(this.controllers, tag, clientPacket);
-        this.angle = tag.getDouble("AnalogAngle");
+        this.angle = Saved.number(tag, "AnalogAngle", 360.0);
         this.lastAngle = this.angle;
-        this.rate = tag.getDouble("AnalogRate");
+        this.rate = Saved.number(tag, "AnalogRate", 360.0);
         this.plateMark = tag.contains("PlateMark") ? Direction.from3DDataValue(tag.getInt("PlateMark")) : null;
         this.markedLoad = tag.hasUUID("MarkedLoad") ? tag.getUUID("MarkedLoad") : null;
         this.markedPlate = NbtUtils.readBlockPos(tag, "MarkedPlate").orElse(null);

@@ -4,14 +4,12 @@ import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import com.simibubi.create.content.kinetics.base.KineticBlockEntityRenderer;
 import com.simibubi.create.content.kinetics.transmission.SplitShaftRenderer;
-import io.github.iksanbro.aeroswashplate.content.linkage.Link;
-import io.github.iksanbro.aeroswashplate.content.linkage.LinkConnectorBlockEntity;
 import io.github.iksanbro.aeroswashplate.content.linkage.LinkEnd;
-import io.github.iksanbro.aeroswashplate.content.linkage.LinkRegistry;
 import io.github.iksanbro.aeroswashplate.content.swashplate.AbstractRingBlock;
 import io.github.iksanbro.aeroswashplate.content.swashplate.InputRingBlockEntity;
 import io.github.iksanbro.aeroswashplate.content.swashplate.RepeaterRingBlockEntity;
 import io.github.iksanbro.aeroswashplate.content.swashplate.RingBlockEntity;
+import io.github.iksanbro.aeroswashplate.content.swashplate.RingPlane;
 import io.github.iksanbro.aeroswashplate.content.swashplate.SwashplateBlockEntity;
 import io.github.iksanbro.aeroswashplate.content.swashplate.UpperRingBlockEntity;
 import net.minecraft.client.renderer.MultiBufferSource;
@@ -60,8 +58,10 @@ public class SwashplateRenderer<T extends RingBlockEntity> implements BlockEntit
 
     // two half shafts: a reversing repeater ring turns one of them the other way
     private final SplitShaftRenderer shaft;
-    // of the frame being drawn
-    private float partialTicks = 1.0f;
+    /**
+     * How the ring being drawn stands in this frame
+     */
+    private RingPlane plane = RingPlane.LEVEL;
 
     public SwashplateRenderer(final BlockEntityRendererProvider.Context context) {
         this.shaft = new SplitShaftRenderer(context);
@@ -71,10 +71,10 @@ public class SwashplateRenderer<T extends RingBlockEntity> implements BlockEntit
     public void render(final T ring, final float partialTicks, final PoseStack poseStack,
                        final MultiBufferSource buffers, final int light, final int overlay) {
         this.shaft.render(ring, partialTicks, poseStack, buffers, light, overlay);
-        this.partialTicks = partialTicks;
         if (ring.getLevel() == null) {
             return;
         }
+        this.plane = ring.plane(partialTicks);
         final VertexConsumer consumer = buffers.getBuffer(BoxDrawer.RENDER_TYPE);
         final PoseStack.Pose pose = poseStack.last();
         final TextureAtlasSprite brass = BoxDrawer.sprite(BoxDrawer.BRASS);
@@ -96,7 +96,7 @@ public class SwashplateRenderer<T extends RingBlockEntity> implements BlockEntit
             this.bearing(consumer, pose, ring, t, twist, 0.0, iron, light);
             this.ring(consumer, pose, ring, t, twist, 7.5 * PX, 9.5 * PX, 0.5 * PX, 3.0 * PX, iron, light);
             if (source != null) {
-                this.tieRods(consumer, pose, ring, source, t, sourceTwist, iron, brass, light);
+                this.tieRods(consumer, pose, ring, source, source.plane(partialTicks), t, sourceTwist, iron, brass, light);
             }
         } else if (ring instanceof final SwashplateBlockEntity tilt) {
             // the still ring at the top, pushed by a servo rod on every side from the casing
@@ -179,15 +179,15 @@ public class SwashplateRenderer<T extends RingBlockEntity> implements BlockEntit
      * has one between every two blades), each on a lug of the rings.
      */
     private void tieRods(final VertexConsumer consumer, final PoseStack.Pose pose, final RingBlockEntity repeater,
-                         final RingBlockEntity source, final Vector3d t, final double sourceTwist,
+                         final RingBlockEntity source, final RingPlane sourcePlane, final Vector3d t, final double sourceTwist,
                          final TextureAtlasSprite sprite, final TextureAtlasSprite lug, final int light) {
         final BlockPos offset = source.getBlockPos().subtract(repeater.getBlockPos());
         final Direction sourceTowards = source.towardsRotor();
         final Vector3d ts = new Vector3d(sourceTowards.getStepX(), sourceTowards.getStepY(), sourceTowards.getStepZ());
         for (int i = 0; i < 4; i++) {
             final Vector3d direction = repeater.ringDirection(sourceTwist + Math.PI / 4.0 + i * Math.PI / 2.0);
-            final double topHeight = repeater.ringLift(direction, this.partialTicks) - 1.75 * PX;
-            final double bottomHeight = source.ringLift(direction, this.partialTicks) + source.restOffset();
+            final double topHeight = this.plane.at(direction) - 1.75 * PX;
+            final double bottomHeight = sourcePlane.at(direction) + source.restOffset();
             final Vector3d top = point(direction, TIE_ROD_RADIUS, t, topHeight);
             final Vector3d bottom = point(direction, TIE_ROD_RADIUS, ts, bottomHeight).add(offset.getX(), offset.getY(), offset.getZ());
             BoxDrawer.rod(consumer, pose, bottom, top, 0.6 * PX, sprite, WHITE, light);
@@ -205,7 +205,7 @@ public class SwashplateRenderer<T extends RingBlockEntity> implements BlockEntit
                       final double from, final double to, final double angle, final TextureAtlasSprite sprite, final int light) {
         for (int i = 0; i < 4; i++) {
             final Vector3d direction = ring.ringDirection(angle + i * Math.PI / 2.0);
-            final double lift = ring.ringLift(direction, this.partialTicks);
+            final double lift = this.plane.at(direction);
             BoxDrawer.rod(consumer, pose, point(direction, 9 * PX, t, from), point(direction, 9 * PX, t, lift + to), 0.75 * PX, sprite, WHITE, light);
         }
     }
@@ -217,7 +217,7 @@ public class SwashplateRenderer<T extends RingBlockEntity> implements BlockEntit
                          final double twist, final double height, final TextureAtlasSprite sprite, final int light) {
         for (int i = 0; i < 16; i++) {
             final Vector3d direction = ring.ringDirection(twist / 2.0 + i * Math.PI / 8.0);
-            BoxDrawer.cube(consumer, pose, point(direction, 8.5 * PX, t, ring.ringLift(direction, this.partialTicks) + height), 0.55 * PX, sprite, WHITE, light);
+            BoxDrawer.cube(consumer, pose, point(direction, 8.5 * PX, t, this.plane.at(direction) + height), 0.55 * PX, sprite, WHITE, light);
         }
     }
 
@@ -229,7 +229,7 @@ public class SwashplateRenderer<T extends RingBlockEntity> implements BlockEntit
                           final double twist, final TextureAtlasSprite sprite, final int light) {
         for (int i = 0; i < 2; i++) {
             final Vector3d direction = ring.ringDirection(twist + Math.PI / 4.0 + i * Math.PI);
-            final double lift = ring.ringLift(direction, this.partialTicks);
+            final double lift = this.plane.at(direction);
             final Vector3d top = point(direction, 4.0 * PX, t, THRUST_CASING);
             final Vector3d knee = point(direction, 10.0 * PX, t, (THRUST_CASING + lift - 5.0 * PX) / 2.0);
             final Vector3d bottom = point(direction, 8.5 * PX, t, lift - 5.0 * PX);
@@ -241,36 +241,32 @@ public class SwashplateRenderer<T extends RingBlockEntity> implements BlockEntit
 
     private void balls(final VertexConsumer consumer, final PoseStack.Pose pose, final RingBlockEntity ring, final Vector3d t,
                        final double twist, final TextureAtlasSprite sprite, final int light) {
-        for (final LinkConnectorBlockEntity connector : LinkRegistry.connectors(ring.getLevel())) {
-            for (final Link link : connector.getLinks()) {
-                final LinkEnd end = link.other();
-                if (end.kind() != LinkEnd.Kind.RING || !end.id().equals(ring.linkPointId()) || Float.isNaN(end.azimuth())) {
-                    continue;
-                }
-                final Vector3d direction = ring.ringDirection(ring.angleOf(end.azimuth(), twist));
-                final Vector3d ball = point(direction, RingBlockEntity.RING_RADIUS, t, ring.ringLift(direction, this.partialTicks) + ring.restOffset());
-                BoxDrawer.cube(consumer, pose, ball, 1.25 * PX, sprite, WHITE, light);
-            }
+        for (final LinkEnd end : LinkEnds.on(ring)) {
+            final Vector3d direction = ring.ringDirection(ring.angleOf(end.azimuth(), twist));
+            final Vector3d ball = point(direction, RingBlockEntity.RING_RADIUS, t, this.plane.at(direction) + ring.restOffset());
+            BoxDrawer.cube(consumer, pose, ball, 1.25 * PX, sprite, WHITE, light);
         }
     }
 
     private void ring(final VertexConsumer consumer, final PoseStack.Pose pose, final RingBlockEntity ring, final Vector3d t,
                       final double twist, final double inner, final double outer, final double low, final double high,
                       final TextureAtlasSprite sprite, final int light) {
-        for (int i = 0; i < SEGMENTS; i++) {
-            final double a0 = twist + 2.0 * Math.PI * i / SEGMENTS;
-            final double a1 = twist + 2.0 * Math.PI * (i + 1) / SEGMENTS;
-            final Vector3d d0 = ring.ringDirection(a0);
-            final Vector3d d1 = ring.ringDirection(a1);
-            final double lift0 = ring.ringLift(d0, this.partialTicks);
-            final double lift1 = ring.ringLift(d1, this.partialTicks);
-            final Vector3d[] corners = {
-                    point(d0, inner, t, lift0 + low), point(d0, outer, t, lift0 + low),
-                    point(d1, outer, t, lift1 + low), point(d1, inner, t, lift1 + low),
-                    point(d0, inner, t, lift0 + high), point(d0, outer, t, lift0 + high),
-                    point(d1, outer, t, lift1 + high), point(d1, inner, t, lift1 + high),
-            };
-            BoxDrawer.box(consumer, pose, corners, sprite, WHITE, light);
+        // where one piece ends the next one begins: inner and outer edge, bottom and top
+        final Vector3d[] corners = new Vector3d[8];
+        for (int i = 0; i <= SEGMENTS; i++) {
+            corners[0] = corners[3];
+            corners[1] = corners[2];
+            corners[4] = corners[7];
+            corners[5] = corners[6];
+            final Vector3d direction = ring.ringDirection(twist + 2.0 * Math.PI * i / SEGMENTS);
+            final double lift = this.plane.at(direction);
+            corners[3] = point(direction, inner, t, lift + low);
+            corners[2] = point(direction, outer, t, lift + low);
+            corners[7] = point(direction, inner, t, lift + high);
+            corners[6] = point(direction, outer, t, lift + high);
+            if (i > 0) {
+                BoxDrawer.faces(BoxDrawer.PIECE_OF_RING, consumer, pose, corners, sprite, 0.0f, 0.0f, WHITE, light);
+            }
         }
     }
 

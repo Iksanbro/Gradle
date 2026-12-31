@@ -326,7 +326,9 @@ final class Helicopter {
                 this.craft = found;
             }
         }
-        this.require(this.craft != null, "the craft should be assembled");
+        this.require(this.craft != null, "the craft should be assembled at " + this.ground + ", the assembler says "
+                + (this.level.getBlockEntity(this.assemblerPos()) instanceof final PhysicsAssemblerBlockEntity left ? left.getLastAssemblyException() : "nothing, it is gone")
+                + ", there are only " + SubLevelContainer.getContainer(this.level).getAllSubLevels().stream().map(one -> one.logicalPose().position()).toList());
         return this.findParts();
     }
 

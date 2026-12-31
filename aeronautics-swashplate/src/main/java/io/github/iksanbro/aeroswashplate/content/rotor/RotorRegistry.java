@@ -4,6 +4,7 @@ import net.minecraft.world.level.Level;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.Iterator;
 import java.util.LinkedHashSet;
@@ -26,7 +27,10 @@ public final class RotorRegistry {
      */
     private static final long MANAGED_TIMEOUT = 3;
 
-    private static final Map<Level, LevelRotors> LEVELS = new WeakHashMap<>();
+    /**
+     * (in a singleplayer world the client comes here, too, when it leaves its level)
+     */
+    private static final Map<Level, LevelRotors> LEVELS = Collections.synchronizedMap(new WeakHashMap<>());
 
     private RotorRegistry() {
     }

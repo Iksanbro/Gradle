@@ -7,12 +7,17 @@ import net.minecraft.client.renderer.ItemBlockRenderTypes;
 import net.minecraft.client.renderer.RenderType;
 import net.neoforged.api.distmarker.Dist;
 import net.neoforged.bus.api.IEventBus;
+import net.neoforged.fml.ModContainer;
 import net.neoforged.fml.common.Mod;
+import net.neoforged.fml.config.ModConfig;
 import net.neoforged.fml.event.lifecycle.FMLClientSetupEvent;
 import io.github.iksanbro.aeroswashplate.client.AnalogBearingRenderer;
 import io.github.iksanbro.aeroswashplate.client.AnalogBearingVisual;
 import io.github.iksanbro.aeroswashplate.client.FrequencySlotHover;
+import io.github.iksanbro.aeroswashplate.client.LinkEnds;
 import io.github.iksanbro.aeroswashplate.client.LinkRenderer;
+import io.github.iksanbro.aeroswashplate.client.OtherModsNotice;
+import io.github.iksanbro.aeroswashplate.requirements.Requirements;
 import io.github.iksanbro.aeroswashplate.client.ponder.AeroPonderPlugin;
 import net.createmod.ponder.foundation.PonderIndex;
 import io.github.iksanbro.aeroswashplate.client.SwashplateRenderer;
@@ -22,10 +27,19 @@ import net.neoforged.neoforge.common.NeoForge;
 @Mod(value = AeroSwashplate.MOD_ID, dist = Dist.CLIENT)
 public final class AeroSwashplateClient {
 
-    public AeroSwashplateClient(final IEventBus modBus) {
+    public AeroSwashplateClient(final IEventBus modBus, final ModContainer container) {
+        if (Requirements.get().areMet()) {
+            load(modBus, container);
+        }
+    }
+
+    private static void load(final IEventBus modBus, final ModContainer container) {
+        container.registerConfig(ModConfig.Type.CLIENT, OtherModsNotice.SPEC);
+        NeoForge.EVENT_BUS.addListener(OtherModsNotice::onOpenScreen);
         modBus.addListener(AeroSwashplateClient::registerRenderers);
         modBus.addListener(AeroSwashplateClient::clientSetup);
         NeoForge.EVENT_BUS.addListener(LinkRenderer::onRenderLevel);
+        NeoForge.EVENT_BUS.addListener(LinkEnds::onFrame);
         NeoForge.EVENT_BUS.addListener(FrequencySlotHover::onClientTick);
         PonderIndex.addPlugin(new AeroPonderPlugin());
     }

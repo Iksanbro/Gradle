@@ -99,7 +99,7 @@ public class LinkConnectorBlock extends Block implements IBE<LinkConnectorBlockE
     @Override
     protected List<ItemStack> getDrops(final BlockState state, final LootParams.Builder params) {
         final Vec3 origin = params.getOptionalParameter(LootContextParams.ORIGIN);
-        if (origin != null && MovingBlocks.isMoving(params.getLevel(), BlockPos.containing(origin))) {
+        if (origin != null && MovingBlocks.isLeaving(params.getLevel(), BlockPos.containing(origin))) {
             return List.of();
         }
         return super.getDrops(state, params);
@@ -131,7 +131,7 @@ public class LinkConnectorBlock extends Block implements IBE<LinkConnectorBlockE
     @Override
     public void beforeMove(final ServerLevel oldLevel, final ServerLevel newLevel, final BlockState state,
                            final BlockPos oldPos, final BlockPos newPos) {
-        MovingBlocks.start(oldLevel, oldPos);
+        MovingBlocks.leaving(oldLevel, oldPos);
         // the copy may arrive before the block it hangs on
         MovingBlocks.arriving(newLevel, newPos);
     }

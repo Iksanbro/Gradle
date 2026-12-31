@@ -25,6 +25,12 @@ public final class BoxDrawer {
             {0, 1, 2, 3}, {7, 6, 5, 4}, {0, 4, 5, 1}, {1, 5, 6, 2}, {2, 6, 7, 3}, {3, 7, 4, 0}
     };
 
+    /**
+     * The faces that can be seen of a piece of a closed ring: all but the two where it touches the next pieces. (The first and the last two
+     * corners are at one end of it.)
+     */
+    static final int[][] PIECE_OF_RING = {FACES[0], FACES[1], FACES[3], FACES[5]};
+
     private BoxDrawer() {
     }
 
@@ -46,34 +52,40 @@ public final class BoxDrawer {
      */
     public static void box(final VertexConsumer consumer, final PoseStack.Pose pose, final Vector3dc[] corners,
                            final TextureAtlasSprite sprite, final float u, final float v, final int color, final int light) {
+        faces(FACES, consumer, pose, corners, sprite, u, v, color, light);
+    }
+
+    /**
+     * Some faces of a box, see {@link #box}
+     */
+    static void faces(final int[][] faces, final VertexConsumer consumer, final PoseStack.Pose pose, final Vector3dc[] corners,
+                      final TextureAtlasSprite sprite, final float u, final float v, final int color, final int light) {
         final float u0 = sprite.getU(u / 16.0f);
         final float u1 = sprite.getU((u + 4.0f) / 16.0f);
         final float v0 = sprite.getV(v / 16.0f);
         final float v1 = sprite.getV((v + 4.0f) / 16.0f);
-        final Vector3d edge1 = new Vector3d();
-        final Vector3d edge2 = new Vector3d();
+        final Vector3d normal = new Vector3d();
         final Vector3d middle = new Vector3d();
         for (final Vector3dc corner : corners) {
             middle.add(corner);
         }
         middle.div(corners.length);
-        for (final int[] face : FACES) {
+        for (final int[] face : faces) {
             final Vector3dc a = corners[face[0]];
             final Vector3dc b = corners[face[1]];
             final Vector3dc c = corners[face[2]];
             final Vector3dc d = corners[face[3]];
-            edge1.set(c).sub(a);
-            edge2.set(d).sub(b);
-            final Vector3d normal = edge1.cross(edge2, new Vector3d());
-            if (normal.lengthSquared() < 1.0e-12) {
+            // square to both diagonals
+            normal.set(c).sub(a).cross(d.x() - b.x(), d.y() - b.y(), d.z() - b.z());
+            final double size = normal.length();
+            if (size < 1.0e-6) {
                 normal.set(0, 1, 0);
             } else {
-                normal.normalize();
                 // outwards
-                final Vector3d out = new Vector3d(a).add(b).add(c).add(d).mul(0.25).sub(middle);
-                if (out.dot(normal) < 0.0) {
-                    normal.negate();
-                }
+                final double out = (0.25 * (a.x() + b.x() + c.x() + d.x()) - middle.x) * normal.x
+                        + (0.25 * (a.y() + b.y() + c.y() + d.y()) - middle.y) * normal.y
+                        + (0.25 * (a.z() + b.z() + c.z() + d.z()) - middle.z) * normal.z;
+                normal.div(out < 0.0 ? -size : size);
             }
             vertex(consumer, pose, a, u0, v0, color, light, normal);
             vertex(consumer, pose, b, u0, v1, color, light, normal);

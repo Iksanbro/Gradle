@@ -4,7 +4,10 @@ import com.simibubi.create.AllItems;
 import com.simibubi.create.content.equipment.wrench.IWrenchable;
 import com.simibubi.create.foundation.blockEntity.SmartBlockEntity;
 import com.simibubi.create.foundation.blockEntity.behaviour.scrollValue.ScrollValueBehaviour;
+import dev.ryanhcode.sable.api.SubLevelAssemblyHelper;
+import dev.ryanhcode.sable.api.physics.handle.RigidBodyHandle;
 import dev.ryanhcode.sable.api.sublevel.SubLevelContainer;
+import dev.ryanhcode.sable.companion.math.BoundingBox3i;
 import dev.ryanhcode.sable.sublevel.ServerSubLevel;
 import dev.ryanhcode.sable.sublevel.SubLevel;
 import dev.ryanhcode.sable.sublevel.plot.PlotChunkHolder;
@@ -15,6 +18,7 @@ import io.github.iksanbro.aeroswashplate.AeroSwashplate;
 import io.github.iksanbro.aeroswashplate.content.linkage.Link;
 import io.github.iksanbro.aeroswashplate.content.linkage.LinkConnectorBlockEntity;
 import io.github.iksanbro.aeroswashplate.content.linkage.LinkEnd;
+import io.github.iksanbro.aeroswashplate.content.linkage.LinkManager;
 import io.github.iksanbro.aeroswashplate.content.mount.BladeHinge;
 import io.github.iksanbro.aeroswashplate.content.mount.RotorMountBlockEntity;
 import io.github.iksanbro.aeroswashplate.content.mount.RotorMountHubBlockEntity;
@@ -41,6 +45,7 @@ import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 import org.jetbrains.annotations.Nullable;
+import org.joml.Quaterniond;
 import org.joml.Vector3d;
 
 import java.util.ArrayList;
@@ -239,6 +244,59 @@ public final class DupeGameTests {
         final List<BlockPos> rings = new ArrayList<>();
         final List<SubLevel> blades = new ArrayList<>();
         @Nullable net.minecraft.world.entity.player.Player player;
+    }
+
+    /**
+     * A link between two connectors is kept by both of them. When one of them flies away with its blade, the other cannot tell it any more that
+     * the link is gone, but its item is there only once.
+     */
+    @GameTest(template = TALL, batch = "dupe_far_link", timeoutTicks = 200)
+    public static void aLinkToWhatFlewAwayIsOneItem(final GameTestHelper helper) {
+        final ServerLevel level = helper.getLevel();
+        final StringBuilder report = new StringBuilder();
+        final Census census = new Census(helper);
+        // whose block is broken first, and how far the other one is away then
+        final int[][] cases = {{0, 30}, {1, 30}, {0, 2}, {1, 2}};
+        for (int i = 0; i < cases.length; i++) {
+            final BlockPos stays = new BlockPos(2, 2, 1 + 2 * i);
+            final BlockPos flies = new BlockPos(4, 2, 1 + 2 * i);
+            for (final BlockPos block : new BlockPos[]{stays, flies}) {
+                helper.setBlock(block, net.minecraft.world.level.block.Blocks.OAK_PLANKS);
+                helper.setBlock(block.above(), LinkageGameTests.connector(Direction.UP));
+            }
+        }
+        final BlockPos[][] ends = new BlockPos[cases.length][];
+        helper.startSequence()
+                .thenExecuteAfter(2, () -> {
+                    for (int i = 0; i < cases.length; i++) {
+                        final BlockPos stays = helper.absolutePos(new BlockPos(2, 3, 1 + 2 * i));
+                        final BlockPos flies = helper.absolutePos(new BlockPos(4, 3, 1 + 2 * i));
+                        helper.assertTrue(LinkManager.connect((LinkConnectorBlockEntity) level.getBlockEntity(stays), level.getBlockEntity(flies))
+                                == LinkManager.Result.OK, "the connectors should be linked");
+                        final List<BlockPos> blocks = List.of(flies.below(), flies);
+                        final ServerSubLevel body = SubLevelAssemblyHelper.assembleBlocks(level, flies.below(), blocks, BoundingBox3i.from(blocks));
+                        final BlockPos moved = blocksOf(level, body).stream().filter(pos -> level.getBlockEntity(pos) instanceof LinkConnectorBlockEntity)
+                                .findFirst().orElseThrow();
+                        RigidBodyHandle.of(body).teleport(new Vector3d(body.logicalPose().position()).add(0.0, cases[i][1], 0.0), new Quaterniond());
+                        ends[i] = new BlockPos[]{stays, moved};
+                    }
+                })
+                .thenExecuteAfter(6, () -> {
+                    final int links = census.take(null).getOrDefault("aeroswashplate:link", 0);
+                    helper.assertTrue(links == cases.length, "there should be one link in each case, got " + links);
+                    for (int i = 0; i < cases.length; i++) {
+                        for (final BlockPos end : cases[i][0] == 0 ? List.of(ends[i][0], ends[i][1]) : List.of(ends[i][1], ends[i][0])) {
+                            level.destroyBlock(end, true);
+                            report.append(String.format(java.util.Locale.ROOT, " | case %d: %d", i, census.take(null).getOrDefault("aeroswashplate:link", 0)));
+                        }
+                    }
+                })
+                .thenExecuteAfter(2, () -> {
+                    final int links = census.take(null).getOrDefault("aeroswashplate:link", 0);
+                    AeroSwashplate.LOGGER.info("[gametest] dupes, far links: {} of {} left{}", links, cases.length, report);
+                    helper.assertTrue(links == cases.length, "every link should be one item, " + cases.length + " links gave " + links + report);
+                })
+                .thenSucceed();
     }
 
     /**

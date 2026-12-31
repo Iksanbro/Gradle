@@ -140,7 +140,7 @@ public final class Peripherals {
             return this.block.getAngle();
         }
 
-        @LuaFunction
+        @LuaFunction(mainThread = true)
         public double getWantedAngle() {
             return this.block.wantedAngle();
         }

@@ -54,6 +54,7 @@ public record LinkEnd(Kind kind, UUID id, BlockPos offset, float azimuth) {
             kind = Kind.CONNECTOR;
         }
         final BlockPos offset = NbtUtils.readBlockPos(tag, "Offset").orElse(BlockPos.ZERO);
-        return new LinkEnd(kind, tag.hasUUID("Id") ? tag.getUUID("Id") : new UUID(0, 0), offset, tag.getFloat("Azimuth"));
+        final float azimuth = tag.getFloat("Azimuth");
+        return new LinkEnd(kind, tag.hasUUID("Id") ? tag.getUUID("Id") : new UUID(0, 0), offset, Math.abs(azimuth) < 100.0f ? azimuth : Float.NaN);
     }
 }

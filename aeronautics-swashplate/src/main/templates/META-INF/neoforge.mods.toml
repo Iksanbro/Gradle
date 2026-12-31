@@ -39,52 +39,47 @@ versionRange = "${minecraft_version_range}"
 ordering = "NONE"
 side = "BOTH"
 
+# This mod needs the first four, but it looks for them and for their versions by itself (see OtherMod): what does not fit here would
+# stop the game before any mod is loaded, and with some mods it crashes then without saying why.
 [[dependencies.${mod_id}]]
 modId = "create"
-type = "required"
-versionRange = "${create_version_range}"
+type = "optional"
 ordering = "AFTER"
 side = "BOTH"
 
 [[dependencies.${mod_id}]]
 modId = "sable"
-type = "required"
-versionRange = "${sable_version_range}"
+type = "optional"
 ordering = "AFTER"
 side = "BOTH"
 
 [[dependencies.${mod_id}]]
 modId = "simulated"
-type = "required"
-versionRange = "${simulated_version_range}"
+type = "optional"
 ordering = "AFTER"
 side = "BOTH"
 
 [[dependencies.${mod_id}]]
 modId = "aeronautics"
-type = "required"
-versionRange = "${aeronautics_version_range}"
+type = "optional"
 ordering = "AFTER"
 side = "BOTH"
 
-# Optional: their controllers and computers can steer the blocks of this mod
+# Their controllers and computers can steer the blocks of this mod
 [[dependencies.${mod_id}]]
 modId = "gadgetsngizmos"
 type = "optional"
-versionRange = "${gadgets_version_range}"
 ordering = "AFTER"
 side = "BOTH"
 
 [[dependencies.${mod_id}]]
 modId = "create_flight_control"
 type = "optional"
-versionRange = "${flight_control_version_range}"
 ordering = "AFTER"
 side = "BOTH"
 
 [[dependencies.${mod_id}]]
 modId = "computercraft"
 type = "optional"
-versionRange = "${cc_tweaked_version_range}"
 ordering = "AFTER"
 side = "BOTH"

@@ -19,6 +19,7 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.block.entity.BlockEntity;
+import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.client.event.RenderLevelStageEvent;
@@ -55,7 +56,13 @@ public final class LinkRenderer {
 
         for (final LinkConnectorBlockEntity connector : LinkRegistry.connectors(level)) {
             // The blocks of a world just entered are drawn a moment after they are known: no links in the empty air till then
-            if (connector.getLevel() != level || !minecraft.levelRenderer.isSectionCompiled(connector.getBlockPos())) {
+            if (connector.getLinks().isEmpty() || connector.getLevel() != level
+                    || !minecraft.levelRenderer.isSectionCompiled(connector.getBlockPos())) {
+                continue;
+            }
+            final Vector3d a = LinkManager.connectorWorld(connector, true);
+            if (a == null || !event.getFrustum().isVisible(AABB.ofSize(new Vec3(a.x, a.y, a.z), 0.0, 0.0, 0.0)
+                    .inflate(LinkManager.reachAt(level, connector.getBlockPos()) + 2.0))) {
                 continue;
             }
             for (final Link link : connector.getLinks()) {
@@ -64,9 +71,8 @@ public final class LinkRenderer {
                         && connector.resolve(link) instanceof LinkConnectorBlockEntity) {
                     continue;
                 }
-                final Vector3d a = LinkManager.connectorWorld(connector, true);
                 final Vector3d b = LinkManager.otherEndWorld(connector, link, true);
-                if (a == null || b == null) {
+                if (b == null) {
                     continue;
                 }
                 final int light = LevelRenderer.getLightColor(level, BlockPos.containing((a.x + b.x) / 2, (a.y + b.y) / 2, (a.z + b.z) / 2));

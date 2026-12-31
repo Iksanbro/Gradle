@@ -118,7 +118,8 @@ public class KeyedScrollValueBehaviour extends ScrollValueBehaviour {
     @Override
     public void read(final CompoundTag nbt, final HolderLookup.Provider registries, final boolean clientPacket) {
         if (nbt.contains(this.key)) {
-            this.value = nbt.getInt(this.key);
+            // (an older version may have had another range)
+            this.value = Math.max(this.lowest, Math.min(this.max, nbt.getInt(this.key)));
         }
     }
 

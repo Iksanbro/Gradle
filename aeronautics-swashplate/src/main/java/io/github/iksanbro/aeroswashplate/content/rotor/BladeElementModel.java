@@ -45,6 +45,10 @@ public final class BladeElementModel {
      */
     public static final double MIN_RADIUS = 0.3;
     /**
+     * An element slower than this makes no force [m/s]
+     */
+    private static final double STILL = 1.0e-4;
+    /**
      * Angle of attack at which a sail produces {@code liftPerSpeed} per m/s [rad]
      */
     public static final double REFERENCE_PITCH = Math.toRadians(10.0);
@@ -91,7 +95,7 @@ public final class BladeElementModel {
     static double lift(final double alpha) {
         final double folded = fold(alpha);
         final double gone = stall(Math.abs(folded));
-        return (1.0 - gone) * 2.0 * folded + gone * Math.sin(2.0 * folded);
+        return gone == 0.0 ? 2.0 * folded : (1.0 - gone) * 2.0 * folded + gone * Math.sin(2.0 * folded);
     }
 
     /**
@@ -100,6 +104,9 @@ public final class BladeElementModel {
     static double liftSlope(final double alpha) {
         final double angle = Math.abs(fold(alpha));
         final double gone = stall(angle);
+        if (gone == 0.0) {
+            return 2.0;
+        }
         final double t = Math.max(0.0, Math.min(1.0, (angle - FOLLOWS) / (PUSHED - FOLLOWS)));
         final double going = 6.0 * t * (1.0 - t) / (PUSHED - FOLLOWS);
         return (1.0 - gone) * 2.0 + gone * 2.0 * Math.cos(2.0 * angle) + going * (Math.sin(2.0 * angle) - 2.0 * angle);
@@ -132,6 +139,92 @@ public final class BladeElementModel {
          */
         public double normalisation() {
             return 1.0 / lift(REFERENCE_PITCH);
+        }
+    }
+
+    /**
+     * Where a sail is on its rotor and how it stands, whatever the air does. Re-used to avoid allocations in the physics tick.
+     */
+    public static final class Element {
+        /**
+         * Unit directions from the rotor axis to the element, and the way it moves when the rotor turns the positive way (right-handed about
+         * the axis)
+         */
+        private final Vector3d radial = new Vector3d();
+        private final Vector3d tangent = new Vector3d();
+        private double radius;
+        private double height;
+        private double pitch;
+        private boolean blade;
+
+        /**
+         * @param position world position of the element [m]
+         * @param normal   world normal of the plate (unit length, sign does not matter)
+         * @param hub      a world point on the rotor axis [m]
+         * @param axis     unit rotor axis: positive pitch pushes along it, whichever way the rotor turns
+         */
+        public void place(final Vector3dc position, final Vector3dc normal, final Vector3dc hub, final Vector3dc axis) {
+            position.sub(hub, this.radial);
+            this.height = this.radial.dot(axis);
+            this.radial.fma(-this.height, axis);
+            this.radius = this.radial.length();
+            this.pitch = 0.0;
+            this.blade = false;
+            if (this.radius < MIN_RADIUS) {
+                return;
+            }
+            this.radial.div(this.radius);
+            axis.cross(this.radial, this.tangent);
+
+            // the normal in the plane of the motion and the axis (pitch is a rotation about radial)
+            final double up = normal.dot(axis);
+            final double ahead = normal.dot(this.tangent);
+            // a sail that faces outwards (normal along the radius) is edge-on to every flow we care about
+            if (up * up + ahead * ahead < 0.25 * 0.25) {
+                return;
+            }
+            // Leading edge raised along the axis <=> normal tilted back against the motion. (A flat plate is the same from both sides: its
+            // normal is taken "up" along the axis.)
+            this.pitch = up < 0.0 ? Math.atan2(ahead, -up) : Math.atan2(-ahead, up);
+            this.blade = true;
+        }
+
+        /**
+         * @return distance from the rotor axis [m]
+         */
+        public double radius() {
+            return this.radius;
+        }
+
+        /**
+         * @return how far along the axis it is from the hub [m]
+         */
+        public double height() {
+            return this.height;
+        }
+
+        /**
+         * @param direction a unit direction across the axis
+         * @return the part of the direction to the element along it, 0 for one on the axis
+         */
+        public double towards(final Vector3dc direction) {
+            return this.radius < MIN_RADIUS ? 0.0 : this.radial.dot(direction);
+        }
+
+        /**
+         * @param speed speed of the element the positive way round, negative for the other way [m/s]
+         * @return pitch of the plate relative to the rotor disk [rad]: positive raises the edge that leads then along the rotor axis
+         */
+        public double pitch(final double speed) {
+            return speed < 0.0 ? -this.pitch : this.pitch;
+        }
+
+        /**
+         * @param speed as for {@link #pitch}
+         * @return whether air that streams past with that speed pushes it like a blade
+         */
+        public boolean works(final double speed) {
+            return this.blade && Math.abs(speed) >= STILL;
         }
     }
 
@@ -183,10 +276,6 @@ public final class BladeElementModel {
             this.valid = false;
         }
     }
-
-    private static final ThreadLocal<Vector3d[]> SCRATCH = ThreadLocal.withInitial(() -> new Vector3d[]{
-            new Vector3d(), new Vector3d(), new Vector3d(), new Vector3d()
-    });
 
     /**
      * How strong each sail of a rotor is for the whole rotor to be as strong as a propeller bearing of Create Aeronautics with
@@ -403,20 +492,20 @@ public final class BladeElementModel {
     /**
      * Computes the aerodynamic force on a single blade element, without flapping correction and air through the disk.
      *
-     * @see #compute(Vector3dc, Vector3dc, Vector3dc, Vector3dc, Vector3dc, double, double, double, Params, Result)
+     * @see #compute(Element, Vector3dc, Vector3dc, double, double, double, Params, Result)
      */
     public static boolean compute(final Vector3dc position, final Vector3dc normal, final Vector3dc hub, final Vector3dc axis,
                                   final Vector3dc velocity, final double airPressure, final Params params, final Result out) {
-        return compute(position, normal, hub, axis, velocity, 0.0, 0.0, airPressure, params, out);
+        final Element element = new Element();
+        element.place(position, normal, hub, axis);
+        return compute(element, axis, velocity, 0.0, 0.0, airPressure, params, out);
     }
 
     /**
      * Computes the aerodynamic force on a single blade element.
      *
-     * @param position          world position of the element [m]
-     * @param normal            world normal of the plate (unit length, sign does not matter)
-     * @param hub               a world point on the rotor axis [m]
-     * @param axis              unit rotor axis: positive pitch pushes along it, whichever way the rotor turns
+     * @param element           where it is and how it stands
+     * @param axis              unit rotor axis, as for {@link Element#place}
      * @param velocity          velocity of the element relative to the air, without the speed of the whole rotor along its
      *                          axis (see {@link #throughFlow}) [m/s]
      * @param flapPitchRad      pitch taken away by flapping [rad]: a flapping blade rises where it has more pitch
@@ -429,59 +518,21 @@ public final class BladeElementModel {
      * @param out               result
      * @return {@code out.valid}
      */
-    public static boolean compute(final Vector3dc position, final Vector3dc normal, final Vector3dc hub, final Vector3dc axis,
-                                  final Vector3dc velocity, final double flapPitchRad, final double throughFlow,
-                                  final double airPressure, final Params params, final Result out) {
+    public static boolean compute(final Element element, final Vector3dc axis, final Vector3dc velocity, final double flapPitchRad,
+                                  final double throughFlow, final double airPressure, final Params params, final Result out) {
         out.reset();
+        out.radius = element.radius;
 
-        final Vector3d[] s = SCRATCH.get();
-        final Vector3d radial = s[0];
-        final Vector3d tangent = s[1];
-        final Vector3d motion = s[2];
-        final Vector3d plate = s[3];
-
-        // radial direction from the axis to the element
-        position.sub(hub, radial);
-        radial.fma(-radial.dot(axis), axis);
-        final double r = radial.length();
-        out.radius = r;
-
-        if (r < MIN_RADIUS) {
-            return false;
-        }
-        radial.div(r);
-
-        // tangential direction for positive (right-handed) rotation about the axis
-        axis.cross(radial, tangent);
-
-        final double vt = velocity.dot(tangent);
-        if (Math.abs(vt) < 1.0e-4) {
+        final double vt = velocity.dot(element.tangent);
+        if (!element.works(vt)) {
             return false;
         }
 
-        // direction the element actually moves in
-        tangent.mul(Math.signum(vt), motion);
+        // along the way the element actually moves, and along the axis
         final double vx = Math.abs(vt);
         final double vy = velocity.dot(axis);
 
-        // project the plate normal onto the plane spanned by the motion and the axis (pitch is a rotation about radial)
-        plate.set(normal).fma(-normal.dot(radial), radial);
-        final double plateLength = plate.length();
-
-        // sail faces outwards (normal along the radius): it is edge-on to every flow we care about
-        if (plateLength < 0.25) {
-            return false;
-        }
-        plate.div(plateLength);
-
-        // a flat plate is symmetric, make the normal point "up" along the axis
-        if (plate.dot(axis) < 0.0) {
-            plate.negate();
-        }
-
-        // leading edge raised along the axis <=> normal tilted back against the motion
-        out.pitch = Math.atan2(-plate.dot(motion), plate.dot(axis));
-
+        out.pitch = element.pitch(vt);
         final double alpha = out.pitch - flapPitchRad - Math.atan2(vy, vx);
         out.angleOfAttack = alpha;
 
@@ -500,7 +551,7 @@ public final class BladeElementModel {
         final double fx = lift * -uy - drag * ux;
         final double fy = lift * ux - drag * uy;
 
-        out.force.set(motion).mul(fx * params.inPlaneFactor()).fma(fy, axis);
+        out.force.set(element.tangent).mul(Math.signum(vt) * fx * params.inPlaneFactor()).fma(fy, axis);
         out.thrust = fy;
         out.thrustSlope = scale * liftSlope(alpha) * ux;
         out.thrustPerLift = scale * follows * ux;

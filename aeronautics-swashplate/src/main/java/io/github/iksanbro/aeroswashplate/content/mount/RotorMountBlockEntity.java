@@ -30,8 +30,11 @@ import io.github.iksanbro.aeroswashplate.AeroRegistry;
 import io.github.iksanbro.aeroswashplate.AeroSwashplate;
 import io.github.iksanbro.aeroswashplate.content.linkage.LinkConnectorBlockEntity;
 import io.github.iksanbro.aeroswashplate.content.rotor.RotorBlockEntity;
+import io.github.iksanbro.aeroswashplate.foundation.Figures;
+import io.github.iksanbro.aeroswashplate.foundation.Found;
 import io.github.iksanbro.aeroswashplate.foundation.MastTurn;
 import io.github.iksanbro.aeroswashplate.foundation.PlateLinks;
+import io.github.iksanbro.aeroswashplate.foundation.Saved;
 import io.github.iksanbro.aeroswashplate.mixin.SimAssemblyHelperInvoker;
 import io.github.iksanbro.aeroswashplate.mixin.SwivelBearingBlockEntityAccessor;
 import it.unimi.dsi.fastutil.objects.ObjectArrayList;
@@ -64,7 +67,6 @@ import java.util.Collection;
 import java.util.EnumSet;
 import java.util.HashSet;
 import java.util.List;
-import java.util.Locale;
 import java.util.Set;
 import java.util.UUID;
 
@@ -89,6 +91,10 @@ public class RotorMountBlockEntity extends RotorBlockEntity implements Transform
      * up gently.
      */
     private static final double SPIN_UP_TICKS = 20.0;
+    /**
+     * No shaft turns faster than this, whatever the settings of Create say [RPM]
+     */
+    private static final double MOST_SPEED = 1.0e4;
     /**
      * Speed the rotor is driven at now [RPM], following the shaft
      */
@@ -119,6 +125,7 @@ public class RotorMountBlockEntity extends RotorBlockEntity implements Transform
      */
     private final BladeMass bladeMass = new BladeMass(() -> !this.isRemoved() && this.isAssembled());
     private @Nullable ServerSubLevel bladeMassOn;
+    private final Found<RotorMountHubBlockEntity> plate = new Found<>();
 
     public RotorMountBlockEntity(final BlockEntityType<?> type, final BlockPos pos, final BlockState state) {
         super(type, pos, state);
@@ -153,8 +160,14 @@ public class RotorMountBlockEntity extends RotorBlockEntity implements Transform
     public @Nullable RotorMountHubBlockEntity getHub() {
         final Level level = this.getLevel();
         final BlockPos platePos = this.getPlatePos();
-        return level != null && platePos != null && level.getBlockEntity(platePos) instanceof final RotorMountHubBlockEntity hub
-                ? hub : null;
+        if (level == null || platePos == null) {
+            return null;
+        }
+        final RotorMountHubBlockEntity known = this.plate.get(level);
+        if (known != null && known.getBlockPos().equals(platePos)) {
+            return known;
+        }
+        return level.getBlockEntity(platePos) instanceof final RotorMountHubBlockEntity found ? this.plate.keep(level, found) : null;
     }
 
     // ------------------------------------------------------------------------------------------------------------
@@ -192,7 +205,7 @@ public class RotorMountBlockEntity extends RotorBlockEntity implements Transform
 
         // Not limited like the cogwheel of a swivel bearing: the rotor keeps up with any shaft speed of Create
         final SwivelBearingBlockEntityAccessor self = (SwivelBearingBlockEntityAccessor) this;
-        final float shaft = this.getSpeed();
+        final float shaft = (float) Saved.sound(this.getSpeed(), MOST_SPEED);
         if (shaft != this.followed) {
             // (by the faster of the two: a shaft that stops takes its rotor along, which else would carry the craft on)
             this.change = Math.max(1.0, Math.max(Math.abs(shaft), Math.abs(this.rotorSpeed)) / SPIN_UP_TICKS);
@@ -310,30 +323,21 @@ public class RotorMountBlockEntity extends RotorBlockEntity implements Transform
     protected void measureBlades(final double timeStep) {
         final RotorMountHubBlockEntity hub = this.getHub();
         if (hub != null) {
-            hub.updateHinges(timeStep);
+            hub.updateHinges();
         }
         super.measureBlades(timeStep);
     }
 
-    @Override
-    protected void pushCraft(final double timeStep) {
-        super.pushCraft(timeStep);
-        final RotorMountHubBlockEntity hub = this.getHub();
-        if (hub != null) {
-            hub.holdBlades(timeStep);
-        }
-    }
-
     /**
-     * The blades back where their bearings hold them (see the hub).
+     * The blades where the hub holds them (see there).
      */
     @Override
     protected void afterPhysicsStep(final double timeStep) {
         final RotorMountHubBlockEntity hub = this.getHub();
         if (hub != null) {
             // the rotor has turned on: the links (and the blades) stand where they are now
-            hub.updateHinges(timeStep);
-            hub.placeBlades(timeStep);
+            hub.updateHinges();
+            hub.holdBlades();
         }
     }
 
@@ -429,7 +433,7 @@ public class RotorMountBlockEntity extends RotorBlockEntity implements Transform
         for (final BladeHinge hinge : hub.getHinges()) {
             final Component state = hinge.isDriven()
                     ? Component.translatable(AeroSwashplate.MOD_ID + ".mount.blade_linked",
-                    String.format(Locale.ROOT, "%.1f", Math.toDegrees(hinge.angle())))
+                    Figures.figure(Math.toDegrees(hinge.angle()), 1))
                     : Component.translatable(AeroSwashplate.MOD_ID + ".mount.blade_free");
             tooltip.add(Component.literal("     ").append(Component.translatable(AeroSwashplate.MOD_ID + ".mount.blade",
                     Component.translatable(AeroSwashplate.MOD_ID + ".direction." + hinge.side().getName()), state)
@@ -457,9 +461,9 @@ public class RotorMountBlockEntity extends RotorBlockEntity implements Transform
         if (!clientPacket) {
             this.loaded = true;
             // a rotor loaded at speed keeps that speed
-            this.rotorSpeed = tag.getDouble("RotorSpeed");
+            this.rotorSpeed = Saved.number(tag, "RotorSpeed", MOST_SPEED);
             if (tag.contains("ServoLag")) {
-                this.servoLag = tag.getDouble("ServoLag");
+                this.servoLag = Saved.number(tag, "ServoLag", 180.0);
                 this.resume = true;
             }
         }

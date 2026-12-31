@@ -7,6 +7,7 @@ import dev.ryanhcode.sable.api.physics.handle.RigidBodyHandle;
 import dev.ryanhcode.sable.api.sublevel.SubLevelContainer;
 import dev.ryanhcode.sable.sublevel.ServerSubLevel;
 import dev.simulated_team.simulated.content.blocks.physics_assembler.PhysicsAssemblerBlockEntity;
+import dev.simulated_team.simulated.index.SimBlocks;
 import dev.simulated_team.simulated.util.SimAssemblyHelper;
 import io.github.iksanbro.aeroswashplate.AeroSwashplate;
 import io.github.iksanbro.aeroswashplate.content.mount.BladeHinge;
@@ -19,6 +20,7 @@ import net.minecraft.core.Vec3i;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.item.DyeColor;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.block.Blocks;
@@ -598,6 +600,98 @@ public final class CopyGroundGameTests {
             back.measure();
             back.like(helper, original);
             end(helper, before, List.of(back));
+        });
+    }
+
+    // ------------------------------------------------------------------------------------------------------------
+    // and is copied there
+
+    @GameTest(template = FIELD, batch = "copy_ground_landed_left_copied", timeoutTicks = 500)
+    public static void aSchematicOfACraftThatLandedFacingLeft(final GameTestHelper helper) {
+        landedAndCopied(helper, 1, 0);
+    }
+
+    @GameTest(template = FIELD, batch = "copy_ground_landed_right_copied", timeoutTicks = 500)
+    public static void aTurnedSchematicOfACraftThatLandedFacingRight(final GameTestHelper helper) {
+        landedAndCopied(helper, 3, 3);
+    }
+
+    /**
+     * Its rotors are still those from before it landed: their sides are others than those of the craft now. The copy has to know that, too.
+     *
+     * @param turns how it landed
+     * @param more  how the copy is turned from that
+     */
+    private static void landedAndCopied(final GameTestHelper helper, final int turns, final int more) {
+        FlightGameTests.open(helper);
+        final Helicopter heli = CopyGameTests.raft(helper, 4, 12, 4);
+        final int rotors = 2;
+        final int blades = 8;
+        final BlockPos low = heli.at(-5, 0, -5);
+        final BlockPos high = heli.at(5, 8, 5);
+        final BlockPos middle = heli.at(0, 0, 0);
+        final Vec3i shift = new Vec3i(16, 0, 0);
+        final ServerLevel level = helper.getLevel();
+        final Set<UUID> before = new HashSet<>(Copies.all(level));
+        final Placing placing = new Placing("the craft that landed", Vec3i.ZERO, turns, Mirror.NONE);
+        final Standing original = new Standing(level, ORIGINAL, low, high, middle);
+        final Standing back = new Standing(level, placing, low, high, middle);
+        final Standing copy = new Standing(level, new Placing("its copy", shift, (turns + more) % 4, Mirror.NONE), low, high, middle);
+        final Map<BlockPos, BlockState> built = new HashMap<>();
+        final PhysicsAssemblerBlockEntity[] assembler = new PhysicsAssemblerBlockEntity[1];
+        heli.build();
+        // (one blade of each rotor looks different, to tell them apart)
+        BlockPos.betweenClosed(low, high).forEach(pos -> {
+            if (pos.getZ() < middle.getZ() && level.getBlockState(pos).is(SimBlocks.WHITE_SYMMETRIC_SAIL.get())) {
+                level.setBlock(pos.immutable(), SimBlocks.DYED_SYMMETRIC_SAILS.get(DyeColor.RED).get().withPropertiesOf(level.getBlockState(pos)), 3);
+            }
+        });
+        helper.runAtTickTime(2, () -> {
+            built.putAll(blocks(level, low, high));
+            tune(original.find(helper, rotors));
+            original.motors(RPM);
+            original.blocks.forEach(found -> assembler[0] = found instanceof final PhysicsAssemblerBlockEntity one ? one : assembler[0]);
+        });
+        helper.runAtTickTime(50, () -> original.control(3, 15));
+        helper.runAtTickTime(80, () -> {
+            original.measure();
+            original.control(0, 0);
+            original.motors(0);
+        });
+        helper.runAtTickTime(110, () -> assembler[0].assembleOrDisassemble());
+        helper.runAtTickTime(116, () -> {
+            land(helper, Copies.since(level, before), placing.apply(assembler[0].getBlockPos(), middle), placing);
+            back.find(helper, rotors);
+        });
+        helper.runAtTickTime(130, () -> back.motors(RPM));
+        helper.runAtTickTime(180, () -> {
+            back.whole(helper, "put back into the world", blades);
+            Copies.placeBox(level, Copies.saveBox(level, "landed", back.from, back.to, middle), shift, more, Mirror.NONE);
+        });
+        final List<Standing> both = List.of(back, copy);
+        helper.runAtTickTime(190, () -> both.forEach(craft -> {
+            craft.find(helper, rotors).motors(RPM);
+            craft.control(0, 0);
+        }));
+        helper.runAtTickTime(250, () -> {
+            both.forEach(craft -> craft.whole(helper, "after that", blades));
+            both.forEach(craft -> craft.mounts.forEach(mount -> helper.assertTrue(mount.turnedSinceAssembly() == craft.placing.rotation(),
+                    craft + " was turned by " + craft.placing.rotation() + " since its rotors were assembled, not by " + mount.turnedSinceAssembly())));
+            copy.control(3, 15);
+        });
+        helper.runAtTickTime(282, () -> {
+            copy.measure();
+            helper.assertTrue(back.isLevel(), "only the copy got a signal");
+            copy.like(helper, original);
+            both.forEach(craft -> {
+                craft.control(0, 0);
+                craft.motors(0);
+            });
+        });
+        helper.runAtTickTime(310, () -> both.forEach(craft -> craft.takeApart(helper, built, middle)));
+        helper.runAtTickTime(312, () -> {
+            nothingLeft(helper, Copies.since(level, before));
+            end(helper, before, both);
         });
     }
 

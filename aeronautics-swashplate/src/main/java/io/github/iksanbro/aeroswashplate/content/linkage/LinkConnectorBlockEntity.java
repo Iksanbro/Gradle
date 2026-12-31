@@ -99,9 +99,19 @@ public class LinkConnectorBlockEntity extends SmartBlockEntity
      * Links to a ring made before the rings got their casing on one end were measured to a joint in the middle of the
      * ring block; the joint is now on the visible ring. They are made longer or shorter by the change once, so the
      * blades keep their pitch.
+     * <p>
+     * A link that lost its length is as long as its ends are apart.
      */
     private void fitOldLinks() {
         for (final Link link : new ArrayList<>(this.links)) {
+            if (Double.isNaN(link.length())) {
+                final Vector3d from = LinkManager.connectorWorld(this, false);
+                final Vector3d to = LinkManager.otherEndWorld(this, link, false);
+                if (from != null && to != null) {
+                    this.replaceLink(link.linkId(), link.withLength(Math.max(1.0e-3, from.distance(to))));
+                }
+                continue;
+            }
             if (link.geometry() >= Link.GEOMETRY) {
                 continue;
             }
@@ -296,6 +306,22 @@ public class LinkConnectorBlockEntity extends SmartBlockEntity
     }
 
     /**
+     * @return the connector at the other end of a link, however far away it is by now: it may have come off with its blade
+     */
+    private @Nullable LinkConnectorBlockEntity partner(final Link link) {
+        final Level level = this.getLevel();
+        if (level == null || link.other().kind() != LinkEnd.Kind.CONNECTOR) {
+            return null;
+        }
+        if (this.resolve(link) instanceof final LinkConnectorBlockEntity near) {
+            return near;
+        }
+        final BlockPos known = LinkRegistry.get(level, link.other().id());
+        return known != null && level.isLoaded(known) && level.getBlockEntity(known) instanceof final LinkConnectorBlockEntity far
+                && far.isLinkedBy(link.linkId(), this.id) ? far : null;
+    }
+
+    /**
      * @return what is where a link ended the last time both ends were on the same body (or in the world), if they still are and a link
      * can end on it
      */
@@ -381,6 +407,9 @@ public class LinkConnectorBlockEntity extends SmartBlockEntity
 
     /**
      * The block was broken: the links go with it, their items drop.
+     * <p>
+     * Two connectors both know the link between them, but it has one item. The one that owns the link has it. The other one only drops it if
+     * it can take the link off the owner: that one may be somewhere that is not loaded, and would drop the same item again one day.
      */
     void onBroken() {
         final Level level = this.getLevel();
@@ -388,11 +417,12 @@ public class LinkConnectorBlockEntity extends SmartBlockEntity
             return;
         }
         int items = 0;
-        for (final Link link : new ArrayList<>(this.links)) {
-            if (link.other().kind() == LinkEnd.Kind.CONNECTOR && this.resolve(link) instanceof final LinkConnectorBlockEntity partner) {
-                partner.removeLink(link.linkId());
+        for (final Link link : List.copyOf(this.links)) {
+            final LinkConnectorBlockEntity partner = this.partner(link);
+            final boolean taken = partner != null && partner.removeLink(link.linkId());
+            if (link.owner() || link.other().kind() == LinkEnd.Kind.RING || taken) {
+                items++;
             }
-            items++;
         }
         this.links.clear();
         if (items > 0) {
@@ -427,14 +457,25 @@ public class LinkConnectorBlockEntity extends SmartBlockEntity
 
     @Override
     public ItemRequirement getRequiredItems(final BlockState state) {
-        int owned = 0;
-        for (final Link link : this.links) {
-            if (link.owner()) {
-                owned++;
-            }
-        }
-        return owned == 0 ? ItemRequirement.NONE
-                : new ItemRequirement(ItemRequirement.ItemUseType.CONSUME, new ItemStack(AeroRegistry.LINK_ITEM.get(), owned));
+        final ItemStack items = linkItems(this.links);
+        return items.isEmpty() ? ItemRequirement.NONE : new ItemRequirement(ItemRequirement.ItemUseType.CONSUME, items);
+    }
+
+    /**
+     * @param saved the data of a connector
+     * @return the items its links are made of
+     */
+    public static ItemStack linkItems(final CompoundTag saved) {
+        return linkItems(loadLinks(saved));
+    }
+
+    private static ItemStack linkItems(final List<Link> links) {
+        // (one of the two connectors of a link has its item)
+        return new ItemStack(AeroRegistry.LINK_ITEM.get(), (int) links.stream().filter(Link::owner).count());
+    }
+
+    private static List<Link> loadLinks(final CompoundTag saved) {
+        return saved.getList("Links", Tag.TAG_COMPOUND).stream().map(link -> Link.load((CompoundTag) link)).toList();
     }
 
     @Override
@@ -504,8 +545,6 @@ public class LinkConnectorBlockEntity extends SmartBlockEntity
             this.id = read;
         }
         this.links.clear();
-        for (final Tag element : tag.getList("Links", Tag.TAG_COMPOUND)) {
-            this.links.add(Link.load((CompoundTag) element));
-        }
+        this.links.addAll(loadLinks(tag));
     }
 }

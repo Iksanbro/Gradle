@@ -117,7 +117,7 @@ repositories {
     exclusiveContent {
         forRepository {
             maven {
-                name = 'Modrinth (Create: Flight Control, Gadgets & Gizmos)'
+                name = 'Modrinth (Create: Flight Control, Gadgets & Gizmos, Sable Photomancy)'
                 url = 'https://api.modrinth.com/maven'
             }
         }
@@ -178,6 +178,7 @@ dependencies {
     })
     compileOnly("cc.tweaked:cc-tweaked-${minecraft_version}-core-api:${cc_tweaked_version}") { transitive = false }
     compileOnly("cc.tweaked:cc-tweaked-${minecraft_version}-forge-api:${cc_tweaked_version}") { transitive = false }
+    compileOnly("maven.modrinth:sable-schematic-tool:${photomancy_version}") { transitive = false }
 
     // MixinExtras is bundled with NeoForge at runtime
     compileOnly("io.github.llamalad7:mixinextras-common:${mixinextras_version}")
@@ -188,6 +189,10 @@ dependencies {
     testImplementation(platform('org.junit:junit-bom:5.11.4'))
     testImplementation('org.junit.jupiter:junit-jupiter')
     testRuntimeOnly('org.junit.platform:junit-platform-launcher')
+    // (the look at other mods reads their class files and compares their versions)
+    testImplementation('org.ow2.asm:asm-tree:9.9.1')
+    testImplementation('org.apache.maven:maven-artifact:3.8.5')
+    testImplementation('com.mojang:logging:1.2.7')
 }
 
 test {
@@ -206,13 +211,6 @@ var generateModMetadata = tasks.register('generateModMetadata', ProcessResources
             mod_version                : mod_version,
             mod_authors                : mod_authors,
             mod_description            : mod_description,
-            create_version_range       : create_version_range,
-            sable_version_range        : sable_version_range,
-            simulated_version_range    : simulated_version_range,
-            aeronautics_version_range  : aeronautics_version_range,
-            gadgets_version_range      : gadgets_version_range,
-            flight_control_version_range: flight_control_version_range,
-            cc_tweaked_version_range   : cc_tweaked_version_range,
     ]
     inputs.properties replaceProperties
     expand replaceProperties

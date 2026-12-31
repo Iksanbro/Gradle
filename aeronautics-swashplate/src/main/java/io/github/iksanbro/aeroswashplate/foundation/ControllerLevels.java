@@ -138,6 +138,9 @@ public final class ControllerLevels {
      * @return how strong the input is, 0..1: the stronger one of the signal and of what the controllers give
      */
     public double level(final int input, final int redstone) {
+        if (this.sources.isEmpty()) {
+            return level(redstone);
+        }
         final double given = this.get(input, redstone);
         return this.explain(input, redstone) ? given : Math.max(level(redstone), given);
     }
@@ -229,6 +232,9 @@ public final class ControllerLevels {
     }
 
     private boolean isVisible(final boolean anyChange) {
+        if (this.sources.isEmpty() && this.sent.isEmpty()) {
+            return false;
+        }
         for (int input = 0; input < this.inputs; input++) {
             final double now = this.get(input);
             final double before = strongest(this.sent, input, Integer.MAX_VALUE);

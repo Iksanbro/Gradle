@@ -64,12 +64,14 @@ public final class VisualCheck {
     /**
      * "flight": only the helicopter, "goggles": only what the goggles show, "signals": only what shows a signal, "computer": only the
      * helicopter on the flight control computer (with that mod), "autopilot": only the one that flies a route by itself (with that mod),
-     * "copies": only a craft and its copy, "ponder": only the Ponder scenes
+     * "copies": only a craft and its copy, "ponder": only the Ponder scenes, "cost": how long the rings and links of a craft take to draw
+     * (only when asked for), "notice": only the screen about other mods that do not fit (only when asked for)
      */
     private static final String PART = System.getProperty("aeroswashplate.visualCheck.part", "");
 
     private static volatile String pendingShot;
     private static volatile boolean finished;
+    private static boolean stopped;
     private static volatile boolean showGui;
     private static int serverTicks = -1;
     private static BlockPos motorPos;
@@ -121,6 +123,13 @@ public final class VisualCheck {
             }
             return;
         }
+        if (costTicks >= 0) {
+            RenderCost.tick(level, player, costTicks);
+            if (costTicks != 25 || isLoaded(level, 60, 600)) {
+                finished = ++costTicks > RenderCost.END;
+            }
+            return;
+        }
         if (copyTicks >= 0) {
             CopyVisuals.tick(level, player, copyTicks);
             if (++copyTicks > CopyVisuals.END) {
@@ -130,7 +139,10 @@ public final class VisualCheck {
             return;
         }
         if (flightTicks >= 0) {
-            flight(level, player, flightTicks++);
+            flight(level, player, flightTicks);
+            if (flightTicks != 24 || isLoaded(level, 60, 600)) {
+                flightTicks++;
+            }
             return;
         }
         final int t = ++serverTicks;
@@ -143,11 +155,13 @@ public final class VisualCheck {
                 case "autopilot" -> autopilotTicks = 0;
                 case "copies" -> copyTicks = 0;
                 case "ponder" -> ponderTicks = 0;
+                case "cost" -> costTicks = 0;
+                case "notice" -> noticeTicks = 0;
                 default -> flightTicks = 0;
             }
             return;
         }
-        if (ponderTicks >= 0) {
+        if (ponderTicks >= 0 || noticeTicks >= 0) {
             return;
         }
 
@@ -230,6 +244,19 @@ public final class VisualCheck {
     }
 
     /**
+     * @return whether crafts can be there: just after the start the chunks around the player take a while, and what is assembled before that
+     * is put away till they are there
+     */
+    static boolean isLoaded(final ServerLevel level, final int x, final int z) {
+        for (int i = 0; i < 9; i++) {
+            if (!level.isPositionEntityTicking(new BlockPos(x + 16 * (i % 3 - 1), 100, z + 16 * (i / 3 - 1)))) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /**
      * A redstone block on the "+" face of a ring, which is put on that side.
      */
     private static void power(final ServerLevel level, final BlockPos ring, final Direction side) {
@@ -266,6 +293,8 @@ public final class VisualCheck {
     private static int computerTicks = -1;
     private static int autopilotTicks = -1;
     private static int copyTicks = -1;
+    private static int costTicks = -1;
+    private static volatile int noticeTicks = -1;
     private static final int FLIGHT_END = 502;
     private static int flightTicks = -1;
     private static @Nullable Helicopter heli;
@@ -432,16 +461,44 @@ public final class VisualCheck {
         final Minecraft minecraft = Minecraft.getInstance();
         minecraft.options.hideGui = !showGui;
         ponderTimeline();
+        if (noticeTicks >= 0 && !finished) {
+            NoticeVisuals.tick(noticeTicks);
+            finished = ++noticeTicks > NoticeVisuals.END;
+        }
         final String shot = pendingShot;
         if (shot != null) {
             pendingShot = null;
             Screenshot.grab(minecraft.gameDirectory, shot + ".png", minecraft.getMainRenderTarget(),
                     message -> AeroSwashplate.LOGGER.info("[visual] screenshot {}: {}", shot, message.getString()));
         }
-        if (finished && minecraft.level != null) {
+        if (minecraft.level != null && minecraft.player != null && !stopped && minecraft.level.getGameTime() % 5 == 0) {
+            GoggleTexts.read(minecraft.level, minecraft.player.chunkPosition());
+        }
+        if (finished && minecraft.level != null && !stopped) {
+            stopped = true;
+            GoggleTexts.report();
             AeroSwashplate.LOGGER.info("[visual] done");
+            endAnyway();
             minecraft.stop();
         }
+    }
+
+    /**
+     * Minecraft 1.21.1 may never stop while it still makes new chunks: its server unloads chunks that are in use for others and asks for
+     * the same one again without an end (ChunkMap.scheduleUnload). Nobody needs this world any more.
+     */
+    private static void endAnyway() {
+        final Thread end = new Thread(() -> {
+            try {
+                Thread.sleep(20_000);
+            } catch (final InterruptedException e) {
+                return;
+            }
+            AeroSwashplate.LOGGER.info("[visual] the world does not close, Minecraft is still making chunks");
+            Runtime.getRuntime().halt(0);
+        }, "end of the visual check");
+        end.setDaemon(true);
+        end.start();
     }
 
     private static void ponder(final String item) {

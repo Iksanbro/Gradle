@@ -8,6 +8,7 @@ import com.simibubi.create.foundation.utility.CreatePaths;
 import io.github.iksanbro.aeroswashplate.AeroSwashplate;
 import net.minecraft.client.Minecraft;
 import net.minecraft.core.BlockPos;
+import net.minecraft.network.protocol.game.ClientboundSetCarriedItemPacket;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.InteractionHand;
@@ -31,9 +32,9 @@ import java.nio.file.StandardCopyOption;
  */
 final class CopyVisuals {
     /**
-     * The chunks take a while until they tick, and a craft is assembled only then
+     * The chunks take a while until they tick, and a craft is assembled only then (with many other mods they take longer)
      */
-    private static final int WAIT = 60;
+    private static final int WAIT = Integer.getInteger("aeroswashplate.visualCheck.wait", 60);
     private static final int LAST = 300;
     static final int END = WAIT + LAST;
     private static final int APART = 15;
@@ -154,6 +155,8 @@ final class CopyVisuals {
         player.setGameMode(GameType.CREATIVE);
         player.getAbilities().flying = true;
         player.onUpdateAbilities();
+        // (an earlier scene may have left the server with another slot than the client)
+        player.connection.send(new ClientboundSetCarriedItemPacket(player.getInventory().selected));
         schematic = SchematicItem.create(level, file, OWNER);
         schematic.set(AllDataComponents.SCHEMATIC_DEPLOYED, true);
         schematic.set(AllDataComponents.SCHEMATIC_ANCHOR, from.offset(APART, 0, 0));

@@ -369,7 +369,7 @@ public final class RingInputGameTests {
                 final RepeaterRingBlockEntity ring = helper.getBlockEntity(pos);
                 helper.assertTrue(ring.towardsRotor() == (pos.equals(lower) ? Direction.DOWN : Direction.UP), "the ring should face its rotor, " + ring.towardsRotor());
                 helper.assertTrue(ring.findSource() == null && ring.thrustRing() == null && ring.tiltRing() == null && ring.headRing() == null, "the ring at " + pos + " has nothing to repeat");
-                helper.assertTrue(ring.baseLift(new Vector3d(1.0, 0.0, 0.0), 1.0f) == 0.0, "the ring at " + pos + " should stand level");
+                helper.assertTrue(ring.basePlane(1.0f).at(new Vector3d(1.0, 0.0, 0.0)) == 0.0, "the ring at " + pos + " should stand level");
             }
         }).thenSucceed();
     }

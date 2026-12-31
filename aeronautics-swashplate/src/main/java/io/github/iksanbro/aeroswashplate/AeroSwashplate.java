@@ -9,6 +9,7 @@ import io.github.iksanbro.aeroswashplate.content.rotor.RotorAerodynamics;
 import io.github.iksanbro.aeroswashplate.content.rotor.RotorColliders;
 import io.github.iksanbro.aeroswashplate.content.rotor.RotorRegistry;
 import io.github.iksanbro.aeroswashplate.foundation.FrequencySlots;
+import io.github.iksanbro.aeroswashplate.requirements.Refusal;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.Level;
 import net.neoforged.bus.api.IEventBus;
@@ -33,6 +34,12 @@ public final class AeroSwashplate {
     public static final Logger LOGGER = LogUtils.getLogger();
 
     public AeroSwashplate(final IEventBus modBus, final ModContainer container) {
+        if (!Refusal.isNeeded(modBus)) {
+            load(modBus, container);
+        }
+    }
+
+    private static void load(final IEventBus modBus, final ModContainer container) {
         AeroRegistry.register(modBus);
         container.registerConfig(ModConfig.Type.SERVER, AeroConfig.SPEC);
 

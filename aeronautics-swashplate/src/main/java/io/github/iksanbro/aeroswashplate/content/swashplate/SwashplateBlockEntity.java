@@ -18,11 +18,14 @@ import io.github.iksanbro.aeroswashplate.content.rotor.AngleHold;
 import io.github.iksanbro.aeroswashplate.content.rotor.RotorBlockEntity;
 import io.github.iksanbro.aeroswashplate.content.rotor.RotorSum;
 import io.github.iksanbro.aeroswashplate.foundation.ControllerLevels;
+import io.github.iksanbro.aeroswashplate.foundation.Figures;
+import io.github.iksanbro.aeroswashplate.foundation.Found;
 import io.github.iksanbro.aeroswashplate.foundation.KeyedScrollOptionBehaviour;
 import io.github.iksanbro.aeroswashplate.foundation.KeyedScrollValueBehaviour;
 import io.github.iksanbro.aeroswashplate.foundation.PercentInputs;
 import io.github.iksanbro.aeroswashplate.foundation.RingFaceSlot;
 import io.github.iksanbro.aeroswashplate.foundation.RingLinkBehaviour;
+import io.github.iksanbro.aeroswashplate.foundation.Saved;
 import net.minecraft.ChatFormatting;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
@@ -119,7 +122,15 @@ public class SwashplateBlockEntity extends RingBlockEntity implements PercentInp
     private final int[] signals = new int[4];
     private boolean signalsChanged;
     private final ControllerLevels controllers = new ControllerLevels(Direction.values().length);
-    private final Vector3dc[] directions = new Vector3dc[4];
+    /**
+     * The unit directions to the {@link #sides} of a ring, for each axis
+     */
+    private static final Map<Direction.Axis, Vector3dc[]> DIRECTIONS = new EnumMap<>(Direction.Axis.class);
+    private final Found<UpperRingBlockEntity> upperRing = new Found<>();
+    /**
+     * Whether the first setting is labelled as the angle to hold, null at first
+     */
+    private @Nullable Boolean labelledToHold;
 
     private final AngleHold hold = new AngleHold();
     private final AngleHold.Craft holdCraft = new AngleHold.Craft();
@@ -139,6 +150,12 @@ public class SwashplateBlockEntity extends RingBlockEntity implements PercentInp
      * Whether the flight computer that steers this ring leans the craft itself, so that there is no angle to hold
      */
     private boolean led;
+
+    static {
+        for (final Direction.Axis axis : Direction.Axis.values()) {
+            DIRECTIONS.put(axis, sidesOf(axis).stream().map(side -> new Vector3d(side.getStepX(), side.getStepY(), side.getStepZ())).toArray(Vector3dc[]::new));
+        }
+    }
 
     public SwashplateBlockEntity(final BlockEntityType<?> type, final BlockPos pos, final BlockState state) {
         super(type, pos, state);
@@ -236,6 +253,14 @@ public class SwashplateBlockEntity extends RingBlockEntity implements PercentInp
 
     @Override
     public boolean hasSignal() {
+        for (final int signal : this.signals) {
+            if (signal > 0) {
+                return true;
+            }
+        }
+        if (this.controllers.isEmpty()) {
+            return false;
+        }
         for (final double level : this.levels()) {
             if (level > 0.0) {
                 return true;
@@ -298,8 +323,15 @@ public class SwashplateBlockEntity extends RingBlockEntity implements PercentInp
      * @return the angle the signals ask for, towards the side it points to, in the frame of the block [rad]
      */
     public Vector3d targetTilt() {
-        return new Vector3d(SwashplateState.fromLevels(this.levels(), this.directions, this.pitchRange.getValue(),
+        return new Vector3d(SwashplateState.fromLevels(this.levels(), this.directions(), this.pitchRange.getValue(),
                 SwashplateState.Mixing.CYCLIC_ONLY).cyclicDeg()).mul(-Math.PI / 180.0);
+    }
+
+    /**
+     * @return the unit directions to the {@link #sides}, in their order
+     */
+    private Vector3dc[] directions() {
+        return DIRECTIONS.get(this.getAxis());
     }
 
     /**
@@ -331,7 +363,7 @@ public class SwashplateBlockEntity extends RingBlockEntity implements PercentInp
      */
     public void holdAngle(final Collection<SwashplateBlockEntity> rings, final List<RotorBlockEntity> bearings, final double timeStep) {
         final Level level = this.getLevel();
-        if (level == null || level.isClientSide || this.directions[0] == null) {
+        if (level == null || level.isClientSide) {
             return;
         }
         this.lastHoldStep = level.getGameTime();
@@ -361,7 +393,7 @@ public class SwashplateBlockEntity extends RingBlockEntity implements PercentInp
         final Vector3d target = new Vector3d();
         for (final SwashplateBlockEntity ring : crew) {
             // (the signal may reach only one of them)
-            final Vector3d asked = ring.directions[0] != null ? ring.targetTilt() : new Vector3d();
+            final Vector3d asked = ring.targetTilt();
             if (asked.lengthSquared() > target.lengthSquared()) {
                 target.set(asked);
             }
@@ -479,8 +511,11 @@ public class SwashplateBlockEntity extends RingBlockEntity implements PercentInp
 
     private void tickHold(final Level level) {
         // the first setting means something else in this mode
-        this.pitchRange.setLabel(Component.translatable(AeroSwashplate.MOD_ID
-                + (this.isHoldingAngle() ? ".swashplate.hold_range" : ".swashplate.pitch_range")));
+        final boolean holds = this.isHoldingAngle();
+        if (this.labelledToHold == null || this.labelledToHold != holds) {
+            this.labelledToHold = holds;
+            this.pitchRange.setLabel(Component.translatable(AeroSwashplate.MOD_ID + (holds ? ".swashplate.hold_range" : ".swashplate.pitch_range")));
+        }
         if (level.isClientSide) {
             return;
         }
@@ -517,15 +552,13 @@ public class SwashplateBlockEntity extends RingBlockEntity implements PercentInp
         }
         // (just loaded: the signals it was saved with, until the redstone links are back)
         final boolean listens = this.isVirtual() || !level.isClientSide && !this.isSettling();
-        int i = 0;
-        for (final Direction direction : this.sides()) {
-            if (listens) {
-                final int signal = this.getSignal(direction);
+        if (listens) {
+            int i = 0;
+            for (final Direction side : this.sides()) {
+                final int signal = this.getSignal(side);
                 this.signalsChanged |= this.signals[i] != signal;
-                this.signals[i] = signal;
+                this.signals[i++] = signal;
             }
-            this.directions[i] = new Vector3d(direction.getStepX(), direction.getStepY(), direction.getStepZ());
-            i++;
         }
         this.tickHold(level);
         if (this.isHoldingAngle() && !this.isLed() && !this.isVirtual()) {
@@ -547,7 +580,7 @@ public class SwashplateBlockEntity extends RingBlockEntity implements PercentInp
         }
         final MixingMode mode = this.mixing.get();
         final double range = this.pitchRange.getValue();
-        this.moveTo(SwashplateState.fromLevels(this.levels(), this.directions, range,
+        this.moveTo(!this.hasSignal() ? SwashplateState.NEUTRAL : SwashplateState.fromLevels(this.levels(), this.directions(), range,
                 mode == MixingMode.SERVOS && this.getUpperRing() != null ? SwashplateState.Mixing.SERVOS_UNDER_THRUST_RING : mode.mixing), range);
     }
 
@@ -587,7 +620,7 @@ public class SwashplateBlockEntity extends RingBlockEntity implements PercentInp
         final SwashplateState before = this.state;
         if (before == null || before.collectiveDeg() != this.height || !before.cyclicDeg().equals(this.tilt)) {
             this.state = new SwashplateState(this.height, new Vector3d(this.tilt));
-            this.setChanged();
+            this.moved();
         }
     }
 
@@ -649,12 +682,9 @@ public class SwashplateBlockEntity extends RingBlockEntity implements PercentInp
      * The tilt this ring gives: a side with more pitch moves towards the rotor. The powered side has less pitch (see
      * {@link SwashplateState.Mixing}): the ring leans towards it.
      */
-    double tiltLift(final Vector3dc directionInBlockFrame, final float partialTicks) {
-        double pitch = this.getState().pitchAt(directionInBlockFrame);
-        if (partialTicks < 1.0f && this.lastState != null) {
-            pitch = this.lastState.pitchAt(directionInBlockFrame) * (1.0f - partialTicks) + pitch * partialTicks;
-        }
-        return RING_ARM * Math.toRadians(pitch);
+    RingPlane tiltPlane(final float partialTicks) {
+        final RingPlane now = RingPlane.of(this.getState());
+        return partialTicks < 1.0f && this.lastState != null ? now.since(RingPlane.of(this.lastState), partialTicks) : now;
     }
 
     /**
@@ -662,12 +692,9 @@ public class SwashplateBlockEntity extends RingBlockEntity implements PercentInp
      * the height of the thrust ring and tilted by this one. Alone, this ring only tilts.
      */
     @Override
-    public double baseLift(final Vector3dc directionInBlockFrame, final float partialTicks) {
+    public RingPlane basePlane(final float partialTicks) {
         final UpperRingBlockEntity upper = this.getUpperRing();
-        if (upper != null) {
-            return upper.ringLift(directionInBlockFrame, partialTicks) - RING_ARM * Math.toRadians(this.getFollowerOffset(partialTicks));
-        }
-        return this.tiltLift(directionInBlockFrame, partialTicks);
+        return upper != null ? upper.plane(partialTicks).raised(-this.getFollowerOffset(partialTicks)) : this.tiltPlane(partialTicks);
     }
 
     /**
@@ -707,8 +734,13 @@ public class SwashplateBlockEntity extends RingBlockEntity implements PercentInp
         if (level == null) {
             return null;
         }
+        final UpperRingBlockEntity known = this.upperRing.get(level);
+        if (known != null) {
+            return known;
+        }
         final BlockEntity blockEntity = level.getBlockEntity(this.worldPosition.relative(this.towardsRotor()));
-        return blockEntity instanceof final UpperRingBlockEntity upper && upper.getAxis() == this.getAxis() ? upper : null;
+        return blockEntity instanceof final UpperRingBlockEntity upper && upper.getAxis() == this.getAxis()
+                ? this.remember(this.upperRing, upper) : null;
     }
 
     @Override
@@ -724,8 +756,11 @@ public class SwashplateBlockEntity extends RingBlockEntity implements PercentInp
                 this.addHoldTooltip(tooltip);
             }
         } else {
+            // (a thrust ring on this one lifts both: that is how high this ring stands, and what the blades have)
+            final UpperRingBlockEntity upper = this.getUpperRing();
+            final double raised = (upper != null ? upper.basePitchState() : current).collectiveDeg();
             tooltip.add(Component.literal("     ").append(Component.translatable(AeroSwashplate.MOD_ID + ".swashplate.collective",
-                    format(current.collectiveDeg())).withStyle(ChatFormatting.GRAY)));
+                    Figures.degrees(raised)).withStyle(ChatFormatting.GRAY)));
         }
 
         for (final Direction side : this.sides()) {
@@ -742,7 +777,7 @@ public class SwashplateBlockEntity extends RingBlockEntity implements PercentInp
             // the plate (and the thrust, and the craft) tilts towards the side with less pitch
             final Direction towards = Direction.getNearest(-cyclic.x(), -cyclic.y(), -cyclic.z());
             tooltip.add(Component.literal("     ").append(Component.translatable(AeroSwashplate.MOD_ID + ".swashplate.cyclic",
-                    format(amount), Component.translatable(AeroSwashplate.MOD_ID + ".direction." + towards.getName()))
+                    Figures.degrees(amount), Component.translatable(AeroSwashplate.MOD_ID + ".direction." + towards.getName()))
                     .withStyle(ChatFormatting.GRAY)));
         } else {
             tooltip.add(Component.literal("     ").append(Component.translatable(AeroSwashplate.MOD_ID + ".swashplate.no_cyclic")
@@ -755,17 +790,17 @@ public class SwashplateBlockEntity extends RingBlockEntity implements PercentInp
     }
 
     private void addHoldTooltip(final List<Component> tooltip) {
-        final Vector3d target = this.directions[0] != null ? this.targetTilt() : new Vector3d();
+        final Vector3d target = this.targetTilt();
         final double angle = Math.toDegrees(target.length());
         final MutableComponent wanted = angle < 0.05
                 ? Component.translatable(AeroSwashplate.MOD_ID + ".swashplate.hold.level")
-                : Component.translatable(AeroSwashplate.MOD_ID + ".swashplate.hold.target", format(angle),
+                : Component.translatable(AeroSwashplate.MOD_ID + ".swashplate.hold.target", Figures.degrees(angle),
                 Component.translatable(AeroSwashplate.MOD_ID + ".direction."
                         + Direction.getNearest(target.x, target.y, target.z).getName()));
         tooltip.add(Component.literal("     ").append(wanted.withStyle(ChatFormatting.GRAY)));
         if (this.holdStatus == HoldStatus.HOLDING) {
             tooltip.add(Component.literal("     ").append(Component.translatable(AeroSwashplate.MOD_ID + ".swashplate.hold.angle",
-                    format(this.tiltDegrees)).withStyle(ChatFormatting.GRAY)));
+                    Figures.degrees(this.tiltDegrees)).withStyle(ChatFormatting.GRAY)));
         } else {
             tooltip.add(Component.literal("     ").append(Component.translatable(AeroSwashplate.MOD_ID + ".swashplate.hold."
                     + this.holdStatus.name().toLowerCase(Locale.ROOT)).withStyle(ChatFormatting.GOLD)));
@@ -812,21 +847,21 @@ public class SwashplateBlockEntity extends RingBlockEntity implements PercentInp
         // computer steers it.
         final ListTag stand = tag.getList("Stand", Tag.TAG_DOUBLE);
         if (clientPacket && stand.size() == 4) {
-            this.sentHeight = stand.getDouble(0);
-            this.sentStand.set(stand.getDouble(1), stand.getDouble(2), stand.getDouble(3));
+            this.sentHeight = Saved.number(stand, 0, MOST_DEGREES);
+            this.sentStand.set(vector(stand, 1));
         }
         if (!clientPacket || !this.synced || wasSteered && !this.isSteered()) {
             this.stands = stand.size() == 4;
             if (this.stands) {
-                this.height = stand.getDouble(0);
-                this.tilt.set(stand.getDouble(1), stand.getDouble(2), stand.getDouble(3));
+                this.height = Saved.number(stand, 0, MOST_DEGREES);
+                this.tilt.set(vector(stand, 1));
                 // for a rotor that asks before the first tick of the ring
                 this.state = new SwashplateState(this.height, new Vector3d(this.tilt));
             }
             this.synced = clientPacket;
         }
         final ListTag held = tag.getList("HeldCyclic", Tag.TAG_DOUBLE);
-        final Vector3d cyclic = held.size() == 3 ? new Vector3d(held.getDouble(0), held.getDouble(1), held.getDouble(2)) : new Vector3d();
+        final Vector3d cyclic = held.size() == 3 ? vector(held, 0) : new Vector3d();
         if (clientPacket) {
             this.sentCyclic.set(cyclic);
             this.holdStatus = HoldStatus.values()[Math.floorMod(tag.getInt("HoldStatus"), HoldStatus.values().length)];
@@ -837,6 +872,11 @@ public class SwashplateBlockEntity extends RingBlockEntity implements PercentInp
             this.heldCyclic.set(cyclic);
             this.takeUpHold();
         }
+    }
+
+    private static Vector3d vector(final ListTag list, final int first) {
+        return new Vector3d(Saved.number(list, first, MOST_DEGREES), Saved.number(list, first + 1, MOST_DEGREES),
+                Saved.number(list, first + 2, MOST_DEGREES));
     }
 
     /**
@@ -901,10 +941,6 @@ public class SwashplateBlockEntity extends RingBlockEntity implements PercentInp
                 vector.x * x.getStepX() + vector.y * y.getStepX() + vector.z * z.getStepX(),
                 vector.x * x.getStepY() + vector.y * y.getStepY() + vector.z * z.getStepY(),
                 vector.x * x.getStepZ() + vector.y * y.getStepZ() + vector.z * z.getStepZ());
-    }
-
-    private static String format(final double degrees) {
-        return String.format(Locale.ROOT, "%.1f°", degrees);
     }
 
     public enum MixingMode implements INamedIconOptions {

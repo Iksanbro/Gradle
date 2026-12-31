@@ -1,6 +1,7 @@
 package io.github.iksanbro.aeroswashplate.foundation;
 
 import io.github.iksanbro.aeroswashplate.AeroSwashplate;
+import io.github.iksanbro.aeroswashplate.requirements.Requirements;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.nbt.CompoundTag;
@@ -9,7 +10,6 @@ import net.minecraft.nbt.Tag;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.MutableComponent;
 import net.minecraft.world.level.Level;
-import net.neoforged.fml.ModList;
 
 import java.util.LinkedHashMap;
 import java.util.Map;
@@ -198,7 +198,7 @@ public interface PercentInputs {
         for (final Tag saved : tag.getList("Controllers", Tag.TAG_COMPOUND)) {
             final CompoundTag one = (CompoundTag) saved;
             final String source = one.getString("Source");
-            if (clientPacket || ModList.get().isLoaded(source.substring(0, Math.max(0, source.indexOf(':'))))) {
+            if (clientPacket || Requirements.get().isConnected(source.substring(0, Math.max(0, source.indexOf(':'))))) {
                 sources.put(source, new ControllerLevels.Given(one.getInt("Input"), one.getDouble("Level"), one.getInt("Redstone")));
             }
         }

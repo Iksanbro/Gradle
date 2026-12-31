@@ -1,5 +1,6 @@
 package io.github.iksanbro.aeroswashplate.gametest;
 
+import com.simibubi.create.AllItems;
 import com.simibubi.create.content.kinetics.base.RotatedPillarKineticBlock;
 import com.simibubi.create.foundation.blockEntity.SmartBlockEntity;
 import com.simibubi.create.foundation.blockEntity.behaviour.BlockEntityBehaviour;
@@ -10,15 +11,32 @@ import com.simibubi.create.foundation.blockEntity.behaviour.scrollValue.ScrollOp
 import com.simibubi.create.foundation.blockEntity.behaviour.scrollValue.ScrollValueBehaviour;
 import io.github.iksanbro.aeroswashplate.AeroRegistry;
 import io.github.iksanbro.aeroswashplate.AeroSwashplate;
+import io.github.iksanbro.aeroswashplate.content.linkage.LinkConnectorBlockEntity;
+import io.github.iksanbro.aeroswashplate.content.linkage.LinkManager;
+import io.github.iksanbro.aeroswashplate.content.swashplate.UpperRingBlockEntity;
 import io.github.iksanbro.aeroswashplate.foundation.KeyedScrollValueBehaviour;
+import io.github.iksanbro.aeroswashplate.foundation.RingLinkBehaviour;
+import io.github.iksanbro.aeroswashplate.requirements.OtherMod;
+import io.github.iksanbro.aeroswashplate.requirements.Requirements;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.InteractionHand;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
+import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.phys.BlockHitResult;
+import net.minecraft.world.phys.Vec3;
+import net.neoforged.fml.ModList;
+import net.neoforged.neoforge.common.NeoForge;
+import net.neoforged.neoforge.event.entity.player.PlayerInteractEvent;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
+import org.joml.Vector3d;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -115,8 +133,73 @@ public final class SettingsGameTests {
         });
     }
 
+    /**
+     * Who may not build does not change frequencies and does not take links off, like with the settings and the wrench of Create.
+     */
+    @GameTest(template = EMPTY)
+    public static void whoMayNotBuildChangesNothing(final GameTestHelper helper) {
+        final BlockPos ringPos = place(helper, new BlockPos(2, 2, 2), AeroRegistry.UPPER_RING.get().defaultBlockState()
+                .setValue(RotatedPillarKineticBlock.AXIS, Direction.Axis.Y));
+        place(helper, new BlockPos(4, 3, 2), net.minecraft.world.level.block.Blocks.OAK_PLANKS.defaultBlockState());
+        final BlockPos connectorPos = place(helper, new BlockPos(4, 4, 2), LinkageGameTests.connector(Direction.UP));
+        helper.runAfterDelay(2, () -> {
+            final UpperRingBlockEntity ring = helper.getBlockEntity(ringPos);
+            final LinkConnectorBlockEntity connector = helper.getBlockEntity(connectorPos);
+            helper.assertTrue(LinkManager.connect(connector, ring) == LinkManager.Result.OK, "the link should hold");
+            final Vector3d from = LinkManager.connectorWorld(connector, false);
+            final Vector3d middle = new Vector3d(from).add(LinkManager.otherEndWorld(connector, connector.getLinks().getFirst(), false)).mul(0.5);
+            final BlockPos pos = helper.absolutePos(ringPos);
+            final RingLinkBehaviour input = ring.getPlus();
+            for (final boolean mayBuild : new boolean[]{false, true}) {
+                final Player player = helper.makeMockPlayer(mayBuild ? GameType.SURVIVAL : GameType.ADVENTURE);
+                player.getAbilities().mayBuild = mayBuild;
+
+                // a frequency
+                Vec3 slot = null;
+                Direction face = null;
+                for (final Direction side : Direction.values()) {
+                    if (input.slot(true).isOn(ring.getBlockState(), side)) {
+                        input.slot(true).fromSide(side);
+                        slot = Vec3.atLowerCornerOf(pos).add(input.slot(true).getLocalOffset(helper.getLevel(), pos, ring.getBlockState()));
+                        face = side;
+                    }
+                }
+                helper.assertTrue(slot != null, "the ring should have slots for a frequency");
+                player.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(Items.APPLE));
+                NeoForge.EVENT_BUS.post(new PlayerInteractEvent.RightClickBlock(player, InteractionHand.MAIN_HAND, pos, new BlockHitResult(slot, face, pos, false)));
+                final boolean set = ring.saveWithoutMetadata(helper.getLevel().registryAccess()).toString().contains("minecraft:apple");
+                helper.assertTrue(set == mayBuild, "who may " + (mayBuild ? "" : "not ") + "build should " + (mayBuild ? "" : "not ") + "set the frequency");
+
+                // a link, looked at from the side
+                player.moveTo(middle.x, middle.y - player.getEyeHeight(), middle.z + 2.0, 180.0f, 0.0f);
+                player.setYHeadRot(180.0f);
+                player.setShiftKeyDown(true);
+                player.setItemInHand(InteractionHand.MAIN_HAND, AllItems.WRENCH.asStack());
+                final Vec3 behind = new Vec3(middle.x, middle.y, middle.z - 1.0);
+                NeoForge.EVENT_BUS.post(new PlayerInteractEvent.RightClickBlock(player, InteractionHand.MAIN_HAND, BlockPos.containing(behind),
+                        new BlockHitResult(behind, Direction.SOUTH, BlockPos.containing(behind), false)));
+                helper.assertTrue(connector.getLinks().size() == (mayBuild ? 0 : 1), "who may " + (mayBuild ? "" : "not ") + "build should "
+                        + (mayBuild ? "" : "not ") + "take the link off, " + connector.getLinks().size() + " are left");
+            }
+            helper.succeed();
+        });
+    }
+
     private static BlockPos place(final GameTestHelper helper, final BlockPos pos, final BlockState state) {
         helper.setBlock(pos, state);
         return pos;
+    }
+
+    /**
+     * Everything this mod uses of the other mods is there, in the versions of them that are installed: nothing to tell the player.
+     */
+    @GameTest(template = "empty")
+    public static void theOtherModsFit(final GameTestHelper helper) {
+        final Requirements requirements = Requirements.get();
+        helper.assertTrue(requirements.areMet() && requirements.problems().isEmpty(), "nothing should be missing, but " + requirements.problems());
+        for (final OtherMod mod : OtherMod.values()) {
+            helper.assertTrue(requirements.fits(mod) == ModList.get().isLoaded(mod.id()), mod + " should be used if it is there");
+        }
+        helper.succeed();
     }
 }

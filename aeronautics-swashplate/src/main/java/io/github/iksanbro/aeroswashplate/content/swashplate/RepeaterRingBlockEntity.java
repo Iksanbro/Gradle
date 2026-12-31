@@ -8,9 +8,12 @@ import io.github.iksanbro.aeroswashplate.AeroSwashplate;
 import io.github.iksanbro.aeroswashplate.content.mount.BladeHinge;
 import io.github.iksanbro.aeroswashplate.content.mount.RotorMountBlockEntity;
 import io.github.iksanbro.aeroswashplate.content.rotor.RotorBlockEntity;
+import io.github.iksanbro.aeroswashplate.foundation.Figures;
+import io.github.iksanbro.aeroswashplate.foundation.Found;
 import io.github.iksanbro.aeroswashplate.foundation.KeyedScrollOptionBehaviour;
 import io.github.iksanbro.aeroswashplate.foundation.KeyedScrollValueBehaviour;
 import io.github.iksanbro.aeroswashplate.foundation.RingFaceSlot;
+import io.github.iksanbro.aeroswashplate.foundation.Saved;
 import net.minecraft.ChatFormatting;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
@@ -22,10 +25,8 @@ import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.entity.BlockEntityType;
 import net.minecraft.world.level.block.state.BlockState;
 import org.jetbrains.annotations.Nullable;
-import org.joml.Vector3dc;
 
 import java.util.List;
-import java.util.Locale;
 
 /**
  * Repeater ring: the swashplate of the second rotor of a coaxial pair. It sits under the upper rotor and repeats the
@@ -71,10 +72,9 @@ public class RepeaterRingBlockEntity extends InputRingBlockEntity {
     private KeyedScrollOptionBehaviour<ReverseMode> reverse;
     private boolean reattachKinetics;
 
-    private double differential;
+    private final RingStroke differential = new RingStroke();
     private final Drawn drawnDifferential = new Drawn();
-    private double target;
-    private double sentDifferential = Double.NaN;
+    private final Found<RingBlockEntity> source = new Found<>();
 
     public RepeaterRingBlockEntity(final BlockEntityType<?> type, final BlockPos pos, final BlockState state) {
         super(type, pos, state);
@@ -140,12 +140,12 @@ public class RepeaterRingBlockEntity extends InputRingBlockEntity {
      * @param degrees how much more pitch this rotor gets than the other
      */
     public void steer(final double degrees, final double timeStep) {
-        this.target = degrees;
-        this.differential = steered(this.differential, degrees, this.shaftTravel(), timeStep);
+        this.differential.aim(degrees);
+        this.differential.set(steered(this.differential.now(), degrees, this.shaftTravel(), timeStep));
         this.markSteered();
         final RingBlockEntity source = this.findSource();
         if (source != null) {
-            source.setFollowerOffset(-this.differential / 2.0);
+            source.setFollowerOffset(-this.differential.now() / 2.0);
         }
     }
 
@@ -183,26 +183,27 @@ public class RepeaterRingBlockEntity extends InputRingBlockEntity {
             this.attachKinetics();
         }
         final RingBlockEntity source = this.findSource();
-        if (!level.isClientSide || this.isVirtual()) {
+        final double fastest = this.shaftTravel();
+        final RingStroke.Rule rule = (now, target) -> RingTravel.softly(now, target, fastest);
+        if (level.isClientSide && !this.isVirtual()) {
+            this.differential.follow(rule);
+        } else {
             final boolean isSteered = this.isSteered();
             if (!isSteered) {
-                this.target = this.balance() * this.range.getValue() * sense(source);
-                if (!this.isSettling()) {
-                    this.differential = RingTravel.softly(this.differential, this.target, this.shaftTravel());
-                }
+                this.differential.aim(this.balance() * this.range.getValue() * sense(source));
             }
-            // (a computer moves the ring a little in every tick)
-            final double news = isSteered && level.getGameTime() % 10 != 0 ? 0.05 : 1.0e-3;
-            if (!level.isClientSide && (Double.isNaN(this.sentDifferential) || Math.abs(this.differential - this.sentDifferential) > news)) {
-                this.sentDifferential = this.differential;
-                this.setChanged();
+            final double before = this.differential.now();
+            if (this.differential.tick(!isSteered && !this.isSettling(), level.getGameTime(), rule)) {
                 this.sendData();
             }
+            if (this.differential.now() != before || isSteered) {
+                this.moved();
+            }
         }
-        this.drawnDifferential.tick(this.differential);
+        this.drawnDifferential.tick(this.differential.now());
         // the other rotor gets the other half of the differential
         if (source != null) {
-            source.setFollowerOffset(-this.differential / 2.0);
+            source.setFollowerOffset(-this.differential.now() / 2.0);
         }
     }
 
@@ -247,11 +248,11 @@ public class RepeaterRingBlockEntity extends InputRingBlockEntity {
      * @return pitch difference between the two rotors [deg]: this rotor gets half of it more, the other half less
      */
     public double getDifferentialDegrees() {
-        return this.differential;
+        return this.differential.now();
     }
 
     public double getTargetDegrees() {
-        return this.target;
+        return this.differential.target();
     }
 
     /**
@@ -262,12 +263,16 @@ public class RepeaterRingBlockEntity extends InputRingBlockEntity {
         if (level == null) {
             return null;
         }
+        final RingBlockEntity known = this.source.get(level);
+        if (known != null) {
+            return known;
+        }
         final Direction away = this.towardsRotor().getOpposite();
         for (int distance = 1; distance <= SEARCH; distance++) {
             final BlockEntity blockEntity = level.getBlockEntity(this.worldPosition.relative(away, distance));
             if (blockEntity instanceof final RingBlockEntity ring && ring.getAxis() == this.getAxis()) {
                 // two repeater rings between two rotors, back to back: each would repeat the other
-                return ring instanceof RepeaterRingBlockEntity && ring.towardsRotor() == away ? null : ring;
+                return ring instanceof RepeaterRingBlockEntity && ring.towardsRotor() == away ? null : this.remember(this.source, ring);
             }
         }
         return null;
@@ -280,12 +285,12 @@ public class RepeaterRingBlockEntity extends InputRingBlockEntity {
     }
 
     @Override
-    public double baseLift(final Vector3dc directionInBlockFrame, final float partialTicks) {
+    public RingPlane basePlane(final float partialTicks) {
         final RingBlockEntity source = this.findSource();
-        final double copied = source != null ? source.baseLift(directionInBlockFrame, partialTicks) : 0.0;
+        final RingPlane copied = source != null ? source.basePlane(partialTicks) : RingPlane.LEVEL;
         // the tie rods keep this ring parallel to its source; the differential moves the two apart
-        final double lift = copied + RING_ARM * Math.toRadians(this.drawnDifferential.at(this.differential, partialTicks) / 2.0);
-        return this.isMirrored() ? -lift : lift;
+        final RingPlane plane = copied.raised(this.drawnDifferential.at(this.differential.now(), partialTicks) / 2.0);
+        return this.isMirrored() ? plane.mirrored() : plane;
     }
 
     /**
@@ -316,7 +321,7 @@ public class RepeaterRingBlockEntity extends InputRingBlockEntity {
     @Override
     public SwashplateState basePitchState() {
         final RingBlockEntity source = this.findSource();
-        return (source != null ? source.basePitchState() : SwashplateState.NEUTRAL).plusCollective(this.differential / 2.0);
+        return (source != null ? source.basePitchState() : SwashplateState.NEUTRAL).plusCollective(this.differential.now() / 2.0);
     }
 
     @Override
@@ -340,11 +345,11 @@ public class RepeaterRingBlockEntity extends InputRingBlockEntity {
         final RotorBlockEntity other = source != null ? source.findBearing() : null;
         if (own != null && other != null && own.isAssembled() && other.isAssembled()) {
             tooltip.add(Component.literal("     ").append(Component.translatable(AeroSwashplate.MOD_ID + ".repeater.rotors",
-                    String.format(Locale.ROOT, "%+.0f", other.getRotorRpm()), String.format(Locale.ROOT, "%+.0f", own.getRotorRpm()))
+                    Figures.signed(other.getRotorRpm()), Figures.signed(own.getRotorRpm()))
                     .withStyle(ChatFormatting.GRAY)));
         }
         tooltip.add(Component.literal("     ").append(Component.translatable(AeroSwashplate.MOD_ID + ".repeater.differential",
-                format(this.differential), format(this.target)).withStyle(ChatFormatting.GRAY)));
+                Figures.degrees(this.differential.now()), Figures.degrees(this.differential.target())).withStyle(ChatFormatting.GRAY)));
         this.addInputsToTooltip(tooltip);
         this.addComputerToTooltip(tooltip);
         final int plusTurn = this.getPlusTurn();
@@ -361,16 +366,13 @@ public class RepeaterRingBlockEntity extends InputRingBlockEntity {
         return true;
     }
 
-    private static String format(final double degrees) {
-        return String.format(Locale.ROOT, "%.1f°", degrees);
-    }
-
     @Override
     protected void write(final CompoundTag tag, final HolderLookup.Provider registries, final boolean clientPacket) {
         super.write(tag, registries, clientPacket);
-        tag.putDouble("Differential", this.differential);
+        tag.putDouble("Differential", this.differential.now());
         if (clientPacket) {
-            tag.putDouble("Target", this.target);
+            tag.putDouble("Target", this.differential.target());
+            tag.putBoolean("Free", this.differential.free());
         }
     }
 
@@ -379,9 +381,11 @@ public class RepeaterRingBlockEntity extends InputRingBlockEntity {
         super.read(tag, registries, clientPacket);
         // (a differential saved by older versions included the trim of their yaw balance: it goes back to what the
         // signals ask for as soon as the shaft turns)
-        this.differential = tag.getDouble("Differential");
+        final double read = Saved.number(tag, "Differential", MOST_DEGREES);
         if (clientPacket) {
-            this.target = tag.getDouble("Target");
+            this.differential.told(read, Saved.number(tag, "Target", MOST_DEGREES), tag.getBoolean("Free"));
+        } else {
+            this.differential.set(read);
         }
     }
 }

@@ -49,6 +49,7 @@
   "block.aeroswashplate.rotor_mount_hub": "Ступица крепления винта",
   "block.aeroswashplate.link_connector": "Крепление шарнира",
   "item.aeroswashplate.link": "Шарнирная тяга",
+  "tag.block.aeroswashplate.blade_sails": "Паруса для лопастей винта",
   "aeroswashplate.link.first": "Первая точка выбрана. Теперь нажмите на крепление шарнира или кольцо автомата перекоса (не дальше %s блоков)",
   "aeroswashplate.link.done": "Тяга установлена, длина %s блока",
   "aeroswashplate.link.too_long": "Слишком длинно: %s блока, максимум %s",
@@ -58,7 +59,6 @@
   "aeroswashplate.link.exists": "Эти две точки уже соединены",
   "aeroswashplate.link.removed": "Тяга снята",
   "aeroswashplate.link.selected_tooltip": "Первая точка выбрана (Shift+ПКМ в воздух — сбросить)",
-  "aeroswashplate.ring.title": "Кольцо автомата перекоса:",
   "aeroswashplate.ring.links": "Тяг на кольце: %s",
   "aeroswashplate.input.side": "Вход, %s: %s",
   "aeroswashplate.input.none": "нет сигнала",
@@ -144,5 +144,16 @@
   "aeroswashplate.computer.preview": "Компьютер только считает: в его меню нужно «Применить тягу»",
   "aeroswashplate.computer.debug": "Компьютер в режиме отладки",
   "aeroswashplate.computer.no_craft": "Компьютер ждёт: аппарат не собран",
-  "aeroswashplate.computer.no_spin": "Компьютер ждёт: вал винта не вращается"
+  "aeroswashplate.computer.no_spin": "Компьютер ждёт: вал винта не вращается",
+  "aeroswashplate.notice.title": "Create Aeronautics: Swashplate",
+  "aeroswashplate.notice.intro": "Играть можно, но эти моды не связаны с винтами, кольцами и подшипниками Swashplate или связаны не полностью.",
+  "aeroswashplate.notice.version": "%1$s: стоит версия %2$s, нужна %3$s или новее.",
+  "aeroswashplate.notice.changed": "%1$s %2$s вышел позже этого мода и устроен иначе. Проверена версия %3$s.",
+  "aeroswashplate.notice.partly": "%1$s %2$s вышел позже этого мода, часть связи может не работать. Проверена версия %3$s.",
+  "aeroswashplate.notice.lost.create_flight_control": "Пока его компьютер не видит винты.",
+  "aeroswashplate.notice.lost.gadgetsngizmos": "Пока его контроллеры двигают блоки только по ступеням редстоуна, а графы их не видят.",
+  "aeroswashplate.notice.lost.computercraft": "Пока его компьютеры не видят эти блоки.",
+  "aeroswashplate.notice.get": "Скачать %s",
+  "aeroswashplate.notice.folder": "Папка с модами",
+  "aeroswashplate.notice.hide": "Больше не показывать"
 }

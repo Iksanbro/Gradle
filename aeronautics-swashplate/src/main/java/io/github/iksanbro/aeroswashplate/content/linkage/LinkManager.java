@@ -70,6 +70,14 @@ public final class LinkManager {
     }
 
     /**
+     * @return {@link #REACH} of a connector there: on a body that is bigger than the world everything is further away
+     */
+    public static double reachAt(final Level level, final BlockPos connector) {
+        final SubLevel body = Sable.HELPER.getContaining(level, connector);
+        return REACH * (body != null ? Math.max(1.0, body.logicalPose().scale().x()) : 1.0);
+    }
+
+    /**
      * @return whether a link from the connector can end there, see {@link #REACH}
      */
     static boolean isWithinReach(final LinkConnectorBlockEntity connector, final BlockEntity other) {
@@ -79,8 +87,7 @@ public final class LinkManager {
         }
         final BlockPos a = connector.getBlockPos();
         final BlockPos b = other.getBlockPos();
-        final SubLevel body = Sable.HELPER.getContaining(level, a);
-        final double reach = REACH * (body != null ? Math.max(1.0, body.logicalPose().scale().x()) : 1.0);
+        final double reach = reachAt(level, a);
         return toWorld(level, a, new Vector3d(a.getX() + 0.5, a.getY() + 0.5, a.getZ() + 0.5), false)
                 .distanceSquared(toWorld(level, b, new Vector3d(b.getX() + 0.5, b.getY() + 0.5, b.getZ() + 0.5), false)) <= reach * reach;
     }

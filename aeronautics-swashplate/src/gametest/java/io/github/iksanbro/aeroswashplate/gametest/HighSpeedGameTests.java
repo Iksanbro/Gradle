@@ -6,6 +6,7 @@ import com.simibubi.create.content.kinetics.base.RotatedPillarKineticBlock;
 import com.simibubi.create.content.kinetics.motor.CreativeMotorBlockEntity;
 import com.simibubi.create.content.contraptions.glue.SuperGlueEntity;
 import com.simibubi.create.foundation.blockEntity.behaviour.scrollValue.ScrollValueBehaviour;
+import dev.ryanhcode.sable.Sable;
 import dev.ryanhcode.sable.api.sublevel.SubLevelContainer;
 import dev.ryanhcode.sable.sublevel.ServerSubLevel;
 import dev.ryanhcode.sable.sublevel.SubLevel;
@@ -18,6 +19,7 @@ import io.github.iksanbro.aeroswashplate.AeroSwashplate;
 import io.github.iksanbro.aeroswashplate.content.linkage.LinkConnectorBlock;
 import io.github.iksanbro.aeroswashplate.content.linkage.LinkConnectorBlockEntity;
 import io.github.iksanbro.aeroswashplate.content.linkage.LinkManager;
+import io.github.iksanbro.aeroswashplate.content.linkage.LinkRegistry;
 import io.github.iksanbro.aeroswashplate.content.mount.BladeHinge;
 import io.github.iksanbro.aeroswashplate.content.mount.RotorMountBlockEntity;
 import io.github.iksanbro.aeroswashplate.content.mount.RotorMountHubBlockEntity;
@@ -122,6 +124,54 @@ public final class HighSpeedGameTests {
         level.setBlock(motorPos, AllBlocks.CREATIVE_MOTOR.getDefaultState().setValue(DirectionalKineticBlock.FACING, Direction.UP), 3);
         ((CreativeMotorBlockEntity) level.getBlockEntity(motorPos)).getBehaviour(ScrollValueBehaviour.TYPE).setValue(RPM);
         measure(helper, () -> level.getBlockEntity(mountPos) instanceof final RotorMountBlockEntity found ? found : null, "ground");
+    }
+
+    /**
+     * A blade that loses its link in flight stays at the pitch it has, on its bearing, whatever the ring and the other blades do then.
+     */
+    @GameTest(template = EMPTY, timeoutTicks = 600, batch = TOP_SPEED_BATCH)
+    public static void bladeThatLosesItsLinkKeepsItsPitch(final GameTestHelper helper) {
+        final ServerLevel level = helper.getLevel();
+        final BlockPos motorPos = helper.absolutePos(new BlockPos(4, 2, 4));
+        level.setBlock(motorPos, AllBlocks.CREATIVE_MOTOR.getDefaultState().setValue(DirectionalKineticBlock.FACING, Direction.UP), 3);
+        final BlockPos mountPos = buildRotor(helper, level, motorPos.above());
+        ((CreativeMotorBlockEntity) level.getBlockEntity(motorPos)).getBehaviour(ScrollValueBehaviour.TYPE).setValue(RPM);
+        final double[] before = {Double.NaN};
+        helper.runAtTickTime(SPIN_UP, () -> {
+            final RotorMountHubBlockEntity hub = hubOf(helper, mountPos);
+            final BladeHinge hinge = hub.getHinges().getFirst();
+            before[0] = Math.toDegrees(hub.measuredAngle(hinge));
+            helper.assertTrue(hinge.isDriven() && Math.abs(before[0]) > 3.0, "the raised ring should pitch the blade, it has " + before[0]);
+            for (final LinkConnectorBlockEntity connector : LinkRegistry.connectors(level)) {
+                final SubLevel body = Sable.HELPER.getContaining(connector);
+                if (body != null && body.getUniqueId().equals(hinge.blade())) {
+                    LinkManager.disconnect(connector, connector.getLinks().getFirst(), false);
+                }
+            }
+            level.setBlock(mountPos.below().north(), Blocks.AIR.defaultBlockState(), 3);
+        });
+        helper.runAtTickTime(SPIN_UP + 100, () -> {
+            final RotorMountHubBlockEntity hub = hubOf(helper, mountPos);
+            final SubLevelContainer container = SubLevelContainer.getContainer(level);
+            final SubLevel rotor = Sable.HELPER.getContaining(hub);
+            for (final BladeHinge hinge : hub.getHinges()) {
+                final boolean loose = hinge == hub.getHinges().getFirst();
+                final double now = Math.toDegrees(hub.measuredAngle(hinge));
+                final double gap = rotor.logicalPose().transformPosition(hinge.rotorAnchor())
+                        .distance(container.getSubLevel(hinge.blade()).logicalPose().transformPosition(hinge.bladeAnchor()));
+                final String info = String.format(Locale.ROOT, "%s blade: %.2f° before, %.2f° now, %.4f from its bearing",
+                        loose ? "loose" : "linked", before[0], now, gap);
+                AeroSwashplate.LOGGER.info("[gametest] top speed: {}", info);
+                helper.assertTrue(hinge.isDriven() != loose && Math.abs(now - (loose ? before[0] : 0.0)) < 0.5 && gap < 0.05, info);
+            }
+            helper.succeed();
+        });
+    }
+
+    private static RotorMountHubBlockEntity hubOf(final GameTestHelper helper, final BlockPos mountPos) {
+        final RotorMountHubBlockEntity hub = helper.getLevel().getBlockEntity(mountPos) instanceof final RotorMountBlockEntity mount ? mount.getHub() : null;
+        helper.assertTrue(hub != null && hub.getHinges().size() == 4, "the mount should be assembled");
+        return hub;
     }
 
     /**

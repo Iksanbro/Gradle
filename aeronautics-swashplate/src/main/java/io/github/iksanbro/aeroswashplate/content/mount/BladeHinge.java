@@ -1,9 +1,11 @@
 package io.github.iksanbro.aeroswashplate.content.mount;
 
-import dev.ryanhcode.sable.api.physics.constraint.PhysicsConstraintHandle;
+import dev.ryanhcode.sable.sublevel.ServerSubLevel;
 import io.github.iksanbro.aeroswashplate.content.linkage.Link;
 import io.github.iksanbro.aeroswashplate.content.linkage.LinkConnectorBlockEntity;
+import io.github.iksanbro.aeroswashplate.content.swashplate.RingBlockEntity;
 import io.github.iksanbro.aeroswashplate.foundation.CopyMap;
+import io.github.iksanbro.aeroswashplate.foundation.Saved;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.nbt.CompoundTag;
@@ -35,13 +37,10 @@ public final class BladeHinge {
     final BlockPos bladeHome;
 
     // runtime
-    @Nullable PhysicsConstraintHandle handle;
     /**
-     * A constraint that locks nothing between the blade and the craft the rotor is mounted on: it only keeps the two
-     * from touching (the blocks next to a ring that feed it redstone sit right under the blades)
+     * The blade, {@code null} while it is not loaded
      */
-    @Nullable PhysicsConstraintHandle craftHandle;
-    @Nullable UUID craft;
+    @Nullable ServerSubLevel body;
     double angle;
     @Nullable LinkConnectorBlockEntity driver;
     @Nullable Link driverLink;
@@ -51,9 +50,13 @@ public final class BladeHinge {
     @Nullable BlockEntity driverEnd;
     boolean driven;
     /**
-     * Angle the blade was carried at in the last physics step [rad], NaN when not carried by its link
+     * The ring on the shaft of this rotor the link ends on, if it does, as it was looked at in the tick {@link #linkTime}: where the blade is
+     * on it, at rotor twist 0 [rad], and whether it pitches up (1) or down (-1) when the ring rises there
      */
-    double heldAngle = Double.NaN;
+    @Nullable RingBlockEntity ring;
+    double azimuth;
+    double sense;
+    long linkTime = Long.MIN_VALUE;
     /**
      * +1 if the connector that drives the blade sits on its leading edge (raising the ring raises the pitch), -1 on its
      * trailing edge, 0 if unknown (not turning, or no link)
@@ -103,6 +106,13 @@ public final class BladeHinge {
     }
 
     /**
+     * @return the link that holds the blade, if there is one
+     */
+    @Nullable Link link() {
+        return this.driver != null && !this.driver.isRemoved() && this.driverLink != null ? this.driver.link(this.driverLink.linkId()) : null;
+    }
+
+    /**
      * @return the angle the link holds the blade at [rad], right-handed about the side normal
      */
     public double angle() {
@@ -120,41 +130,57 @@ public final class BladeHinge {
         return this.edge;
     }
 
-    void removeHandle() {
-        if (this.handle != null) {
-            if (this.handle.isValid()) {
-                this.handle.remove();
-            }
-            this.handle = null;
-        }
-        this.removeCraftHandle();
+    /**
+     * @return the blade, if it is loaded
+     */
+    @Nullable ServerSubLevel body() {
+        return this.body != null && !this.body.isRemoved() ? this.body : null;
     }
 
-    void removeCraftHandle() {
-        if (this.craftHandle != null) {
-            if (this.craftHandle.isValid()) {
-                this.craftHandle.remove();
-            }
-            this.craftHandle = null;
-        }
-        this.craft = null;
+    /**
+     * @return whether the block this hinge holds can be one of that blade. (Broken data would throw the blade out of the world.)
+     */
+    boolean fits(final ServerSubLevel blade) {
+        return blade.getPlot().contains(this.bladeHome.getX(), this.bladeHome.getZ()) && !blade.getLevel().isOutsideBuildHeight(this.bladeHome);
     }
 
-    CompoundTag save() {
+    /**
+     * @param toClients whether it is for the clients. They save it too: the schematic and quill of Create copies a craft as the game of the
+     *                  player knows it. (Where the anchors are, they find out from the blocks.)
+     */
+    CompoundTag save(final boolean toClients) {
         final CompoundTag tag = new CompoundTag();
         tag.putString("Side", this.side.getSerializedName());
         tag.putUUID("Blade", this.blade);
-        tag.putDouble("RX", this.rotorAnchor.x);
-        tag.putDouble("RY", this.rotorAnchor.y);
-        tag.putDouble("RZ", this.rotorAnchor.z);
-        tag.putDouble("BX", this.bladeAnchor.x);
-        tag.putDouble("BY", this.bladeAnchor.y);
-        tag.putDouble("BZ", this.bladeAnchor.z);
         tag.put("Home", NbtUtils.writeBlockPos(this.bladeHome));
+        if (!toClients) {
+            tag.putDouble("RX", this.rotorAnchor.x);
+            tag.putDouble("RY", this.rotorAnchor.y);
+            tag.putDouble("RZ", this.rotorAnchor.z);
+            tag.putDouble("BX", this.bladeAnchor.x);
+            tag.putDouble("BY", this.bladeAnchor.y);
+            tag.putDouble("BZ", this.bladeAnchor.z);
+        }
         tag.putDouble("Angle", this.angle);
         tag.putBoolean("Driven", this.driven);
         tag.putByte("Edge", this.edge);
         return tag;
+    }
+
+    /**
+     * What the players can see of a blade
+     */
+    record Shown(UUID blade, double angle, boolean driven, byte edge) {
+        /**
+         * @param most angle nobody misses [rad]
+         */
+        boolean isLike(final BladeHinge hinge, final double most) {
+            return this.blade.equals(hinge.blade) && this.driven == hinge.driven && this.edge == hinge.edge && Math.abs(this.angle - hinge.angle) <= most;
+        }
+    }
+
+    Shown shown() {
+        return new Shown(this.blade, this.angle, this.driven, this.edge);
     }
 
     /**
@@ -166,7 +192,7 @@ public final class BladeHinge {
             return null;
         }
         final BladeHinge hinge = new BladeHinge(side, tag.getUUID("Blade"), hub, NbtUtils.readBlockPos(tag, "Home").orElse(BlockPos.ZERO));
-        hinge.angle = tag.getDouble("Angle");
+        hinge.angle = Saved.number(tag, "Angle", Math.PI / 2.0);
         hinge.driven = tag.getBoolean("Driven");
         hinge.edge = tag.getByte("Edge");
         return hinge;

@@ -316,9 +316,17 @@ public final class FlightGameTests {
                 }
             }
         }
+        // what is put next to the field has to be in chunks that are awake, or Sable puts it away at once
+        if (around != null) {
+            around.release();
+        }
+        around = new KeptChunks(level);
+        around.keep(new ChunkPos(BlockPos.containing(field.getCenter())));
         // (the links of connectors that went just now, too)
         Dropped.begin(level);
     }
+
+    private static @Nullable KeptChunks around;
 
     static final class Flight {
         final Helicopter heli;

@@ -22,10 +22,45 @@ public final class MovingBlocks {
      * A move takes place within one tick: an older mark was left by a move that never cleared its old place
      */
     private static final long MAX_AGE = 2;
-    private static final Map<Level, Map<BlockPos, Long>> MOVING = Collections.synchronizedMap(new WeakHashMap<>());
+    private static final Map<Level, Marks> MOVING = Collections.synchronizedMap(new WeakHashMap<>());
     private static Rotation turn = Rotation.NONE;
 
     private MovingBlocks() {
+    }
+
+    /**
+     * The places of a level that blocks leave and those they arrive at, and when they were marked.
+     */
+    private static final class Marks {
+        private final Map<BlockPos, Long> leaving = new HashMap<>();
+        private final Map<BlockPos, Long> arriving = new HashMap<>();
+        private long last;
+
+        synchronized void put(final boolean leaves, final BlockPos pos, final long now) {
+            if (now != this.last) {
+                // the marks that nobody has used up go with the next ones
+                this.last = now;
+                this.leaving.values().removeIf(time -> !isFresh(time, now));
+                this.arriving.values().removeIf(time -> !isFresh(time, now));
+            }
+            (leaves ? this.leaving : this.arriving).put(pos.immutable(), now);
+        }
+
+        synchronized boolean isMarked(final BlockPos pos, final boolean onlyLeaving, final long now) {
+            return isFresh(this.leaving.get(pos), now) || !onlyLeaving && isFresh(this.arriving.get(pos), now);
+        }
+
+        synchronized boolean take(final BlockPos pos, final long now) {
+            return isFresh(this.leaving.remove(pos), now);
+        }
+
+        synchronized int size() {
+            return this.leaving.size() + this.arriving.size();
+        }
+
+        private static boolean isFresh(final Long time, final long now) {
+            return time != null && now - time <= MAX_AGE;
+        }
     }
 
     /**
@@ -43,35 +78,52 @@ public final class MovingBlocks {
         return turn;
     }
 
-    public static void start(final Level level, final BlockPos pos) {
-        MOVING.computeIfAbsent(level, l -> Collections.synchronizedMap(new HashMap<>())).put(pos.immutable(), level.getGameTime());
+    /**
+     * Marks the old place of a block that is moved.
+     */
+    public static void leaving(final Level level, final BlockPos pos) {
+        MOVING.computeIfAbsent(level, l -> new Marks()).put(true, pos, level.getGameTime());
     }
 
     /**
-     * Marks the new place of a moving block, which may arrive before its neighbours. It is not used up, it expires.
+     * Marks its new place, where it may arrive before its neighbours. That mark is not used up, it expires.
      */
     public static void arriving(final Level level, final BlockPos pos) {
-        start(level, pos);
+        MOVING.computeIfAbsent(level, l -> new Marks()).put(false, pos, level.getGameTime());
     }
 
     /**
-     * @return whether the block at {@code pos} is being moved away right now
+     * @return whether the block at {@code pos} is being moved away or has just arrived there
      */
     public static boolean isMoving(final LevelAccessor level, final BlockPos pos) {
-        if (!(level instanceof final Level real)) {
-            return false;
-        }
-        final Map<BlockPos, Long> moving = MOVING.get(real);
-        final Long time = moving != null ? moving.get(pos) : null;
-        return time != null && real.getGameTime() - time <= MAX_AGE;
+        return level instanceof final Level real && isMarked(real, pos, false);
+    }
+
+    /**
+     * @return whether the block at {@code pos} is being moved away
+     */
+    public static boolean isLeaving(final Level level, final BlockPos pos) {
+        return isMarked(level, pos, true);
+    }
+
+    private static boolean isMarked(final Level level, final BlockPos pos, final boolean onlyLeaving) {
+        final Marks marks = MOVING.get(level);
+        return marks != null && marks.isMarked(pos, onlyLeaving, level.getGameTime());
     }
 
     /**
      * @return whether the block at {@code pos} is being moved away; the mark is used up
      */
     public static boolean consume(final Level level, final BlockPos pos) {
-        final Map<BlockPos, Long> moving = MOVING.get(level);
-        final Long time = moving != null ? moving.remove(pos) : null;
-        return time != null && level.getGameTime() - time <= MAX_AGE;
+        final Marks marks = MOVING.get(level);
+        return marks != null && marks.take(pos, level.getGameTime());
+    }
+
+    /**
+     * @return how many places of a level are marked
+     */
+    public static int marked(final Level level) {
+        final Marks marks = MOVING.get(level);
+        return marks != null ? marks.size() : 0;
     }
 }

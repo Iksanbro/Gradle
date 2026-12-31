@@ -58,7 +58,7 @@ public final class FrequencySlots {
 
     public static void onRightClickBlock(final PlayerInteractEvent.RightClickBlock event) {
         final Player player = event.getEntity();
-        if (player.isShiftKeyDown() || player.isSpectator()) {
+        if (player.isShiftKeyDown() || player.isSpectator() || !player.mayBuild()) {
             return;
         }
         final ItemStack held = player.getItemInHand(event.getHand());

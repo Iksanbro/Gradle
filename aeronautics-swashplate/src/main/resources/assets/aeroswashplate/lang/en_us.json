@@ -49,6 +49,7 @@
   "block.aeroswashplate.rotor_mount_hub": "Rotor Mount Hub",
   "block.aeroswashplate.link_connector": "Pitch Link Connector",
   "item.aeroswashplate.link": "Pitch Link",
+  "tag.block.aeroswashplate.blade_sails": "Rotor Blade Sails",
   "aeroswashplate.link.first": "First point selected. Now click a connector or a swashplate ring (up to %s blocks away)",
   "aeroswashplate.link.done": "Pitch link made, %s blocks long",
   "aeroswashplate.link.too_long": "Too long: %s blocks, at most %s",
@@ -58,7 +59,6 @@
   "aeroswashplate.link.exists": "These two points are already linked",
   "aeroswashplate.link.removed": "Pitch link removed",
   "aeroswashplate.link.selected_tooltip": "First point selected (sneak-click in the air to clear)",
-  "aeroswashplate.ring.title": "Swashplate ring:",
   "aeroswashplate.ring.links": "Pitch links on the ring: %s",
   "aeroswashplate.input.side": "Input %s: %s",
   "aeroswashplate.input.none": "no signal",
@@ -144,5 +144,16 @@
   "aeroswashplate.computer.preview": "The computer only calculates: its menu has to say \"Apply Thrust\"",
   "aeroswashplate.computer.debug": "The computer is in debug mode",
   "aeroswashplate.computer.no_craft": "The computer waits: the craft is not assembled",
-  "aeroswashplate.computer.no_spin": "The computer waits: the shaft of the rotor does not turn"
+  "aeroswashplate.computer.no_spin": "The computer waits: the shaft of the rotor does not turn",
+  "aeroswashplate.notice.title": "Create Aeronautics: Swashplate",
+  "aeroswashplate.notice.intro": "You can play, but these mods are not connected to the rotors, rings and bearings of Swashplate, or not completely.",
+  "aeroswashplate.notice.version": "%1$s: version %2$s is installed, %3$s or later is needed.",
+  "aeroswashplate.notice.changed": "%1$s %2$s came out after this mod and works differently. Known to work: %3$s.",
+  "aeroswashplate.notice.partly": "%1$s %2$s came out after this mod, some of the connection may not work. Known to work: %3$s.",
+  "aeroswashplate.notice.lost.create_flight_control": "Until then its computer does not see any rotors.",
+  "aeroswashplate.notice.lost.gadgetsngizmos": "Until then its controllers only move the blocks in steps of redstone, and its graphs do not see them.",
+  "aeroswashplate.notice.lost.computercraft": "Until then its computers do not see the blocks.",
+  "aeroswashplate.notice.get": "Download %s",
+  "aeroswashplate.notice.folder": "Open mods folder",
+  "aeroswashplate.notice.hide": "Do not show this again"
 }

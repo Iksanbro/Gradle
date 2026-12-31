@@ -109,7 +109,9 @@ public final class BladeCollisionGameTests {
                     costs[0], slowest[0], block.getBlock(), costs[1], slowest[1]);
             AeroSwashplate.LOGGER.info("[gametest] blades {}", seen);
             helper.assertTrue(slowest[0] > 90.0 && slowest[1] > 0.97 * slowest[0], "the rotor should turn on as before, " + seen);
-            helper.assertTrue(costs[1].soundsPerSecond() < 5.0, "nothing should be hit, " + seen);
+            // (the beacons of other tests are heard, too)
+            final long hits = costs[1].soundsNear(helper.absolutePos(hub), length + 3.0);
+            helper.assertTrue(hits == 0, "nothing should be hit, " + hits + " sounds: " + costs[1].heard + ", " + seen);
             helper.assertTrue(count(helper, hub, length, block) == walls[0], "no block should be broken, " + seen);
             helper.succeed();
         });
@@ -373,7 +375,8 @@ public final class BladeCollisionGameTests {
         helper.runAtTickTime(310, () -> {
             costs[1] = Cost.take();
             AeroSwashplate.LOGGER.info("[gametest] blades of a helicopter on its back: with the motor on {}; {}; at {}", costs[1], watch[0], heli.position());
-            helper.assertTrue(costs[1].soundsPerSecond() < 5.0, "rotors in the ground should not hit it, " + costs[1]);
+            final long hits = costs[1].soundsNear(helper.absolutePos(new BlockPos(12, 2, 12)), 24.0);
+            helper.assertTrue(hits < 20, "rotors in the ground should not hit it, " + hits + " sounds: " + costs[1].heard);
             final double moved = heli.position().distance(rest[0]);
             helper.assertTrue(moved < 0.25, "the craft should stay where it lies, it moved " + moved);
             for (final RotorMountBlockEntity mount : heli.mounts) {

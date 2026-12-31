@@ -83,7 +83,7 @@ public final class LinkInteractions {
     }
 
     private static boolean isWrenching(final Player player) {
-        return player.isShiftKeyDown() && AllItems.WRENCH.isIn(player.getMainHandItem());
+        return player.isShiftKeyDown() && player.mayBuild() && !player.isSpectator() && AllItems.WRENCH.isIn(player.getMainHandItem());
     }
 
     /**

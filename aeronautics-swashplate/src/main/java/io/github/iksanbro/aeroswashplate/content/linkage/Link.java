@@ -10,13 +10,17 @@ import java.util.UUID;
  *
  * @param linkId shared by the two records of the same link
  * @param other  the far end
- * @param length rest length [blocks]
+ * @param length rest length [blocks]; NaN if the data were broken, until it is measured again
  * @param owner  whether this record owns the link
  * @param geometry the ring geometry the length was measured with: links to rings made before the rings got their
  *                 casing on one end (1) are fitted to the new joint once
  */
 public record Link(UUID linkId, LinkEnd other, double length, boolean owner, int geometry) {
     public static final int GEOMETRY = 2;
+    /**
+     * No link is longer, on a scaled craft either [blocks]
+     */
+    private static final double LONGEST = 1000.0;
 
     public Link(final UUID linkId, final LinkEnd other, final double length, final boolean owner) {
         this(linkId, other, length, owner, GEOMETRY);
@@ -41,8 +45,9 @@ public record Link(UUID linkId, LinkEnd other, double length, boolean owner, int
     }
 
     public static Link load(final CompoundTag tag) {
+        final double length = tag.getDouble("Length");
         return new Link(tag.hasUUID("LinkId") ? tag.getUUID("LinkId") : UUID.randomUUID(),
-                LinkEnd.load(tag.getCompound("Other")), tag.getDouble("Length"), tag.getBoolean("Owner"),
+                LinkEnd.load(tag.getCompound("Other")), length > 0.0 && length < LONGEST ? length : Double.NaN, tag.getBoolean("Owner"),
                 tag.contains("Geometry") ? tag.getInt("Geometry") : 1);
     }
 }

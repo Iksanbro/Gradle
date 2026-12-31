@@ -4,6 +4,7 @@ import org.joml.Vector3d;
 import org.joml.Vector3dc;
 import org.junit.jupiter.api.Test;
 
+import java.util.Random;
 import java.util.function.DoubleUnaryOperator;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -39,6 +40,76 @@ class BladeElementModelTest {
         final BladeElementModel.Result result = new BladeElementModel.Result();
         BladeElementModel.compute(new Vector3d(2, 0, 0), normal, HUB, UP, velocity, 1.0, PARAMS, result);
         return result;
+    }
+
+    /**
+     * The same with flapping and with air that streams through the disk, see {@link BladeElementModel#throughFlow}
+     */
+    private static void compute(final Vector3dc normal, final Vector3dc velocity, final double flap, final double throughFlow,
+                                final BladeElementModel.Result out) {
+        final BladeElementModel.Element element = new BladeElementModel.Element();
+        element.place(new Vector3d(2, 0, 0), normal, HUB, UP);
+        BladeElementModel.compute(element, UP, velocity, flap, throughFlow, 1.0, PARAMS, out);
+    }
+
+    /**
+     * Sails that stand anyhow on rotors that point anywhere, against the forces worked out straight from the vectors.
+     */
+    @Test
+    void theForceIsTheSameWhicheverWayARotorPoints() {
+        final Random random = new Random(7);
+        final BladeElementModel.Element element = new BladeElementModel.Element();
+        final BladeElementModel.Result result = new BladeElementModel.Result();
+        int working = 0;
+        for (int i = 0; i < 20_000; i++) {
+            final Vector3d axis = anywhere(random, 1.0).normalize();
+            final Vector3d hub = anywhere(random, 1000.0);
+            final Vector3d position = new Vector3d(hub).add(anywhere(random, 5.0));
+            final Vector3d normal = anywhere(random, 1.0).normalize();
+            final Vector3d velocity = anywhere(random, 40.0);
+            final double flap = 0.3 * random.nextGaussian();
+            final double throughFlow = 0.2 * random.nextGaussian();
+            element.place(position, normal, hub, axis);
+
+            final Vector3d radial = new Vector3d(position).sub(hub);
+            final double height = radial.dot(axis);
+            assertEquals(height, element.height(), 1.0e-9);
+            radial.fma(-height, axis);
+            final double radius = radial.length();
+            assertEquals(radius, element.radius(), 1.0e-9);
+            final boolean moves = BladeElementModel.compute(element, axis, velocity, flap, throughFlow, 0.7, PARAMS, result);
+
+            radial.div(radius);
+            final Vector3d plate = new Vector3d(normal).fma(-normal.dot(radial), radial);
+            assertEquals(radius >= BladeElementModel.MIN_RADIUS && plate.length() >= 0.25, moves);
+            if (!moves) {
+                continue;
+            }
+            working++;
+            final Vector3d motion = axis.cross(radial, new Vector3d());
+            motion.mul(Math.signum(velocity.dot(motion)));
+            plate.normalize().mul(plate.dot(axis) < 0.0 ? -1.0 : 1.0);
+            final double pitch = Math.atan2(-plate.dot(motion), plate.dot(axis));
+            assertEquals(pitch, result.pitch, 1.0e-9);
+
+            final double ahead = velocity.dot(motion);
+            final double up = velocity.dot(axis);
+            final double speed = Math.hypot(ahead, up);
+            final double alpha = pitch - flap - Math.atan2(up, ahead);
+            final double scale = PARAMS.liftPerSpeed() * PARAMS.normalisation() * speed * 0.7;
+            final double follows = 1.0 - BladeElementModel.stall(Math.abs(alpha - Math.PI * Math.rint(alpha / Math.PI)));
+            final double lift = scale * (BladeElementModel.lift(alpha) + follows * throughFlow);
+            final double drag = scale * BladeElementModel.drag(alpha, PARAMS);
+            // lift is square to the way of the sail through the air, drag against it
+            final Vector3d force = new Vector3d(motion).mul((-lift * up - drag * ahead) / speed).fma((lift * ahead - drag * up) / speed, axis);
+            assertEquals(0.0, force.distance(result.force), 1.0e-6 * (1.0 + force.length()));
+            assertEquals(force.dot(axis), result.thrust, 1.0e-6 * (1.0 + force.length()));
+        }
+        assertTrue(working > 15_000);
+    }
+
+    private static Vector3d anywhere(final Random random, final double size) {
+        return new Vector3d(random.nextDouble() - 0.5, random.nextDouble() - 0.5, random.nextDouble() - 0.5).mul(2.0 * size);
     }
 
     @Test
@@ -206,8 +277,8 @@ class BladeElementModelTest {
 
     private static BladeElementModel.Result inStream(final double pitchDeg, final double along, final double windmill) {
         final BladeElementModel.Result result = new BladeElementModel.Result();
-        BladeElementModel.compute(new Vector3d(2, 0, 0), pitchedNormal(pitchDeg), HUB, UP, spinVelocity(10, 2), 0.0,
-                BladeElementModel.throughFlow(Math.toRadians(pitchDeg), along, 20.0, windmill), 1.0, PARAMS, result);
+        compute(pitchedNormal(pitchDeg), spinVelocity(10, 2), 0.0,
+                BladeElementModel.throughFlow(Math.toRadians(pitchDeg), along, 20.0, windmill), result);
         return result;
     }
 
@@ -443,8 +514,8 @@ class BladeElementModelTest {
     void theStreamLeavesPaddlesAlone() {
         final BladeElementModel.Result still = inStream(85, 0);
         final BladeElementModel.Result streamed = new BladeElementModel.Result();
-        BladeElementModel.compute(new Vector3d(2, 0, 0), pitchedNormal(85), HUB, UP, spinVelocity(10, 2), 0.0,
-                BladeElementModel.throughFlow(Math.toRadians(20), -10.0, 20.0, 1.0), 1.0, PARAMS, streamed);
+        compute(pitchedNormal(85), spinVelocity(10, 2), 0.0,
+                BladeElementModel.throughFlow(Math.toRadians(20), -10.0, 20.0, 1.0), streamed);
         assertEquals(0.0, still.force.distance(streamed.force), 1e-9);
     }
 
@@ -513,8 +584,7 @@ class BladeElementModelTest {
         final Vector3d velocity = spinVelocity(10, 2);
         final BladeElementModel.Result flat = eval(pitchedNormal(0), velocity);
         final BladeElementModel.Result pitched = new BladeElementModel.Result();
-        BladeElementModel.compute(new Vector3d(2, 0, 0), pitchedNormal(6), HUB, UP, velocity,
-                Math.toRadians(6), 0.0, 1.0, PARAMS, pitched);
+        compute(pitchedNormal(6), velocity, Math.toRadians(6), 0.0, pitched);
 
         // the pitch is still reported, but a blade that flapped up by its extra pitch lifts like a flat one
         assertEquals(Math.toRadians(6), pitched.pitch, 1e-9);

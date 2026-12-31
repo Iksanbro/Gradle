@@ -23,8 +23,10 @@ import io.github.iksanbro.aeroswashplate.content.rotor.RotorBlockEntity;
 import io.github.iksanbro.aeroswashplate.foundation.Blueprints;
 import io.github.iksanbro.aeroswashplate.foundation.CopyMap;
 import io.github.iksanbro.aeroswashplate.foundation.EarlyTicks;
+import io.github.iksanbro.aeroswashplate.foundation.Found;
 import io.github.iksanbro.aeroswashplate.foundation.FrequencyInputs;
 import io.github.iksanbro.aeroswashplate.foundation.MastTurn;
+import io.github.iksanbro.aeroswashplate.foundation.Saved;
 import net.minecraft.ChatFormatting;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
@@ -42,8 +44,10 @@ import org.joml.Quaterniondc;
 import org.joml.Vector3d;
 import org.joml.Vector3dc;
 
+import java.util.EnumMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.UUID;
 
 /**
@@ -63,6 +67,11 @@ public abstract class RingBlockEntity extends SplitShaftBlockEntity implements L
     public static final double RING_ARM = 0.5;
 
     /**
+     * No ring ever stands further than this from where it was built [deg of pitch]
+     */
+    protected static final double MOST_DEGREES = 90.0;
+
+    /**
      * Pitch a ring moved by its shaft can move at most per game tick and per RPM of the shaft [deg]
      */
     private static final double TRAVEL_PER_RPM = 1.0 / 16.0;
@@ -80,8 +89,17 @@ public abstract class RingBlockEntity extends SplitShaftBlockEntity implements L
      * How fast a flight computer moves a ring [deg/s]
      */
     private static final double STEERED_SPEED = 50.0;
+    /**
+     * The side faces of a ring, for each axis
+     */
+    private static final Map<Direction.Axis, List<Direction>> SIDES = new EnumMap<>(Map.of(
+            Direction.Axis.X, List.of(Direction.DOWN, Direction.UP, Direction.NORTH, Direction.SOUTH),
+            Direction.Axis.Y, List.of(Direction.NORTH, Direction.SOUTH, Direction.WEST, Direction.EAST),
+            Direction.Axis.Z, List.of(Direction.DOWN, Direction.UP, Direction.WEST, Direction.EAST)));
+
     private int settleTicks;
     private final EarlyTicks earlyTicks = new EarlyTicks();
+    private final Found<RotorBlockEntity> bearing = new Found<>();
 
     private UUID ringId = UUID.randomUUID();
     private double followerOffset;
@@ -191,7 +209,7 @@ public abstract class RingBlockEntity extends SplitShaftBlockEntity implements L
      * @return how far the shaft can move this ring in a tick, as pitch [deg]: not at all while it stands
      */
     protected double shaftTravel() {
-        return Math.abs(this.getSpeed()) * TRAVEL_PER_RPM;
+        return Math.abs(Saved.sound(this.getSpeed(), Float.MAX_VALUE)) * TRAVEL_PER_RPM;
     }
 
     public Direction.Axis getAxis() {
@@ -203,8 +221,11 @@ public abstract class RingBlockEntity extends SplitShaftBlockEntity implements L
      * The side faces, in a fixed order (the ones around the axis)
      */
     public List<Direction> sides() {
-        final Direction.Axis axis = this.getAxis();
-        return java.util.Arrays.stream(Direction.values()).filter(d -> d.getAxis() != axis).toList();
+        return sidesOf(this.getAxis());
+    }
+
+    static List<Direction> sidesOf(final Direction.Axis axis) {
+        return SIDES.get(axis);
     }
 
     // ------------------------------------------------------------------------------------------------------------
@@ -262,6 +283,15 @@ public abstract class RingBlockEntity extends SplitShaftBlockEntity implements L
                 this.computerLink.link(this.worldPosition, null);
                 computers.forget(this.level, computer, this.worldPosition);
             }
+        }
+    }
+
+    /**
+     * The ring is not where it was: its chunk has to be saved. (No block next to it has to know, unlike with {@link #setChanged}.)
+     */
+    protected final void moved() {
+        if (this.level != null) {
+            this.level.blockEntityChanged(this.worldPosition);
         }
     }
 
@@ -462,19 +492,32 @@ public abstract class RingBlockEntity extends SplitShaftBlockEntity implements L
         if (level == null) {
             return null;
         }
+        final RotorBlockEntity known = this.bearing.get(level);
+        if (known != null) {
+            return known;
+        }
         for (int distance = 1; distance <= 2; distance++) {
             for (final Direction.AxisDirection sign : Direction.AxisDirection.values()) {
                 final Direction towards = Direction.fromAxisAndDirection(this.getAxis(), sign);
                 final BlockEntity blockEntity = level.getBlockEntity(this.worldPosition.relative(towards, distance));
-                if (blockEntity instanceof final RotorBlockEntity bearing) {
-                    final RingStack rings = bearing.getRings();
+                if (blockEntity instanceof final RotorBlockEntity found) {
+                    final RingStack rings = found.getRings();
                     if (rings != null && rings.contains(this)) {
-                        return bearing;
+                        return this.remember(this.bearing, found);
                     }
                 }
             }
         }
         return null;
+    }
+
+    /**
+     * Keeps for the rest of the tick what was found around this ring. (In a Ponder scene the blocks change while the time stands still.)
+     *
+     * @return the same
+     */
+    protected final <T extends BlockEntity> T remember(final Found<T> where, final T found) {
+        return this.level == null || this.isVirtual() ? found : where.keep(this.level, found);
     }
 
     /**
@@ -572,11 +615,14 @@ public abstract class RingBlockEntity extends SplitShaftBlockEntity implements L
      * Unit direction in the ring plane at an angle about the positive axis, in the block frame.
      */
     public Vector3d ringDirection(final double angle) {
-        final Direction.Axis axis = this.getAxis();
-        final Vector3d u = axis == Direction.Axis.Y ? new Vector3d(1, 0, 0) : new Vector3d(0, 1, 0);
-        final Direction positive = Direction.fromAxisAndDirection(axis, Direction.AxisDirection.POSITIVE);
-        final Vector3d v = new Vector3d(positive.getStepX(), positive.getStepY(), positive.getStepZ()).cross(u);
-        return u.mul(Math.cos(angle)).fma(Math.sin(angle), v);
+        final double cos = Math.cos(angle);
+        final double sin = Math.sin(angle);
+        // (from the x axis for an upright shaft and from the y axis for the others, right-handed)
+        return switch (this.getAxis()) {
+            case X -> new Vector3d(0.0, cos, sin);
+            case Y -> new Vector3d(cos, 0.0, -sin);
+            case Z -> new Vector3d(-sin, cos, 0.0);
+        };
     }
 
     /**
@@ -585,30 +631,26 @@ public abstract class RingBlockEntity extends SplitShaftBlockEntity implements L
     public abstract @Nullable SwashplateBlockEntity tiltRing();
 
     /**
-     * How far the ring is moved towards the rotor at a direction (negative: away from the rotor) [blocks], without
-     * the offset a repeater ring puts on it
-     */
-    public final double baseLift(final Vector3dc directionInBlockFrame) {
-        return this.baseLift(directionInBlockFrame, 1.0f);
-    }
-
-    /**
+     * How the ring stands, without the offset a repeater ring puts on it.
+     *
      * @param partialTicks 1 for where the ring is, less for a frame between the last tick and this one
      */
-    public abstract double baseLift(Vector3dc directionInBlockFrame, float partialTicks);
+    public abstract RingPlane basePlane(float partialTicks);
+
+    /**
+     * How the ring stands.
+     *
+     * @param partialTicks 1 for where the ring is, less for a frame between the last tick and this one
+     */
+    public final RingPlane plane(final float partialTicks) {
+        return this.basePlane(partialTicks).raised(this.getFollowerOffset(partialTicks));
+    }
 
     /**
      * How far the ring is moved towards the rotor at a direction (negative: away from the rotor) [blocks]
      */
     public final double ringLift(final Vector3dc directionInBlockFrame) {
-        return this.ringLift(directionInBlockFrame, 1.0f);
-    }
-
-    /**
-     * @param partialTicks 1 for where the ring is, less for a frame between the last tick and this one
-     */
-    public final double ringLift(final Vector3dc directionInBlockFrame, final float partialTicks) {
-        return this.baseLift(directionInBlockFrame, partialTicks) + RING_ARM * Math.toRadians(this.getFollowerOffset(partialTicks));
+        return this.plane(1.0f).at(directionInBlockFrame);
     }
 
     /**
@@ -618,19 +660,10 @@ public abstract class RingBlockEntity extends SplitShaftBlockEntity implements L
 
     /**
      * @return the pitch this ring asks of the blades of its rotor. The blades get it through their links, from how the ring
-     * stands ({@link #liftAt}).
+     * stands ({@link #plane}): a link gives its blade {@code lift / RING_ARM} radians of pitch.
      */
     public final SwashplateState pitchState() {
         return basePitchState().plusCollective(this.getFollowerOffset());
-    }
-
-    /**
-     * @param angle where on the turning ring [rad], measured about the positive axis of this block at rotor twist 0
-     * @return how far the ring is moved towards the rotor there, as the rotor stands now [blocks]: a link that ends
-     * there gives its blade {@code lift / RING_ARM} radians of pitch
-     */
-    public double liftAt(final double angle) {
-        return this.ringLift(this.ringDirection(angle + this.rotorTwist(false)));
     }
 
     /**
@@ -688,7 +721,7 @@ public abstract class RingBlockEntity extends SplitShaftBlockEntity implements L
 
     private Vector3d ringPointLocal(final double azimuth, final double twist, final double offset, final float partialTicks) {
         final Vector3d direction = this.ringDirection(this.angleOf(azimuth, twist));
-        final double lift = this.ringLift(direction, partialTicks) + offset;
+        final double lift = this.plane(partialTicks).at(direction) + offset;
         final Direction towards = this.towardsRotor();
         return new Vector3d(this.worldPosition.getX() + 0.5, this.worldPosition.getY() + 0.5, this.worldPosition.getZ() + 0.5)
                 .fma(RING_RADIUS, direction)

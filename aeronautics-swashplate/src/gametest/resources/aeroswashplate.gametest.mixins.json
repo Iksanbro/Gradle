@@ -4,7 +4,9 @@
   "package": "io.github.iksanbro.aeroswashplate.gametest.mixin",
   "compatibilityLevel": "JAVA_21",
   "mixins": [
-    "GameTestServerMixin"
+    "BlockEntityMixin",
+    "GameTestServerMixin",
+    "SyncedBlockEntityMixin"
   ],
   "injectors": {
     "defaultRequire": 1

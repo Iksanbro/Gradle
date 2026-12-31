@@ -6,10 +6,13 @@ import com.simibubi.create.foundation.blockEntity.behaviour.scrollValue.INamedIc
 import com.simibubi.create.foundation.gui.AllIcons;
 import io.github.iksanbro.aeroswashplate.AeroConfig;
 import io.github.iksanbro.aeroswashplate.AeroSwashplate;
+import io.github.iksanbro.aeroswashplate.foundation.Figures;
+import io.github.iksanbro.aeroswashplate.foundation.Found;
 import io.github.iksanbro.aeroswashplate.foundation.KeyedScrollOptionBehaviour;
 import io.github.iksanbro.aeroswashplate.foundation.KeyedScrollValueBehaviour;
 import io.github.iksanbro.aeroswashplate.foundation.PercentInputs;
 import io.github.iksanbro.aeroswashplate.foundation.RingFaceSlot;
+import io.github.iksanbro.aeroswashplate.foundation.Saved;
 import net.minecraft.ChatFormatting;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
@@ -21,10 +24,8 @@ import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.entity.BlockEntityType;
 import net.minecraft.world.level.block.state.BlockState;
 import org.jetbrains.annotations.Nullable;
-import org.joml.Vector3dc;
 
 import java.util.List;
-import java.util.Locale;
 
 /**
  * The upper ring of the swashplate: it turns with the rotor and the pitch links attach to it. Its signals move the whole
@@ -45,10 +46,9 @@ public class UpperRingBlockEntity extends InputRingBlockEntity {
     private KeyedScrollValueBehaviour pitchRange;
     private KeyedScrollOptionBehaviour<RangeMode> mode;
 
-    private double collective;
+    private final RingStroke collective = new RingStroke();
     private final Drawn drawnCollective = new Drawn();
-    private double target;
-    private double sentCollective = Double.NaN;
+    private final Found<SwashplateBlockEntity> lowerRing = new Found<>();
 
     public UpperRingBlockEntity(final BlockEntityType<?> type, final BlockPos pos, final BlockState state) {
         super(type, pos, state);
@@ -116,8 +116,8 @@ public class UpperRingBlockEntity extends InputRingBlockEntity {
      * @param degrees collective pitch, positive towards the rotor
      */
     public void steer(final double degrees, final double timeStep) {
-        this.target = degrees;
-        this.collective = steered(this.collective, degrees, this.shaftTravel(), timeStep);
+        this.collective.aim(degrees);
+        this.collective.set(steered(this.collective.now(), degrees, this.shaftTravel(), timeStep));
         this.markSteered();
     }
 
@@ -126,26 +126,29 @@ public class UpperRingBlockEntity extends InputRingBlockEntity {
         super.tick();
         final Level level = this.getLevel();
         // (in a Ponder scene the client level is all there is)
-        if (level == null || level.isClientSide && !this.isVirtual()) {
-            this.drawnCollective.tick(this.collective);
+        if (level == null) {
             return;
         }
-        final boolean isSteered = this.isSteered();
-        if (!isSteered) {
-            this.target = this.getSignalTarget();
-            if (!this.isSettling()) {
-                this.collective = RingTravel.evenly(this.collective, this.target, this.pitchRange.getValue(),
-                        AeroConfig.thrustStrokeTicks(), this.shaftTravel());
+        final double range = this.pitchRange.getValue();
+        final double stroke = AeroConfig.thrustStrokeTicks();
+        final double fastest = this.shaftTravel();
+        final RingStroke.Rule rule = (now, target) -> RingTravel.evenly(now, target, range, stroke, fastest);
+        if (level.isClientSide && !this.isVirtual()) {
+            this.collective.follow(rule);
+        } else {
+            final boolean isSteered = this.isSteered();
+            if (!isSteered) {
+                this.collective.aim(this.getSignalTarget());
+            }
+            final double before = this.collective.now();
+            if (this.collective.tick(!isSteered && !this.isSettling(), level.getGameTime(), rule)) {
+                this.sendData();
+            }
+            if (this.collective.now() != before || isSteered) {
+                this.moved();
             }
         }
-        this.drawnCollective.tick(this.collective);
-        // (a computer moves the ring a little in every tick)
-        final double news = isSteered && level.getGameTime() % 10 != 0 ? 0.05 : 1.0e-3;
-        if (Double.isNaN(this.sentCollective) || Math.abs(this.collective - this.sentCollective) > news) {
-            this.sentCollective = this.collective;
-            this.setChanged();
-            this.sendData();
-        }
+        this.drawnCollective.tick(this.collective.now());
     }
 
     /**
@@ -163,14 +166,14 @@ public class UpperRingBlockEntity extends InputRingBlockEntity {
      * @return how far the ring is raised, as pitch for every blade [deg]
      */
     public double getCollectiveDegrees() {
-        return this.collective;
+        return this.collective.now();
     }
 
     /**
      * @return where the signal wants the ring [deg]
      */
     public double getTargetDegrees() {
-        return this.target;
+        return this.collective.target();
     }
 
     /**
@@ -181,8 +184,13 @@ public class UpperRingBlockEntity extends InputRingBlockEntity {
         if (level == null) {
             return null;
         }
+        final SwashplateBlockEntity known = this.lowerRing.get(level);
+        if (known != null) {
+            return known;
+        }
         final BlockEntity blockEntity = level.getBlockEntity(this.worldPosition.relative(this.towardsRotor().getOpposite()));
-        return blockEntity instanceof final SwashplateBlockEntity lower && lower.getAxis() == this.getAxis() ? lower : null;
+        return blockEntity instanceof final SwashplateBlockEntity lower && lower.getAxis() == this.getAxis()
+                ? this.remember(this.lowerRing, lower) : null;
     }
 
     @Override
@@ -210,11 +218,10 @@ public class UpperRingBlockEntity extends InputRingBlockEntity {
      * Raised towards the rotor by the collective, and tilted by the tilt ring under it: the two rings move as one.
      */
     @Override
-    public double baseLift(final Vector3dc directionInBlockFrame, final float partialTicks) {
+    public RingPlane basePlane(final float partialTicks) {
         final SwashplateBlockEntity lower = this.getLowerRing();
-        final double tilt = lower != null
-                ? lower.tiltLift(directionInBlockFrame, partialTicks) + RING_ARM * Math.toRadians(lower.getFollowerOffset(partialTicks)) : 0.0;
-        return RING_ARM * Math.toRadians(this.drawnCollective.at(this.collective, partialTicks)) + tilt;
+        final RingPlane tilted = lower != null ? lower.tiltPlane(partialTicks).raised(lower.getFollowerOffset(partialTicks)) : RingPlane.LEVEL;
+        return tilted.raised(this.drawnCollective.at(this.collective.now(), partialTicks));
     }
 
     /**
@@ -228,7 +235,7 @@ public class UpperRingBlockEntity extends InputRingBlockEntity {
     @Override
     public SwashplateState basePitchState() {
         final SwashplateBlockEntity lower = this.getLowerRing();
-        return (lower != null ? lower.pitchState() : SwashplateState.NEUTRAL).plusCollective(this.collective);
+        return (lower != null ? lower.pitchState() : SwashplateState.NEUTRAL).plusCollective(this.collective.now());
     }
 
     @Override
@@ -237,7 +244,7 @@ public class UpperRingBlockEntity extends InputRingBlockEntity {
         tooltip.add(Component.literal("    ").append(Component.translatable(AeroSwashplate.MOD_ID + ".upper_ring.title")
                 .withStyle(ChatFormatting.WHITE)));
         tooltip.add(Component.literal("     ").append(Component.translatable(AeroSwashplate.MOD_ID + ".upper_ring.collective",
-                format(this.collective), format(this.target)).withStyle(ChatFormatting.GRAY)));
+                Figures.degrees(this.collective.now()), Figures.degrees(this.collective.target())).withStyle(ChatFormatting.GRAY)));
         this.addInputsToTooltip(tooltip);
         this.addComputerToTooltip(tooltip);
         if (this.getSpeed() == 0.0f) {
@@ -253,25 +260,24 @@ public class UpperRingBlockEntity extends InputRingBlockEntity {
         return true;
     }
 
-    private static String format(final double degrees) {
-        return String.format(Locale.ROOT, "%.1f°", degrees);
-    }
-
     @Override
     protected void write(final CompoundTag tag, final HolderLookup.Provider registries, final boolean clientPacket) {
         super.write(tag, registries, clientPacket);
-        tag.putDouble("Collective", this.collective);
+        tag.putDouble("Collective", this.collective.now());
         if (clientPacket) {
-            tag.putDouble("Target", this.target);
+            tag.putDouble("Target", this.collective.target());
+            tag.putBoolean("Free", this.collective.free());
         }
     }
 
     @Override
     protected void read(final CompoundTag tag, final HolderLookup.Provider registries, final boolean clientPacket) {
         super.read(tag, registries, clientPacket);
-        this.collective = tag.getDouble("Collective");
+        final double read = Saved.number(tag, "Collective", MOST_DEGREES);
         if (clientPacket) {
-            this.target = tag.getDouble("Target");
+            this.collective.told(read, Saved.number(tag, "Target", MOST_DEGREES), tag.getBoolean("Free"));
+        } else {
+            this.collective.set(read);
         }
     }
 

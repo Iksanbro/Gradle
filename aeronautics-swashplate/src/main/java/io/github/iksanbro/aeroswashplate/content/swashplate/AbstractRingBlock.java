@@ -131,7 +131,7 @@ public abstract class AbstractRingBlock<T extends RingBlockEntity> extends Rotat
     @Override
     protected List<ItemStack> getDrops(final BlockState state, final LootParams.Builder params) {
         final Vec3 origin = params.getOptionalParameter(LootContextParams.ORIGIN);
-        if (origin != null && MovingBlocks.isMoving(params.getLevel(), BlockPos.containing(origin))) {
+        if (origin != null && MovingBlocks.isLeaving(params.getLevel(), BlockPos.containing(origin))) {
             return List.of();
         }
         return super.getDrops(state, params);
@@ -142,7 +142,7 @@ public abstract class AbstractRingBlock<T extends RingBlockEntity> extends Rotat
     @Override
     public void beforeMove(final ServerLevel oldLevel, final ServerLevel newLevel, final BlockState state,
                            final BlockPos oldPos, final BlockPos newPos) {
-        MovingBlocks.start(oldLevel, oldPos);
+        MovingBlocks.leaving(oldLevel, oldPos);
     }
 
     @Override

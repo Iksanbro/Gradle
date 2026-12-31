@@ -191,12 +191,12 @@ final class Copies {
 
     private static CompoundTag saveSchematic(final ServerLevel level, final String name, final BlockPos from, final BlockPos to) {
         final String file = "copy_" + name + "_" + level.getGameTime() + ".nbt";
-        if (SchematicExport.saveSchematic(CreatePaths.UPLOADED_SCHEMATICS_DIR.resolve("gametest"), file, true, level, from, to) == null) {
+        if (Quill.save(() -> SchematicExport.saveSchematic(CreatePaths.UPLOADED_SCHEMATICS_DIR.resolve("gametest"), file, true, level, from, to)) == null) {
             throw new IllegalStateException("the schematic was not saved");
         }
         final CompoundTag saved = new CompoundTag();
         saved.putString("file", file);
-        saved.putLong("from", from.asLong());
+        saved.putLong("from", BlockPos.min(from, to).asLong());
         return saved;
     }
 
@@ -290,20 +290,21 @@ final class Copies {
 
     private static void placePhotomancy(final ServerLevel level, final CompoundTag saved, final Vec3 shift, final int turns) {
         final Object blueprint = call(PHOTOMANCY + "blueprint.SableBlueprint", "load", null, saved.copy());
-        final Object origin = call(PHOTOMANCY + "blueprint.SableBlueprint", "origin", blueprint);
-        final Vector3d from = new Vector3d((Vector3dc) origin);
         if (turns == 0) {
-            call(PHOTOMANCY + "blueprint.SableBlueprintPlacer", "place", null, level, blueprint, new Vec3(from.x + shift.x, from.y + shift.y, from.z + shift.z));
+            final Vector3dc from = (Vector3dc) call(PHOTOMANCY + "blueprint.SableBlueprint", "origin", blueprint);
+            call(PHOTOMANCY + "blueprint.SableBlueprintPlacer", "place", null, level, blueprint, new Vec3(from.x() + shift.x, from.y() + shift.y, from.z() + shift.z));
             return;
         }
-        // about the middle of its largest part, that is where a blueprint has its origin
-        final Object plan = call(PHOTOMANCY + "survival.BlueprintPlacementPlan", "forPose", null, blueprint, from.x + shift.x, from.y + shift.y, from.z + shift.z, 90.0 * turns);
-        call(PHOTOMANCY + "blueprint.SableBlueprintPlacer", "place", null, level, blueprint, plan);
+        call(PHOTOMANCY + "blueprint.SableBlueprintPlacer", "place", null, level, blueprint, planOf(blueprint, shift, turns));
     }
 
+    /**
+     * Where a craft goes that is turned about the middle of its largest part: that is where a blueprint has its origin.
+     */
     private static Object planOf(final Object blueprint, final Vec3 shift, final int turns) {
-        final Vector3d from = new Vector3d((Vector3dc) call(PHOTOMANCY + "blueprint.SableBlueprint", "origin", blueprint));
-        return call(PHOTOMANCY + "survival.BlueprintPlacementPlan", "forPose", null, blueprint, from.x + shift.x, from.y + shift.y, from.z + shift.z, 90.0 * turns);
+        final Vector3d to = new Vector3d((Vector3dc) call(PHOTOMANCY + "blueprint.SableBlueprint", "origin", blueprint)).add(shift.x, shift.y, shift.z);
+        return call(PHOTOMANCY + "survival.BlueprintPlacementPlan", "forPose", null, blueprint,
+                new Pose3d(to, new Quaterniond().rotationY(Math.toRadians(90.0 * turns)), new Vector3d(), new Vector3d(1.0)));
     }
 
     /**
